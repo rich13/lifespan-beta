@@ -10,7 +10,9 @@ use Illuminate\Support\Str;
 class WikipediaImportService
 {
     public function __construct(
-        private readonly WikimediaService $wikimediaService
+        private readonly WikimediaService $wikimediaService,
+        private readonly WikimediaCommonsApiService $commonsApi,
+        private readonly WikimediaPhotoDateParser $photoDateParser,
     ) {}
 
     /**
@@ -392,6 +394,11 @@ class WikipediaImportService
             ->where('metadata->original_url', $originalUrl)
             ->first();
 
+        $commonsImage = $this->commonsApi->getImageByUploadUrl($originalUrl);
+        $date = is_array($commonsImage)
+            ? $this->photoDateParser->resolveFromCommonsImage($commonsImage)
+            : ['year' => null, 'month' => null, 'day' => null];
+
         if (! $photo) {
             $photoName = 'Photo of '.$span->name;
             $photo = app(ImprovementCreationPolicy::class)->createChild($span, [
@@ -400,7 +407,13 @@ class WikipediaImportService
                 'short_id' => Span::generateUniqueShortId(),
                 'type_id' => 'thing',
                 'description' => 'Lead image from the Wikipedia article on '.$span->name,
-                'metadata' => [
+                'start_year' => $date['year'],
+                'start_month' => $date['month'],
+                'start_day' => $date['day'],
+                'end_year' => $date['year'],
+                'end_month' => $date['month'],
+                'end_day' => $date['day'],
+                'metadata' => array_merge([
                     'subtype' => 'photo',
                     'thumbnail_url' => $thumbnailUrl,
                     'medium_url' => $originalUrl,
@@ -408,21 +421,18 @@ class WikipediaImportService
                     'original_url' => $originalUrl,
                     'source' => 'Wikipedia',
                     'requires_attribution' => true,
-                ],
-                'sources' => $wikipediaUrl ? [[
-                    'title' => 'Wikipedia',
-                    'url' => $wikipediaUrl,
-                    'type' => 'web',
-                    'added_by' => 'wikipedia_bulk_import',
-                ]] : [],
+                ], $this->commonsDateMetadata($commonsImage)),
+                'sources' => $this->photoSources($wikipediaUrl, $commonsImage),
                 'owner_id' => $span->owner_id,
                 'updater_id' => $span->updater_id ?? $span->owner_id,
                 'access_level' => 'public',
-                'state' => 'placeholder',
+                'state' => $date['year'] ? 'complete' : 'placeholder',
             ]);
             if (! $photo) {
                 return false;
             }
+        } elseif ($date['year'] !== null && ! $photo->start_year) {
+            $this->applyPhotoDate($photo, $date, $commonsImage);
         }
 
         if ($this->photoFeaturesSpan($photo, $span)) {
@@ -459,6 +469,92 @@ class WikipediaImportService
         $connection->save();
 
         return true;
+    }
+
+    /**
+     * @param  array{year: int|null, month: int|null, day: int|null}  $date
+     * @param  array<string, mixed>|null  $commonsImage
+     */
+    private function applyPhotoDate(Span $photo, array $date, ?array $commonsImage): void
+    {
+        $metadata = $photo->metadata ?? [];
+        $photo->start_year = $date['year'];
+        $photo->start_month = $date['month'];
+        $photo->start_day = $date['day'];
+        $photo->end_year = $date['year'];
+        $photo->end_month = $date['month'];
+        $photo->end_day = $date['day'];
+        $photo->state = 'complete';
+        $photo->metadata = array_merge($metadata, $this->commonsDateMetadata($commonsImage));
+        $photo->sources = $this->mergeCommonsSource($photo->sources ?? [], $commonsImage);
+        $photo->save();
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $commonsImage
+     * @return array<string, mixed>
+     */
+    private function commonsDateMetadata(?array $commonsImage): array
+    {
+        if (! is_array($commonsImage)) {
+            return [];
+        }
+
+        $metadata = is_array($commonsImage['metadata'] ?? null) ? $commonsImage['metadata'] : [];
+        $stored = [
+            'wikimedia_id' => $commonsImage['id'] ?? null,
+            'title' => $commonsImage['title'] ?? null,
+            'date' => $metadata['date'] ?? null,
+            'taken_on' => $metadata['taken_on'] ?? null,
+            'uploaded_at' => $commonsImage['timestamp'] ?? null,
+            'categories' => $metadata['categories'] ?? null,
+            'description_url' => $commonsImage['description_url'] ?? null,
+        ];
+
+        return array_filter($stored, function ($value) {
+            return $value !== null && $value !== '' && $value !== [];
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $commonsImage
+     * @return list<array<string, string>>
+     */
+    private function photoSources(?string $wikipediaUrl, ?array $commonsImage): array
+    {
+        $sources = [];
+        if ($wikipediaUrl) {
+            $sources[] = [
+                'title' => 'Wikipedia',
+                'url' => $wikipediaUrl,
+                'type' => 'web',
+                'added_by' => 'wikipedia_bulk_import',
+            ];
+        }
+
+        return $this->mergeCommonsSource($sources, $commonsImage);
+    }
+
+    /**
+     * @param  list<mixed>  $sources
+     * @param  array<string, mixed>|null  $commonsImage
+     * @return list<mixed>
+     */
+    private function mergeCommonsSource(array $sources, ?array $commonsImage): array
+    {
+        $url = is_array($commonsImage) ? ($commonsImage['description_url'] ?? null) : null;
+        if (! is_string($url) || $url === '' || $this->sourcesContainUrl($sources, $url)) {
+            return $sources;
+        }
+
+        $sources[] = [
+            'title' => 'Wikimedia Commons',
+            'url' => $url,
+            'type' => 'web',
+            'added_by' => 'wikipedia_bulk_import',
+        ];
+
+        return $sources;
     }
 
     private function hasFeaturedPhoto(Span $span): bool

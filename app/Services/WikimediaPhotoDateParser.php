@@ -5,9 +5,10 @@ namespace App\Services;
 /**
  * Resolve a photograph date from Wikimedia Commons metadata.
  *
- * Prefer explicit taken-date sources (Taken on templates, photograph-year
- * categories, a calendar Date field) over filenames. Commons |Date= and SDC
- * P571 often repeat a Flickr/upload timestamp; those are treated as untrusted.
+ * Prefer explicit taken-date sources (Taken on templates, a date written in
+ * the description, photograph-year categories, a calendar Date field) over
+ * filenames. Commons |Date= and SDC P571 often repeat a Flickr/upload
+ * timestamp; those are treated as untrusted. Copyright years are ignored.
  */
 class WikimediaPhotoDateParser
 {
@@ -26,9 +27,9 @@ class WikimediaPhotoDateParser
     {
         $dateString = (string) ($sources['date'] ?? '');
         $title = (string) ($sources['title'] ?? '');
-        $description = (string) ($sources['description'] ?? '');
+        $description = $this->withoutCopyrightNotice((string) ($sources['description'] ?? ''));
         $uploadedAt = (string) ($sources['uploaded_at'] ?? '');
-        $categories = $sources['categories'] ?? [];
+        $categories = is_array($sources['categories'] ?? null) ? $sources['categories'] : [];
         $takenOn = (string) ($sources['taken_on'] ?? '');
 
         if ($takenOn !== '') {
@@ -39,17 +40,18 @@ class WikimediaPhotoDateParser
         }
 
         $parsed = $this->parseDateString($dateString);
-        if ($parsed['year'] !== null && ! $this->looksLikeUploadDate($dateString, $parsed, $uploadedAt, $title, $description)) {
+        if ($parsed['year'] !== null && ! $this->looksLikeUploadDate($dateString, $parsed, $uploadedAt, $title, $description, $categories)) {
             return $parsed;
         }
 
-        $categoryYear = $this->yearFromPhotographCategories(is_array($categories) ? $categories : []);
-        if ($categoryYear !== null) {
-            return [
-                'year' => $categoryYear,
-                'month' => null,
-                'day' => null,
-            ];
+        $proseDate = $this->parseProseDate($description);
+        if ($proseDate['year'] !== null) {
+            return $proseDate;
+        }
+
+        $categoryDate = $this->dateFromCategories($categories);
+        if ($categoryDate['year'] !== null) {
+            return $categoryDate;
         }
 
         $titleYears = $this->extractYears($title);
@@ -83,6 +85,24 @@ class WikimediaPhotoDateParser
             'title' => $title,
             'description' => $description,
             'uploaded_at' => $uploadedAt,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $image
+     * @return array{year: int|null, month: int|null, day: int|null}
+     */
+    public function resolveFromCommonsImage(array $image): array
+    {
+        $metadata = is_array($image['metadata'] ?? null) ? $image['metadata'] : [];
+
+        return $this->resolveFromSources([
+            'date' => $metadata['date'] ?? '',
+            'title' => $image['title'] ?? '',
+            'description' => $metadata['description'] ?? '',
+            'uploaded_at' => $image['timestamp'] ?? '',
+            'categories' => $metadata['categories'] ?? [],
+            'taken_on' => $metadata['taken_on'] ?? '',
         ]);
     }
 
@@ -144,6 +164,103 @@ class WikimediaPhotoDateParser
     }
 
     /**
+     * A single calendar date written in prose, such as "March 8, 1996" or "8 March 1996".
+     *
+     * @return array{year: int|null, month: int|null, day: int|null}
+     */
+    public function parseProseDate(string $text): array
+    {
+        $empty = [
+            'year' => null,
+            'month' => null,
+            'day' => null,
+        ];
+
+        if ($text === '') {
+            return $empty;
+        }
+
+        $months = $this->monthNamePattern();
+        $found = [];
+
+        if (preg_match_all('/\b('.$months.')\s+(\d{1,2})(?:st|nd|rd|th)?[,]?\s+((?:18|19|20)\d{2})\b/i', $text, $matches, PREG_SET_ORDER)) {
+            foreach ($matches as $match) {
+                $parsed = $this->dateFromParts((int) $match[3], $match[1], (int) $match[2]);
+                if ($parsed['year'] !== null) {
+                    $found[$this->dateKey($parsed)] = $parsed;
+                }
+            }
+        }
+
+        if (preg_match_all('/\b(\d{1,2})(?:st|nd|rd|th)?\s+('.$months.')[,]?\s+((?:18|19|20)\d{2})\b/i', $text, $matches, PREG_SET_ORDER)) {
+            foreach ($matches as $match) {
+                $parsed = $this->dateFromParts((int) $match[3], $match[2], (int) $match[1]);
+                if ($parsed['year'] !== null) {
+                    $found[$this->dateKey($parsed)] = $parsed;
+                }
+            }
+        }
+
+        if (count($found) !== 1) {
+            return $empty;
+        }
+
+        return array_values($found)[0];
+    }
+
+    /**
+     * Month-and-year categories such as "March 1996 in Washington, D.C.",
+     * otherwise a photograph-year category.
+     *
+     * @param  list<string>  $categories
+     * @return array{year: int|null, month: int|null, day: int|null}
+     */
+    public function dateFromCategories(array $categories): array
+    {
+        $empty = [
+            'year' => null,
+            'month' => null,
+            'day' => null,
+        ];
+
+        $monthDates = [];
+        $months = $this->monthNamePattern();
+        foreach ($categories as $category) {
+            $category = trim((string) $category);
+            if (! preg_match('/^('.$months.')\s+((?:18|19|20)\d{2})\b/i', $category, $matches)) {
+                continue;
+            }
+
+            $month = $this->monthNumber($matches[1]);
+            if ($month === null) {
+                continue;
+            }
+
+            $parsed = [
+                'year' => (int) $matches[2],
+                'month' => $month,
+                'day' => null,
+            ];
+            $monthDates[$parsed['year'].'-'.$parsed['month']] = $parsed;
+        }
+
+        if (count($monthDates) === 1) {
+            return array_values($monthDates)[0];
+        }
+
+        $year = $this->yearFromPhotographCategories($categories);
+        if ($year === null) {
+            return $empty;
+        }
+
+        return [
+            'year' => $year,
+            'month' => null,
+            'day' => null,
+        ];
+    }
+
+    /**
      * @param  list<string>  $categories
      */
     public function yearFromPhotographCategories(array $categories): ?int
@@ -163,12 +280,19 @@ class WikimediaPhotoDateParser
 
     /**
      * @param  array{year: int|null, month: int|null, day: int|null}  $parsed
+     * @param  list<string>  $categories
      */
-    protected function looksLikeUploadDate(string $dateString, array $parsed, string $uploadedAt, string $title, string $description = ''): bool
+    protected function looksLikeUploadDate(string $dateString, array $parsed, string $uploadedAt, string $title, string $description = '', array $categories = []): bool
     {
         $hintYears = $this->extractYears($title);
         if (count($hintYears) !== 1) {
             $hintYears = $this->extractYears($description);
+        }
+        if (count($hintYears) !== 1) {
+            $fromCategory = $this->dateFromCategories($categories);
+            if ($fromCategory['year'] !== null) {
+                $hintYears = [$fromCategory['year']];
+            }
         }
 
         $hasConflictingHint = count($hintYears) === 1
@@ -205,5 +329,75 @@ class WikimediaPhotoDateParser
     protected function looksLikeTimestamp(string $dateString): bool
     {
         return (bool) preg_match('/\d{1,2}:\d{2}/', $dateString);
+    }
+
+    protected function withoutCopyrightNotice(string $text): string
+    {
+        $stripped = preg_replace('/(?:©|\(c\)|\bcopyright\b)\s*[^.\n]*/iu', ' ', $text);
+        $stripped = preg_replace('/\s+/u', ' ', $stripped ?? $text) ?? $text;
+
+        return trim($stripped);
+    }
+
+    /**
+     * @return array{year: int|null, month: int|null, day: int|null}
+     */
+    protected function dateFromParts(int $year, string $monthName, int $day): array
+    {
+        $empty = [
+            'year' => null,
+            'month' => null,
+            'day' => null,
+        ];
+
+        $month = $this->monthNumber($monthName);
+        if ($month === null || $day < 1 || $day > 31 || $year < 1800) {
+            return $empty;
+        }
+
+        return [
+            'year' => $year,
+            'month' => $month,
+            'day' => $day,
+        ];
+    }
+
+    /**
+     * @param  array{year: int|null, month: int|null, day: int|null}  $date
+     */
+    protected function dateKey(array $date): string
+    {
+        return $date['year'].'-'.$date['month'].'-'.$date['day'];
+    }
+
+    protected function monthNamePattern(): string
+    {
+        return implode('|', array_keys($this->monthNumbers()));
+    }
+
+    protected function monthNumber(string $name): ?int
+    {
+        return $this->monthNumbers()[strtolower($name)] ?? null;
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    protected function monthNumbers(): array
+    {
+        return [
+            'january' => 1,
+            'february' => 2,
+            'march' => 3,
+            'april' => 4,
+            'may' => 5,
+            'june' => 6,
+            'july' => 7,
+            'august' => 8,
+            'september' => 9,
+            'october' => 10,
+            'november' => 11,
+            'december' => 12,
+        ];
     }
 }

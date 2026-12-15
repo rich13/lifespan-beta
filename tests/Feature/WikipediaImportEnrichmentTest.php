@@ -56,6 +56,110 @@ class WikipediaImportEnrichmentTest extends TestCase
             ->where('child_id', $person->id)
             ->exists());
         $this->assertTrue($result['data']['facts']['image_added']);
+        $this->assertNull($photo->start_year);
+    }
+
+    public function test_import_stores_the_commons_taken_date_on_the_lead_image(): void
+    {
+        $imageUrl = 'https://upload.wikimedia.org/wikipedia/commons/1/1e/Al_Green_in_Washington_D.C_%28cropped%29.jpg';
+
+        Http::fake(function ($request) use ($imageUrl) {
+            $url = $request->url();
+
+            if (str_contains($url, 'commons.wikimedia.org')) {
+                $prop = (string) ($request->data()['prop'] ?? '');
+                if (str_contains($prop, 'revisions')) {
+                    return Http::response([
+                        'query' => [
+                            'pages' => [
+                                '76810572' => [
+                                    'revisions' => [[
+                                        '*' => "{{Information\n| Description = N.A.B.O.B. press conf. Washington D.C. March 8, 1996 © copyright John Mathew Smith 2001\n| Date = 2010-10-24 23:15\n}}\n[[Category:March 1996 in Washington, D.C.]]",
+                                    ]],
+                                ],
+                            ],
+                        ],
+                    ]);
+                }
+
+                return Http::response([
+                    'query' => [
+                        'pages' => [
+                            '76810572' => [
+                                'pageid' => 76810572,
+                                'title' => 'File:Al Green in Washington D.C (cropped).jpg',
+                                'imageinfo' => [[
+                                    'url' => $imageUrl,
+                                    'descriptionurl' => 'https://commons.wikimedia.org/wiki/File:Al_Green_in_Washington_D.C_(cropped).jpg',
+                                    'width' => 100,
+                                    'height' => 100,
+                                    'size' => 1000,
+                                    'mime' => 'image/jpeg',
+                                    'timestamp' => '2019-02-24T06:27:24Z',
+                                    'user' => 'Example',
+                                    'comment' => '',
+                                ]],
+                            ],
+                        ],
+                    ],
+                ]);
+            }
+
+            if (str_contains($url, 'wikipedia.org/api/rest_v1/page/summary/')) {
+                return Http::response([
+                    'extract' => 'Al Green is a singer.',
+                    'content_urls' => ['desktop' => ['page' => 'https://en.wikipedia.org/wiki/Al_Green']],
+                    'wikibase_item' => 'Q310535',
+                    'originalimage' => ['source' => $imageUrl],
+                    'thumbnail' => ['source' => $imageUrl],
+                ], 200);
+            }
+
+            if (str_contains($url, 'wikidata.org')) {
+                return Http::response([
+                    'entities' => [
+                        'Q310535' => [
+                            'id' => 'Q310535',
+                            'labels' => ['en' => ['value' => 'Al Green']],
+                            'claims' => [
+                                'P31' => [[
+                                    'rank' => 'normal',
+                                    'mainsnak' => [
+                                        'snaktype' => 'value',
+                                        'datavalue' => [
+                                            'type' => 'wikibase-entityid',
+                                            'value' => ['id' => 'Q5'],
+                                        ],
+                                    ],
+                                ]],
+                            ],
+                        ],
+                    ],
+                ], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $person = $this->publicFigure('Al Green', [
+            'url' => 'https://en.wikipedia.org/wiki/Al_Green',
+        ]);
+
+        $result = $this->processWithoutModelEvents($person);
+
+        $this->assertTrue($result['success']);
+        $photo = Span::where('type_id', 'thing')
+            ->whereJsonContains('metadata->subtype', 'photo')
+            ->where('metadata->original_url', $imageUrl)
+            ->first();
+        $this->assertNotNull($photo);
+        $this->assertSame(1996, $photo->start_year);
+        $this->assertSame(3, $photo->start_month);
+        $this->assertSame(8, $photo->start_day);
+        $this->assertSame(1996, $photo->end_year);
+        $this->assertSame('complete', $photo->state);
+        $this->assertTrue(collect($photo->sources)->contains(fn ($source) => is_array($source)
+            && ($source['title'] ?? null) === 'Wikimedia Commons'));
     }
 
     public function test_import_does_not_replace_existing_facts_or_add_a_second_photo(): void
@@ -245,7 +349,7 @@ class WikipediaImportEnrichmentTest extends TestCase
                                                 'type' => 'time',
                                                 'value' => [
                                                     'time' => '+1972-01-01T00:00:00Z',
-                                                    'precision' => 11,
+                                                    'precision' => 9,
                                                 ],
                                             ],
                                         ],
@@ -293,6 +397,9 @@ class WikipediaImportEnrichmentTest extends TestCase
         $this->assertArrayNotHasKey('subtype', $band->metadata);
         $this->assertArrayNotHasKey('occupation', $band->metadata);
         $this->assertSame(1972, $band->start_year);
+        $this->assertNull($band->start_month);
+        $this->assertNull($band->start_day);
+        $this->assertSame('year', $band->start_precision);
         $this->assertTrue($this->sourcesContain($band, 'https://abba.com'));
     }
 

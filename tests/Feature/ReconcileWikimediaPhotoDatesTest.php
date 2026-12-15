@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Span;
 use App\Models\SpanType;
 use App\Models\User;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class ReconcileWikimediaPhotoDatesTest extends TestCase
@@ -119,5 +120,80 @@ class ReconcileWikimediaPhotoDatesTest extends TestCase
         $this->assertSame(1881, $photo->start_year);
         $this->assertNull($photo->start_month);
         $this->assertNull($photo->start_day);
+    }
+
+    public function test_command_sets_a_missing_date_on_a_wikipedia_lead_image(): void
+    {
+        $user = User::factory()->create();
+        SpanType::firstOrCreate(['type_id' => 'thing'], ['name' => 'Thing', 'description' => 'A thing']);
+
+        Http::fake(function ($request) {
+            $prop = (string) ($request->data()['prop'] ?? '');
+            if (str_contains($prop, 'revisions')) {
+                return Http::response([
+                    'query' => [
+                        'pages' => [
+                            '76810572' => [
+                                'revisions' => [[
+                                    '*' => "{{Information\n| Description = N.A.B.O.B. press conf. Washington D.C. March 8, 1996 © copyright John Mathew Smith 2001\n| Date = 2010-10-24 23:15\n}}\n[[Category:March 1996 in Washington, D.C.]]\n[[Category:Al Green]]",
+                                ]],
+                            ],
+                        ],
+                    ],
+                ]);
+            }
+
+            return Http::response([
+                'query' => [
+                    'pages' => [
+                        '76810572' => [
+                            'pageid' => 76810572,
+                            'title' => 'File:Al Green in Washington D.C (cropped).jpg',
+                            'imageinfo' => [[
+                                'url' => 'https://upload.wikimedia.org/wikipedia/commons/1/1e/Al_Green.jpg',
+                                'descriptionurl' => 'https://commons.wikimedia.org/wiki/File:Al_Green_in_Washington_D.C_(cropped).jpg',
+                                'width' => 100,
+                                'height' => 100,
+                                'size' => 1000,
+                                'mime' => 'image/jpeg',
+                                'timestamp' => '2019-02-24T06:27:24Z',
+                                'user' => 'Example',
+                                'comment' => '',
+                                'extmetadata' => [
+                                    'DateTimeOriginal' => ['value' => '2010-10-24 23:15'],
+                                ],
+                            ]],
+                        ],
+                    ],
+                ],
+            ]);
+        });
+
+        $photo = Span::create([
+            'name' => 'Photo of Al Green',
+            'type_id' => 'thing',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'access_level' => 'public',
+            'state' => 'placeholder',
+            'metadata' => [
+                'subtype' => 'photo',
+                'source' => 'Wikipedia',
+                'original_url' => 'https://upload.wikimedia.org/wikipedia/commons/1/1e/Al_Green_in_Washington_D.C_%28cropped%29.jpg',
+                'requires_attribution' => true,
+            ],
+        ]);
+
+        $this->artisan('wikimedia:reconcile-photo-dates')
+            ->assertSuccessful();
+
+        $photo->refresh();
+        $this->assertSame(1996, $photo->start_year);
+        $this->assertSame(3, $photo->start_month);
+        $this->assertSame(8, $photo->start_day);
+        $this->assertSame('complete', $photo->state);
+        $this->assertSame('76810572', (string) $photo->metadata['wikimedia_id']);
+        $this->assertTrue(collect($photo->sources)->contains(fn ($source) => is_array($source)
+            && ($source['url'] ?? null) === 'https://commons.wikimedia.org/wiki/File:Al_Green_in_Washington_D.C_(cropped).jpg'));
     }
 }

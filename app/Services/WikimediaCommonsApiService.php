@@ -91,124 +91,198 @@ class WikimediaCommonsApiService
     public function getImage(string $imageId): ?array
     {
         $cacheKey = "wikimedia_image_{$imageId}";
-        
+
         return Cache::remember($cacheKey, 86400, function () use ($imageId) {
-            try {
-                Log::info('Wikimedia Commons API: Fetching image data', ['image_id' => $imageId]);
-                
-                // First get the image info
-                $response = Http::withHeaders($this->headers)
-                    ->get($this->baseUrl, [
-                        'action' => 'query',
-                        'pageids' => $imageId,
-                        'prop' => 'imageinfo|extracts',
-                        'iiprop' => 'url|size|mime|timestamp|user|comment|extmetadata',
-                        'format' => 'json'
-                    ]);
+            return $this->fetchImage(['pageids' => $imageId], $imageId);
+        });
+    }
 
-                Log::info('Wikimedia Commons API: Image info response', [
-                    'image_id' => $imageId,
+    /**
+     * Look up a Commons file from an upload.wikimedia.org or thumb URL.
+     */
+    public function getImageByUploadUrl(string $url): ?array
+    {
+        $title = $this->fileTitleFromUploadUrl($url);
+        if ($title === null) {
+            return null;
+        }
+
+        $cacheKey = 'wikimedia_upload_'.md5($title);
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $image = $this->fetchImage(['titles' => $title], $title);
+        if (is_array($image)) {
+            Cache::put($cacheKey, $image, 86400);
+        }
+
+        return $image;
+    }
+
+    /**
+     * Commons file title for a Wikimedia upload URL, or null when it is not a Commons file.
+     */
+    public function fileTitleFromUploadUrl(string $url): ?string
+    {
+        $parts = parse_url($url);
+        if (! is_array($parts)) {
+            return null;
+        }
+
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        if (! in_array($host, ['upload.wikimedia.org', 'thumb.wikimedia.org'], true)) {
+            return null;
+        }
+
+        $path = (string) ($parts['path'] ?? '');
+        if (! preg_match('#/wikipedia/commons/(.+)$#', $path, $matches)) {
+            return null;
+        }
+
+        $segments = explode('/', $matches[1]);
+        if (($segments[0] ?? '') === 'thumb') {
+            if (count($segments) < 3) {
+                return null;
+            }
+            $filename = $segments[count($segments) - 2];
+        } else {
+            $filename = (string) end($segments);
+        }
+
+        $filename = rawurldecode($filename);
+        if ($filename === '' || ! str_contains($filename, '.')) {
+            return null;
+        }
+
+        return 'File:'.$filename;
+    }
+
+    /**
+     * @param  array<string, string>  $query
+     */
+    protected function fetchImage(array $query, string $logId): ?array
+    {
+        try {
+            Log::info('Wikimedia Commons API: Fetching image data', ['image_id' => $logId]);
+
+            $response = Http::withHeaders($this->headers)
+                ->get($this->baseUrl, array_merge([
+                    'action' => 'query',
+                    'prop' => 'imageinfo|extracts',
+                    'iiprop' => 'url|size|mime|timestamp|user|comment|extmetadata',
+                    'format' => 'json',
+                ], $query));
+
+            Log::info('Wikimedia Commons API: Image info response', [
+                'image_id' => $logId,
+                'status' => $response->status(),
+                'successful' => $response->successful(),
+            ]);
+
+            if (! $response->successful()) {
+                Log::error('Wikimedia Commons API image fetch failed', [
+                    'image_id' => $logId,
                     'status' => $response->status(),
-                    'successful' => $response->successful()
-                ]);
-
-                if (!$response->successful()) {
-                    Log::error('Wikimedia Commons API image fetch failed', [
-                        'image_id' => $imageId,
-                        'status' => $response->status(),
-                        'response' => $response->body()
-                    ]);
-                    return null;
-                }
-
-                $data = $response->json();
-                Log::info('Wikimedia Commons API: Parsed response', [
-                    'image_id' => $imageId,
-                    'has_query' => isset($data['query']),
-                    'has_pages' => isset($data['query']['pages']),
-                    'page_keys' => array_keys($data['query']['pages'] ?? [])
-                ]);
-                
-                $page = $data['query']['pages'][$imageId] ?? null;
-                
-                if (!$page) {
-                    Log::warning('Wikimedia Commons API: Page not found', ['image_id' => $imageId]);
-                    return null;
-                }
-
-                // Get the page content for metadata
-                $contentResponse = Http::withHeaders($this->headers)
-                    ->get($this->baseUrl, [
-                        'action' => 'query',
-                        'pageids' => $imageId,
-                        'prop' => 'revisions',
-                        'rvprop' => 'content',
-                        'format' => 'json'
-                    ]);
-
-                Log::info('Wikimedia Commons API: Content response', [
-                    'image_id' => $imageId,
-                    'status' => $contentResponse->status(),
-                    'successful' => $contentResponse->successful()
-                ]);
-
-                $contentData = $contentResponse->json();
-                $contentPage = $contentData['query']['pages'][$imageId] ?? null;
-                $content = $contentPage['revisions'][0]['*'] ?? '';
-
-                // Extract metadata from the content
-                $metadata = $this->extractMetadata($content);
-                $imageInfo = $page['imageinfo'][0] ?? null;
-
-                if (!$imageInfo) {
-                    Log::warning('Wikimedia Commons API: No image info found', ['image_id' => $imageId]);
-                    return null;
-                }
-
-                $extDate = $imageInfo['extmetadata']['DateTimeOriginal']['value'] ?? '';
-                if (($metadata['date'] ?? '') === '' && is_string($extDate) && $extDate !== '') {
-                    $metadata['date'] = trim(strip_tags($extDate));
-                }
-                
-                Log::info('Wikimedia Commons API: Extracted metadata', [
-                    'image_id' => $imageId,
-                    'metadata' => $metadata,
-                    'content_length' => strlen($content),
-                    'content_preview' => substr($content, 0, 500)
-                ]);
-
-                $result = [
-                    'id' => $imageId,
-                    'title' => $page['title'],
-                    'url' => $imageInfo['url'],
-                    'description_url' => $imageInfo['descriptionurl'],
-                    'width' => $imageInfo['width'],
-                    'height' => $imageInfo['height'],
-                    'size' => $imageInfo['size'],
-                    'mime' => $imageInfo['mime'],
-                    'timestamp' => $imageInfo['timestamp'],
-                    'uploader' => $imageInfo['user'],
-                    'comment' => $imageInfo['comment'],
-                    'metadata' => $metadata
-                ];
-
-                Log::info('Wikimedia Commons API: Successfully processed image', [
-                    'image_id' => $imageId,
-                    'title' => $result['title'],
-                    'url' => $result['url']
-                ]);
-
-                return $result;
-            } catch (\Exception $e) {
-                Log::error('Wikimedia Commons API image fetch exception', [
-                    'image_id' => $imageId,
-                    'error' => $e->getMessage(),
-                    'trace' => $e->getTraceAsString()
+                    'response' => $response->body(),
                 ]);
 
                 return null;
             }
-        });
+
+            $data = $response->json();
+            $pages = $data['query']['pages'] ?? [];
+            Log::info('Wikimedia Commons API: Parsed response', [
+                'image_id' => $logId,
+                'has_query' => isset($data['query']),
+                'has_pages' => isset($data['query']['pages']),
+                'page_keys' => array_keys($pages),
+            ]);
+
+            $page = isset($query['pageids'])
+                ? ($pages[$query['pageids']] ?? null)
+                : ($pages ? reset($pages) : null);
+
+            if (! is_array($page) || isset($page['missing']) || (int) ($page['pageid'] ?? -1) < 0) {
+                Log::warning('Wikimedia Commons API: Page not found', ['image_id' => $logId]);
+
+                return null;
+            }
+
+            $imageId = (string) $page['pageid'];
+
+            $contentResponse = Http::withHeaders($this->headers)
+                ->get($this->baseUrl, [
+                    'action' => 'query',
+                    'pageids' => $imageId,
+                    'prop' => 'revisions',
+                    'rvprop' => 'content',
+                    'format' => 'json',
+                ]);
+
+            Log::info('Wikimedia Commons API: Content response', [
+                'image_id' => $imageId,
+                'status' => $contentResponse->status(),
+                'successful' => $contentResponse->successful(),
+            ]);
+
+            $contentData = $contentResponse->json();
+            $contentPage = $contentData['query']['pages'][$imageId] ?? null;
+            $content = $contentPage['revisions'][0]['*'] ?? '';
+
+            $metadata = $this->extractMetadata($content);
+            $imageInfo = $page['imageinfo'][0] ?? null;
+
+            if (! $imageInfo) {
+                Log::warning('Wikimedia Commons API: No image info found', ['image_id' => $imageId]);
+
+                return null;
+            }
+
+            $extDate = $imageInfo['extmetadata']['DateTimeOriginal']['value'] ?? '';
+            if (($metadata['date'] ?? '') === '' && is_string($extDate) && $extDate !== '') {
+                $metadata['date'] = trim(strip_tags($extDate));
+            }
+
+            Log::info('Wikimedia Commons API: Extracted metadata', [
+                'image_id' => $imageId,
+                'metadata' => $metadata,
+                'content_length' => strlen($content),
+                'content_preview' => substr($content, 0, 500),
+            ]);
+
+            $result = [
+                'id' => $imageId,
+                'title' => $page['title'],
+                'url' => $imageInfo['url'],
+                'description_url' => $imageInfo['descriptionurl'],
+                'width' => $imageInfo['width'],
+                'height' => $imageInfo['height'],
+                'size' => $imageInfo['size'],
+                'mime' => $imageInfo['mime'],
+                'timestamp' => $imageInfo['timestamp'],
+                'uploader' => $imageInfo['user'],
+                'comment' => $imageInfo['comment'],
+                'metadata' => $metadata,
+            ];
+
+            Log::info('Wikimedia Commons API: Successfully processed image', [
+                'image_id' => $imageId,
+                'title' => $result['title'],
+                'url' => $result['url'],
+            ]);
+
+            return $result;
+        } catch (\Exception $e) {
+            Log::error('Wikimedia Commons API image fetch exception', [
+                'image_id' => $logId,
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return null;
+        }
     }
 
     /**

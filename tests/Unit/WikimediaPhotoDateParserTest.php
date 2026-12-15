@@ -214,4 +214,53 @@ class WikimediaPhotoDateParserTest extends TestCase
             'day' => null,
         ], $resolved);
     }
+
+    public function test_prefers_a_prose_taken_date_over_a_flickr_timestamp_and_copyright_year(): void
+    {
+        $resolved = $this->parser->resolveFromSources([
+            'date' => '2010-10-24 23:15',
+            'title' => 'File:Al Green in Washington D.C (cropped).jpg',
+            'description' => 'N.A.B.O.B. press conf. Washington D.C. March 8, 1996 © copyright John Mathew Smith 2001',
+            'uploaded_at' => '2019-02-24T06:27:24Z',
+            'categories' => ['March 1996 in Washington, D.C.', 'Al Green'],
+        ]);
+
+        $this->assertSame([
+            'year' => 1996,
+            'month' => 3,
+            'day' => 8,
+        ], $resolved);
+    }
+
+    public function test_uses_a_month_and_year_category_when_the_date_is_an_upload_timestamp(): void
+    {
+        $resolved = $this->parser->resolveFromSources([
+            'date' => '2010-10-24 23:15',
+            'title' => 'File:Al Green.jpg',
+            'description' => '',
+            'uploaded_at' => '2019-02-24T06:27:24Z',
+            'categories' => ['March 1996 in Washington, D.C.'],
+        ]);
+
+        $this->assertSame([
+            'year' => 1996,
+            'month' => 3,
+            'day' => null,
+        ], $resolved);
+    }
+
+    public function test_keeps_a_british_prose_date(): void
+    {
+        $resolved = $this->parser->resolveFromSources([
+            'date' => '',
+            'title' => 'File:Example.jpg',
+            'description' => 'Taken on 8 March 1996.',
+        ]);
+
+        $this->assertSame([
+            'year' => 1996,
+            'month' => 3,
+            'day' => 8,
+        ], $resolved);
+    }
 }
