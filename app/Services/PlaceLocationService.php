@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\Cache;
  *
  * Uses:
  * - Boundary geometry (polygon) when available: point-in-polygon.
- * - Point-only places: within a small radius (50 m).
+ * - Point-only places: within a small radius (50 m) when asking which place
+ *   contains a point. Nearby lists rank by distance instead of that cutoff.
  */
 class PlaceLocationService
 {
@@ -61,6 +62,65 @@ class PlaceLocationService
         });
 
         return $sorted->take($limit)->values();
+    }
+
+    /**
+     * Closest place spans to a point, for "nearby places" lists.
+     *
+     * Point places are ranked by distance. There is no 50 m cutoff: a street pin
+     * a short walk away still appears, behind anything that actually contains the
+     * point. Places that contain the point are distance 0, so a borough or city
+     * stays ahead of a nearer street pin. Among those, the more specific place
+     * comes first.
+     *
+     * @return Collection<int, Span>
+     */
+    public function findClosestPlaces(
+        float $latitude,
+        float $longitude,
+        float $radiusKm = 2.0,
+        int $limit = 10
+    ): Collection {
+        if ($limit <= 0) {
+            return collect();
+        }
+
+        $scored = [];
+        $seen = [];
+
+        $candidates = Span::withinRadius($latitude, $longitude, $radiusKm)->get();
+        foreach ($candidates as $span) {
+            $score = $this->scorePlaceDistance($span, $latitude, $longitude, $radiusKm);
+            if ($score === null) {
+                continue;
+            }
+            $scored[] = $score;
+            $seen[$span->id] = true;
+        }
+
+        // A city or borough can contain the point while its pin sits outside the
+        // ranking radius. Keep those, still as distance 0.
+        $containing = $this->findPlacesAtLocation($latitude, $longitude, 50.0, $limit, 1.0);
+        foreach ($containing as $span) {
+            if (isset($seen[$span->id])) {
+                continue;
+            }
+            $score = $this->scorePlaceDistance($span, $latitude, $longitude, null);
+            if ($score === null) {
+                continue;
+            }
+            $scored[] = $score;
+        }
+
+        usort($scored, function (array $a, array $b) {
+            if ($a['distance'] !== $b['distance']) {
+                return $a['distance'] <=> $b['distance'];
+            }
+
+            return $b['specificity'] <=> $a['specificity'];
+        });
+
+        return collect($scored)->take($limit)->pluck('span')->values();
     }
 
     /**
@@ -689,5 +749,44 @@ class PlaceLocationService
 
         // Defensive: ensure current place is never included (e.g. after merge or ID edge cases)
         return $others->filter(fn (Span $s) => $s->id !== $place->id)->values();
+    }
+
+    /**
+     * @return array{span: Span, distance: float, specificity: float}|null
+     */
+    private function scorePlaceDistance(Span $span, float $latitude, float $longitude, ?float $radiusKm): ?array
+    {
+        $coords = $span->getCoordinates();
+        if (!$coords) {
+            return null;
+        }
+
+        $distance = $this->distanceKm(
+            $latitude,
+            $longitude,
+            (float) $coords['latitude'],
+            (float) $coords['longitude']
+        );
+        $inside = $span->containsPoint($latitude, $longitude);
+        if (!$inside && $radiusKm !== null && $distance > $radiusKm) {
+            return null;
+        }
+
+        return [
+            'span' => $span,
+            'distance' => $inside ? 0.0 : $distance,
+            'specificity' => $span->getBoundarySpecificityOrder() ?? -1.0,
+        ];
+    }
+
+    private function distanceKm(float $lat1, float $lon1, float $lat2, float $lon2): float
+    {
+        $earthRadius = 6371;
+        $latDelta = deg2rad($lat2 - $lat1);
+        $lonDelta = deg2rad($lon2 - $lon1);
+        $a = sin($latDelta / 2) * sin($latDelta / 2)
+            + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($lonDelta / 2) * sin($lonDelta / 2);
+
+        return $earthRadius * (2 * atan2(sqrt($a), sqrt(1 - $a)));
     }
 }

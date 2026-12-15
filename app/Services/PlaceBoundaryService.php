@@ -26,6 +26,10 @@ class PlaceBoundaryService
             return null;
         }
 
+        if ($place->hasGeometryConnections()) {
+            return $place->getBoundary();
+        }
+
         $osmData = $place->getOsmData();
         if (!$osmData || empty($osmData['osm_type']) || empty($osmData['osm_id'])) {
             Log::info('Place boundary skipped - missing OSM data', [

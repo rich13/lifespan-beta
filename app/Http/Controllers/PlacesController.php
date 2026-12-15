@@ -307,35 +307,18 @@ class PlacesController extends Controller
             $lat = (float) $coordinates['latitude'];
             $lng = (float) $coordinates['longitude'];
 
-            // Check if place has a boundary (for polygon display)
-            // Only mark as having boundary if we're confident it exists
+            // A stored polygon is drawn instead of a point. Relations without a
+            // saved outline stay as points, so the map does not ask Overpass for one.
             $osmData = $metadata['external_refs']['osm'] ?? $metadata['osm_data'] ?? null;
-            $hasBoundary = false;
-            if ($osmData) {
-                // Check if boundary is already cached in metadata
-                $hasBoundary = isset($osmData['boundary_geojson']) && is_array($osmData['boundary_geojson']);
-                
-                if (!$hasBoundary) {
-                    $osmType = $osmData['osm_type'] ?? '';
-                    $subtype = $metadata['subtype'] ?? null;
-                    $placeType = $osmData['place_type'] ?? '';
-                    
-                    // Relations are most likely to have boundaries
-                    if ($osmType === 'relation') {
-                        $hasBoundary = true; // Might have boundary, will fetch on demand
-                    }
-                    // Nodes that are administrative areas might have a boundary relation
-                    elseif ($osmType === 'node') {
-                        $isAdministrative = $placeType === 'administrative' || in_array($subtype, [
-                            'country', 'state_region', 'county_province', 'city_district', 'suburb_area'
-                        ]);
-                        if ($isAdministrative) {
-                            $hasBoundary = true; // Might have boundary relation, will fetch on demand
-                        }
-                    }
-                }
-            }
+            $storedBoundary = is_array($osmData) ? ($osmData['boundary_geojson'] ?? null) : null;
+            $hasBoundary = $this->isAreaBoundary($storedBoundary);
             $boundaryUrl = $hasBoundary ? route('places.boundary', ['span' => $place->id]) : null;
+            // Large country outlines stay on the boundary endpoint. Smaller areas
+            // travel with the place list so the map can draw them immediately.
+            $inlineBoundary = null;
+            if ($hasBoundary && $this->storedBoundaryBytes($storedBoundary) <= 80000) {
+                $inlineBoundary = $storedBoundary;
+            }
 
             $placeData = [
                 'id' => $place->id,
@@ -347,6 +330,7 @@ class PlacesController extends Controller
                 'url' => route('spans.show', $place),
                 'has_boundary' => $hasBoundary,
                 'boundary_url' => $boundaryUrl,
+                'boundary_geojson' => $inlineBoundary,
             ];
 
             // Add description if available
@@ -369,6 +353,40 @@ class PlacesController extends Controller
             ],
             'zoom' => $zoom,
         ]);
+    }
+
+    /**
+     * True when the stored GeoJSON is an area the map can draw in place of a point.
+     */
+    private function isAreaBoundary(mixed $boundary): bool
+    {
+        if (!is_array($boundary)) {
+            return false;
+        }
+
+        $type = $boundary['type'] ?? null;
+        if (in_array($type, ['Polygon', 'MultiPolygon'], true)) {
+            return true;
+        }
+        if ($type === 'Feature') {
+            return $this->isAreaBoundary($boundary['geometry'] ?? null);
+        }
+        if ($type === 'FeatureCollection') {
+            foreach ($boundary['features'] ?? [] as $feature) {
+                if ($this->isAreaBoundary($feature)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function storedBoundaryBytes(array $boundary): int
+    {
+        $encoded = json_encode($boundary);
+
+        return $encoded === false ? PHP_INT_MAX : strlen($encoded);
     }
 
     /**

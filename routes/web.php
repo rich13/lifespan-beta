@@ -198,6 +198,13 @@ Route::middleware('web')->group(function () {
 
         Route::get('/places/{span}/boundary', [\App\Http\Controllers\PlaceBoundaryController::class, 'show'])
             ->name('places.boundary');
+        Route::get('/places/{span}/ohm-boundaries', [\App\Http\Controllers\PlaceOhmBoundaryController::class, 'index'])
+            ->middleware('auth')
+            ->name('places.ohm-boundaries.index');
+        Route::post('/places/{span}/ohm-boundaries', [\App\Http\Controllers\PlaceOhmBoundaryController::class, 'store'])
+            ->middleware('auth')
+            ->name('places.ohm-boundaries.store');
+
     // Places routes (index must come before show to avoid conflicts)
     Route::get('/places', [\App\Http\Controllers\PlacesController::class, 'index'])->name('places.index');
     // Geo edit (must come before /places/{span} so {span}/geo is matched)

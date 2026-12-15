@@ -288,6 +288,7 @@ class OSMGeocodingService
                 'name' => $raw['name'] ?? null,
                 'type' => $raw['type'] ?? ($raw['class'] ?? 'location'),
                 'class' => $raw['class'] ?? null,
+                'addresstype' => $raw['addresstype'] ?? null,
                 'geojson' => $raw['geojson'] ?? null,
                 'score' => round($item['score'], 3),
                 'reasons' => $item['reasons'],
@@ -1240,14 +1241,23 @@ class OSMGeocodingService
         $boundaryGeo = $nominatimResult['geojson'] ?? $nominatimResult['geometry'] ?? null;
         if ($boundaryGeo !== null && (is_array($boundaryGeo) || is_object($boundaryGeo))) {
             $geoArray = is_array($boundaryGeo) ? $boundaryGeo : json_decode(json_encode($boundaryGeo), true);
-            if ($geoArray !== null && $this->countBoundaryPoints($geoArray) <= self::MAX_BOUNDARY_POINTS) {
-                $osmData['boundary_geojson'] = $geoArray;
-            } else {
-                Log::info('Skipping boundary_geojson (polygon too large)', [
-                    'place' => $placeName ?? ($nominatimResult['display_name'] ?? null),
-                    'osm_type' => $nominatimResult['osm_type'] ?? null,
-                    'osm_id' => $nominatimResult['osm_id'] ?? null,
-                ]);
+            if ($geoArray !== null && $this->isAreaGeoJson($geoArray)) {
+                if ($this->countBoundaryPoints($geoArray) > self::MAX_BOUNDARY_POINTS) {
+                    $geoArray = $this->boundaryThatFits(
+                        $geoArray,
+                        (string) ($nominatimResult['osm_type'] ?? ''),
+                        (int) ($nominatimResult['osm_id'] ?? 0)
+                    );
+                }
+                if (is_array($geoArray)) {
+                    $osmData['boundary_geojson'] = $geoArray;
+                } else {
+                    Log::info('Skipping boundary_geojson (polygon too large)', [
+                        'place' => $placeName ?? ($nominatimResult['display_name'] ?? null),
+                        'osm_type' => $nominatimResult['osm_type'] ?? null,
+                        'osm_id' => $nominatimResult['osm_id'] ?? null,
+                    ]);
+                }
             }
         }
 
@@ -1294,19 +1304,77 @@ class OSMGeocodingService
     }
 
     /**
-     * Remove geojson/geometry from a Nominatim lookup result if the boundary is too large.
-     * Modifies the array in place so we don't cache huge polygons.
+     * Keep an area outline that fits the storage cap.
+     * A country coastline from Nominatim can be far larger than that cap; a coarser
+     * threshold still draws the country instead of leaving only its centre point.
+     *
+     * @param  array<string, mixed>|null  $geo
+     * @return array<string, mixed>|null
      */
-    private function stripLargeBoundaryFromLookupResult(array &$result): void
+    private function boundaryThatFits(?array $geo, string $osmType, int $osmId): ?array
     {
-        $boundaryGeo = $result['geojson'] ?? $result['geometry'] ?? null;
-        if ($boundaryGeo === null) {
-            return;
+        if (is_array($geo) && $this->isAreaGeoJson($geo) && $this->countBoundaryPoints($geo) <= self::MAX_BOUNDARY_POINTS) {
+            return $geo;
         }
-        $geoArray = is_array($boundaryGeo) ? $boundaryGeo : json_decode(json_encode($boundaryGeo), true);
-        if ($geoArray !== null && $this->countBoundaryPoints($geoArray) > self::MAX_BOUNDARY_POINTS) {
-            unset($result['geojson'], $result['geometry']);
+
+        if ($osmType === '' || $osmId === 0 || !is_array($geo) || !$this->isAreaGeoJson($geo)) {
+            return null;
         }
+
+        foreach ($this->coarserPolygonThresholds() as $threshold) {
+            if (!app()->runningUnitTests()) {
+                usleep(1100000);
+            }
+
+            $coarser = $this->fetchNominatimLookup($osmType, $osmId, $threshold);
+            $candidate = is_array($coarser) ? ($coarser['geojson'] ?? null) : null;
+            if (!is_array($candidate)) {
+                continue;
+            }
+            if ($this->isAreaGeoJson($candidate) && $this->countBoundaryPoints($candidate) <= self::MAX_BOUNDARY_POINTS) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return list<float>
+     */
+    private function coarserPolygonThresholds(): array
+    {
+        $current = $this->getPolygonThreshold();
+
+        return array_values(array_filter(
+            [0.002, 0.005, 0.01, 0.02, 0.05, 0.1],
+            fn (float $threshold) => $threshold > $current
+        ));
+    }
+
+    /**
+     * @param  array<string, mixed>  $geo
+     */
+    private function isAreaGeoJson(array $geo): bool
+    {
+        $type = $geo['type'] ?? null;
+        if (in_array($type, ['Polygon', 'MultiPolygon'], true)) {
+            return true;
+        }
+        if ($type === 'Feature') {
+            $geometry = $geo['geometry'] ?? null;
+
+            return is_array($geometry) && $this->isAreaGeoJson($geometry);
+        }
+        if ($type === 'FeatureCollection') {
+            foreach ($geo['features'] ?? [] as $feature) {
+                if (is_array($feature) && $this->isAreaGeoJson($feature)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1592,65 +1660,79 @@ class OSMGeocodingService
      */
     public function lookupByOsmId(string $osmType, int $osmId): ?array
     {
-        $baseUrl = $this->getNominatimBaseUrl();
         $threshold = $this->getPolygonThreshold();
-        $cacheKey = 'osm_lookup_' . $osmType . '_' . $osmId . '_polygon_t' . $threshold;
-        
-        // Check cache first
+        $cacheKey = 'osm_lookup_v2_' . $osmType . '_' . $osmId . '_polygon_t' . $threshold;
+
         if (Cache::has($cacheKey)) {
             return Cache::get($cacheKey);
         }
 
         try {
-            $response = Http::timeout(15)
-                ->withHeaders([
-                    'User-Agent' => config('app.user_agent'),
-                    'Accept-Language' => 'en'
-                ])
-                ->get(rtrim($baseUrl, '/') . '/lookup', [
-                    'osm_ids' => strtoupper($osmType[0]) . $osmId, // e.g., "R123456" for relation, "N123" for node, "W123" for way
-                    'format' => 'json',
-                    'addressdetails' => 1,
-                    'extratags' => 1,
-                    'namedetails' => 1,
-                    'polygon_geojson' => 1,
-                    'polygon_threshold' => $this->getPolygonThreshold(),
-                ]);
-
-            if (!$response->successful() || empty($response->json())) {
-                Log::warning('Nominatim lookup failed', [
-                    'osm_type' => $osmType,
-                    'osm_id' => $osmId,
-                    'status' => $response->status()
-                ]);
+            $result = $this->fetchNominatimLookup($osmType, $osmId, $threshold);
+            if ($result === null) {
                 return null;
             }
 
-            $results = $response->json();
-            if (empty($results)) {
-                return null;
+            $geo = $result['geojson'] ?? $result['geometry'] ?? null;
+            $geoArray = is_array($geo) ? $geo : (is_object($geo) ? json_decode(json_encode($geo), true) : null);
+            $fitted = $this->boundaryThatFits(is_array($geoArray) ? $geoArray : null, $osmType, $osmId);
+            if ($fitted !== null) {
+                $result['geojson'] = $fitted;
+            } else {
+                unset($result['geojson'], $result['geometry']);
             }
 
-            // Take the first result (should only be one for a lookup)
-            $result = $results[0];
-
-            // Don't cache huge polygons (e.g. USA) - strip before cache to save memory and cache size
-            $this->stripLargeBoundaryFromLookupResult($result);
-
-            // Cache the result
             Cache::put($cacheKey, $result, self::CACHE_TTL);
 
             return $result;
-            
         } catch (\Exception $e) {
             Log::error('OSM lookup failed', [
                 'error' => $e->getMessage(),
                 'osm_type' => $osmType,
-                'osm_id' => $osmId
+                'osm_id' => $osmId,
             ]);
-            
+
             return null;
         }
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function fetchNominatimLookup(string $osmType, int $osmId, float $threshold): ?array
+    {
+        $response = Http::timeout(30)
+            ->withHeaders([
+                'User-Agent' => config('app.user_agent'),
+                'Accept-Language' => 'en',
+            ])
+            ->get(rtrim($this->getNominatimBaseUrl(), '/') . '/lookup', [
+                'osm_ids' => strtoupper($osmType[0]) . $osmId,
+                'format' => 'json',
+                'addressdetails' => 1,
+                'extratags' => 1,
+                'namedetails' => 1,
+                'polygon_geojson' => 1,
+                'polygon_threshold' => $threshold,
+            ]);
+
+        if (!$response->successful() || empty($response->json())) {
+            Log::warning('Nominatim lookup failed', [
+                'osm_type' => $osmType,
+                'osm_id' => $osmId,
+                'polygon_threshold' => $threshold,
+                'status' => $response->status(),
+            ]);
+
+            return null;
+        }
+
+        $results = $response->json();
+        if (!is_array($results) || $results === [] || !is_array($results[0] ?? null)) {
+            return null;
+        }
+
+        return $results[0];
     }
 
     /**

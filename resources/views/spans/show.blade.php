@@ -181,6 +181,10 @@
             </div>
 
             <div class="col-md-4">
+                @if($span->type_id === 'geometry')
+                    <x-spans.cards.geometry-map-card :span="$span" />
+                @endif
+
                 <!-- Legacy Album Cover (only for albums) -->
                 @if($span->subtype === 'album' && ($span->has_cover_art || $span->needsCoverArtFetch()))
                     <div class="card mb-4">

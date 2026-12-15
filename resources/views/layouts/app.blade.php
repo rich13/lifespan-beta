@@ -6,6 +6,23 @@ use Illuminate\Support\Facades\Route;
 $sidebarCollapsed = request()->cookie('sidebarCollapsed') === 'true'
     || (($_COOKIE['sidebarCollapsed'] ?? null) === 'true');
 $isPlaquesInterface = request()->routeIs('plaques.index', 'plaques.show', 'plaques.connection', 'plaques.connections');
+$isPlacesMap = request()->routeIs('places.index', 'places.show');
+$appContentClass = 'py-3 px-3';
+$headerSectionClass = 'mb-4';
+if ($isPlaquesInterface) {
+    $appContentClass = 'plaque-app-content';
+    $headerSectionClass = 'plaque-flash-overlay';
+} elseif ($isPlacesMap) {
+    $appContentClass = 'places-app-content';
+    $headerSectionClass = 'places-flash-overlay';
+}
+$guestAppContentClass = $appContentClass;
+if ($isPlaquesInterface) {
+    $guestAppContentClass .= ' plaque-app-content--guest';
+} elseif ($isPlacesMap) {
+    $guestAppContentClass .= ' places-app-content--guest';
+}
+$isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['sidebar-collapsed' => $sidebarCollapsed])>
@@ -550,8 +567,8 @@ $isPlaquesInterface = request()->routeIs('plaques.index', 'plaques.show', 'plaqu
                         </x-topnav-container>
                         
                         <!-- Page Content -->
-                        <div class="{{ $isPlaquesInterface ? 'plaque-app-content' : 'py-3 px-3' }}">
-                        <div class="header-section {{ $isPlaquesInterface ? 'plaque-flash-overlay' : 'mb-4' }}">
+                        <div class="{{ $appContentClass }}">
+                        <div class="header-section {{ $headerSectionClass }}">
                             @yield('header')
                             @unless(request()->routeIs('password.request') || request()->routeIs('password.reset') || request()->routeIs('password.store') || request()->routeIs('auth.password') || request()->routeIs('auth.password.submit') || request()->routeIs('login') || request()->routeIs('register') || request()->routeIs('register.pending') || request()->routeIs('verification.notice') || request()->routeIs('verification.send'))
                                 <x-flash-messages />
@@ -573,14 +590,14 @@ $isPlaquesInterface = request()->routeIs('plaques.index', 'plaques.show', 'plaqu
                 
                 <!-- Guest Content Area -->
                 <div class="row">
-                    <div class="col-12 bg-light {{ $isPlaquesInterface ? 'plaque-app-content plaque-app-content--guest' : 'py-3 px-3' }}">
-                        <div class="header-section {{ $isPlaquesInterface ? 'plaque-flash-overlay' : 'mb-4' }}">
+                    <div class="col-12 bg-light {{ $guestAppContentClass }}">
+                        <div class="header-section {{ $headerSectionClass }}">
                             @yield('header')
                             @unless(request()->routeIs('password.request') || request()->routeIs('password.reset') || request()->routeIs('password.store') || request()->routeIs('auth.password') || request()->routeIs('auth.password.submit') || request()->routeIs('login') || request()->routeIs('register') || request()->routeIs('register.pending') || request()->routeIs('verification.notice') || request()->routeIs('verification.send'))
                                 <x-flash-messages />
                             @endunless
                         </div>
-                        @if($isPlaquesInterface)
+                        @if($isFullBleedContent)
                             @yield('content')
                         @else
                         <div class="guest-content-wrapper">

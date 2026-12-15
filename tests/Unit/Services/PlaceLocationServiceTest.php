@@ -498,4 +498,67 @@ class PlaceLocationServiceTest extends TestCase
             '(e.g. MultiPolygon has 206 fragments but none cover central London). Re-fetch boundary via PlaceBoundaryService or Nominatim.'
         );
     }
+
+    /** @test */
+    public function closest_places_rank_a_nearby_point_ahead_of_a_farther_one_and_keep_containing_areas()
+    {
+        // About 82 m north of the road pin: outside the 50 m point match.
+        $photoLat = 53.000737;
+        $photoLon = -1.5;
+
+        Span::factory()->create([
+            'type_id' => 'place',
+            'name' => 'Brantwood Road',
+            'metadata' => [
+                'coordinates' => ['latitude' => 53.0, 'longitude' => -1.5],
+            ],
+        ]);
+        Span::factory()->create([
+            'type_id' => 'place',
+            'name' => 'Further Place',
+            'metadata' => [
+                'coordinates' => ['latitude' => 53.004, 'longitude' => -1.5],
+            ],
+        ]);
+        Span::factory()->create([
+            'type_id' => 'place',
+            'name' => 'Far Place',
+            'metadata' => [
+                'coordinates' => ['latitude' => 53.05, 'longitude' => -1.5],
+            ],
+        ]);
+        $polygon = [
+            'type' => 'Polygon',
+            'coordinates' => [
+                [[-1.51, 52.99], [-1.49, 52.99], [-1.49, 53.01], [-1.51, 53.01], [-1.51, 52.99]],
+            ],
+        ];
+        Span::factory()->create([
+            'type_id' => 'place',
+            'name' => 'Borough',
+            'metadata' => [
+                'coordinates' => ['latitude' => 53.02, 'longitude' => -1.5],
+                'external_refs' => [
+                    'osm' => [
+                        'place_id' => 90,
+                        'osm_type' => 'relation',
+                        'osm_id' => 90,
+                        'canonical_name' => 'Borough',
+                        'boundary_geojson' => $polygon,
+                    ],
+                ],
+            ],
+        ]);
+
+        $spatial = $this->service->findPlacesAtLocation($photoLat, $photoLon, 50.0, 10, 1.0);
+        $this->assertFalse($spatial->pluck('name')->contains('Brantwood Road'));
+
+        $closest = $this->service->findClosestPlaces($photoLat, $photoLon, 2.0, 10);
+        $names = $closest->pluck('name')->all();
+
+        $this->assertSame('Borough', $names[0]);
+        $this->assertSame('Brantwood Road', $names[1]);
+        $this->assertSame('Further Place', $names[2]);
+        $this->assertNotContains('Far Place', $names);
+    }
 }

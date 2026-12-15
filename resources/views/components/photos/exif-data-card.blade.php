@@ -44,8 +44,8 @@
             // Find nearby place spans that already exist in the database
             try {
                 $locationService = app(\App\Services\PlaceLocationService::class);
-                // Find places at this location (containing the point or very close)
-                $nearbyPlaces = $locationService->findPlacesAtLocation($photoLatitude, $photoLongitude, 50.0, 10, 1.0);
+                // Rank by distance. Point places are not dropped at 50 m.
+                $nearbyPlaces = $locationService->findClosestPlaces($photoLatitude, $photoLongitude);
                 
                 // Exclude places that are already connected to this photo via located
                 $existingLocationIds = $photo->connectionsAsSubject()

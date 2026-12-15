@@ -82,6 +82,23 @@ class PlaceGeocodeQueryBuilderTest extends TestCase
         $this->assertContains('Chicago, Illinois, United States', $query->searchStrings());
     }
 
+    public function test_a_country_name_is_not_searched_as_a_city_inside_itself(): void
+    {
+        $france = $this->builder->fromName('France', subtype: 'country');
+
+        $this->assertSame('France', $france->country);
+        $this->assertSame('fr', $france->countryCode);
+        $this->assertSame([], $france->structuredParams());
+        $this->assertContains('France', $france->searchStrings());
+
+        $germany = $this->builder->fromName('Germany');
+        $this->assertSame([], $germany->structuredParams());
+
+        $paris = $this->builder->fromName('Paris, France');
+        $this->assertSame('Paris', $paris->structuredParams()['city'] ?? null);
+        $this->assertSame('France', $paris->structuredParams()['country'] ?? null);
+    }
+
     public function test_it_parses_leeds_uk(): void
     {
         $query = $this->builder->fromName('Leeds, UK');

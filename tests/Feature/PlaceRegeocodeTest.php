@@ -47,6 +47,8 @@ class PlaceRegeocodeTest extends TestCase
         $response->assertSee('setRegeocodeSearchLoading', false);
         $response->assertSee('setRegeocodeTriggerLoading', false);
         $response->assertSee('/admin/places/' . $place->id . '/search-matches', false);
+        $response->assertSee('value="country"', false);
+        $response->assertSee('regeocodeResultMatchesType', false);
         $response->assertDontSee("url: 'https://nominatim.openstreetmap.org/search'", false);
     }
 
@@ -98,6 +100,141 @@ class PlaceRegeocodeTest extends TestCase
         $response->assertJsonPath('hints.street', 'Avondale Road');
         $response->assertJsonPath('hints.locality', 'Enfield');
         $response->assertJsonPath('candidates.0.type', 'house');
+    }
+
+    public function test_regeocode_search_for_a_country_returns_the_country_boundary(): void
+    {
+        $admin = $this->createUserWithoutPersonalSpan(['is_admin' => true]);
+        $place = $this->makePublicPlace([
+            'name' => 'France',
+            'metadata' => [
+                'subtype' => 'country',
+                'coordinates' => [
+                    'latitude' => 46.603354,
+                    'longitude' => 1.888334,
+                ],
+            ],
+        ]);
+
+        Http::fake(function ($request) {
+            $query = [];
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            if (isset($query['city'])) {
+                return Http::response([
+                    [
+                        'osm_type' => 'node',
+                        'osm_id' => 1,
+                        'lat' => '46.1',
+                        'lon' => '5.1',
+                        'class' => 'place',
+                        'type' => 'hamlet',
+                        'addresstype' => 'hamlet',
+                        'name' => 'France',
+                        'display_name' => 'France, Ain, France',
+                    ],
+                ], 200);
+            }
+
+            return Http::response([
+                [
+                    'osm_type' => 'relation',
+                    'osm_id' => 2202162,
+                    'lat' => '46.603354',
+                    'lon' => '1.8883335',
+                    'class' => 'boundary',
+                    'type' => 'administrative',
+                    'addresstype' => 'country',
+                    'name' => 'France',
+                    'display_name' => 'France',
+                ],
+            ], 200);
+        });
+
+        $response = $this->actingAs($admin)
+            ->getJson(route('admin.places.search-matches', $place) . '?query=France');
+
+        $response->assertOk();
+        $response->assertJsonPath('candidates.0.osm_id', 2202162);
+        $response->assertJsonPath('candidates.0.class', 'boundary');
+        $response->assertJsonPath('candidates.0.type', 'administrative');
+        $response->assertJsonPath('candidates.0.addresstype', 'country');
+        Http::assertSent(function ($request) {
+            $query = [];
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+            return str_contains($request->url(), '/search')
+                && ($query['q'] ?? null) === 'France'
+                && !isset($query['city']);
+        });
+    }
+
+    public function test_regeocode_keeps_a_simpler_outline_when_the_country_polygon_is_too_detailed(): void
+    {
+        $admin = $this->createUserWithoutPersonalSpan(['is_admin' => true]);
+        $place = $this->makePublicPlace([
+            'name' => 'France',
+            'metadata' => [
+                'subtype' => 'country',
+                'coordinates' => [
+                    'latitude' => 46.603354,
+                    'longitude' => 1.888334,
+                ],
+            ],
+        ]);
+
+        $rings = [];
+        for ($i = 0; $i < 2001; $i++) {
+            $x = $i * 0.01;
+            $rings[] = [[[$x, 42.0], [$x + 0.005, 42.0], [$x + 0.005, 42.005], [$x, 42.0]]];
+        }
+
+        Http::fake(function ($request) use ($rings) {
+            $query = [];
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            if (!str_contains($request->url(), '/lookup')) {
+                return Http::response(['error' => 'skip'], 200);
+            }
+
+            $threshold = (float) ($query['polygon_threshold'] ?? 0);
+            $body = [
+                'place_id' => 99,
+                'osm_type' => 'relation',
+                'osm_id' => 2202162,
+                'lat' => '46.603354',
+                'lon' => '1.8883335',
+                'display_name' => 'France',
+                'name' => 'France',
+                'class' => 'boundary',
+                'type' => 'administrative',
+                'addresstype' => 'country',
+                'extratags' => ['admin_level' => '2'],
+                'address' => ['country' => 'France', 'country_code' => 'fr'],
+            ];
+            $body['geojson'] = $threshold <= 0.0005
+                ? ['type' => 'MultiPolygon', 'coordinates' => $rings]
+                : ['type' => 'Polygon', 'coordinates' => [[[-5.0, 41.0], [10.0, 41.0], [10.0, 51.0], [-5.0, 51.0], [-5.0, 41.0]]]];
+
+            return Http::response([$body], 200);
+        });
+
+        $response = $this->actingAs($admin)
+            ->postJson(route('admin.places.update-from-nominatim', $place), [
+                'lat' => 46.603354,
+                'lng' => 1.888334,
+                'osm_type' => 'relation',
+                'osm_id' => '2202162',
+                'display_name' => 'France',
+                'place_type' => 'administrative',
+            ]);
+
+        $response->assertOk();
+        $place->refresh();
+        $boundary = $place->metadata['external_refs']['osm']['boundary_geojson']
+            ?? $place->metadata['osm_data']['boundary_geojson']
+            ?? null;
+        $this->assertSame('Polygon', $boundary['type'] ?? null);
+        $this->assertSame('country', $place->metadata['subtype'] ?? null);
+        $this->assertSame(2, $place->metadata['external_refs']['osm']['admin_level'] ?? null);
     }
 
     public function test_non_admin_place_page_hides_regeocode_controls(): void

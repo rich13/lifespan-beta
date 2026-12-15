@@ -180,15 +180,28 @@ class OsmDataAdminTest extends TestCase
     /** @test */
     public function import_creates_place_span_when_geocoding_succeeds()
     {
-        $this->createTestOsmFixture([
-            ['name' => 'Imported Place Test', 'category' => 'borough', 'latitude' => 51.5, 'longitude' => -0.1],
+        // The suite shares one database. London coordinates match places left by
+        // earlier tests, and the importer then updates that span instead of creating one.
+        Span::factory()->create([
+            'type_id' => 'place',
+            'name' => 'Existing London Place',
+            'metadata' => [
+                'coordinates' => ['latitude' => 51.5, 'longitude' => -0.1],
+            ],
         ]);
 
-        $this->mock(OSMGeocodingService::class, function ($mock) {
+        $latitude = -40.5;
+        $longitude = 100.25;
+
+        $this->createTestOsmFixture([
+            ['name' => 'Imported Place Test', 'category' => 'borough', 'latitude' => $latitude, 'longitude' => $longitude],
+        ]);
+
+        $this->mock(OSMGeocodingService::class, function ($mock) use ($latitude, $longitude) {
             $mock->shouldReceive('geocode')
                 ->once()
-                ->with('Imported Place Test', 51.5, -0.1)
-                ->andReturn($this->minimalOsmData('Imported Place Test', 51.5, -0.1));
+                ->with('Imported Place Test', $latitude, $longitude)
+                ->andReturn($this->minimalOsmData('Imported Place Test', $latitude, $longitude));
         });
 
         $response = $this->actingAs($this->admin)
@@ -201,8 +214,8 @@ class OsmDataAdminTest extends TestCase
         $response->assertJson(['success' => true]);
         $data = $response->json('data');
         $this->assertFalse($data['dry_run']);
-        // Accept either created or updated (location/name match may find existing span)
-        $this->assertGreaterThanOrEqual(1, $data['created'] + $data['updated']);
+        $this->assertSame(1, $data['created']);
+        $this->assertSame(0, $data['updated']);
 
         $span = Span::where('type_id', 'place')->where('name', 'Imported Place Test')->first();
         $this->assertNotNull($span);

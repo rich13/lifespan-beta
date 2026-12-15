@@ -179,10 +179,26 @@ class GeospatialCapability implements SpanCapability
     }
 
     /**
-     * Get boundary GeoJSON for this place (from metadata, e.g. from PlaceBoundaryService).
-     * Returns GeoJSON Feature or Geometry (Polygon / MultiPolygon) or null.
+     * Boundary for the viewing date.
+     * An active has_geometry connection supplies the polygon. When this place has
+     * geometry connections but none covers the date, there is no boundary.
+     * Places with no geometry connection use the imported metadata boundary.
      */
     public function getBoundary(): ?array
+    {
+        $linked = $this->span->linkedGeometryBoundary();
+        if ($linked['applies']) {
+            return $linked['geojson'];
+        }
+
+        return $this->getImportedBoundary();
+    }
+
+    /**
+     * Boundary stored on the place metadata (OpenStreetMap import).
+     * Returns GeoJSON Feature or Geometry (Polygon / MultiPolygon) or null.
+     */
+    public function getImportedBoundary(): ?array
     {
         $metadata = $this->span->metadata ?? [];
         $osm = $metadata['external_refs']['osm'] ?? $metadata['osm_data'] ?? null;
@@ -1072,10 +1088,17 @@ class GeospatialCapability implements SpanCapability
     {
         $placeName = $osmData['canonical_name'] ?? '';
         $placeType = $osmData['place_type'] ?? '';
-        
-        // First, try to determine from place_type and name patterns
-        $placeAdminLevel = $this->getAdminLevelFromPlaceType($placeType);
-        
+
+        // OSM's admin_level is the level of this place. Nominatim's type for a
+        // country relation is "administrative", which would otherwise become a county.
+        $placeAdminLevel = null;
+        if (isset($osmData['admin_level']) && $osmData['admin_level'] !== '' && $osmData['admin_level'] !== null) {
+            $placeAdminLevel = (int) $osmData['admin_level'];
+        }
+        if ($placeAdminLevel === null) {
+            $placeAdminLevel = $this->getAdminLevelFromPlaceType($placeType);
+        }
+
         // If we couldn't determine from place_type, fall back to hierarchy position
         if (!$placeAdminLevel && isset($osmData['hierarchy'])) {
             foreach ($osmData['hierarchy'] as $level) {

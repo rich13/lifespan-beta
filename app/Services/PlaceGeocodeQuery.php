@@ -208,9 +208,14 @@ class PlaceGeocodeQuery
             $params['street'] = $this->street;
         }
 
+        $placeIsTheCountry = $this->country !== null && (
+            strcasecmp($this->primaryName, $this->country) === 0
+            || $this->subtype === 'country'
+        );
+
         if ($this->locality) {
             $params['city'] = $this->locality;
-        } elseif (!$this->looksLikeAddress() && $this->primaryName !== '') {
+        } elseif (!$this->looksLikeAddress() && $this->primaryName !== '' && !$placeIsTheCountry) {
             $params['city'] = $this->primaryName;
         }
 

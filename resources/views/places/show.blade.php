@@ -39,15 +39,14 @@
 @endsection
 
 @section('content')
-<div class="container-fluid p-0">
-    <div class="row g-0" style="height: calc(100vh - 56px);">
-        <!-- Middle Column - Combined Search with Dropdown -->
-        <div class="col-lg-4 d-none d-lg-block p-3" style="height: calc(100vh - 56px);">
-            <div class="h-100 d-flex flex-column" style="min-height: 0;">
+<div class="places-map-stage">
+    <div id="place-map" class="places-map"></div>
+
+    <div class="places-panel places-panel--left">
                 <!-- Unified Search Box (only shown when no place is selected) -->
                 @if(!$span)
-                <div class="flex-shrink-0 position-relative">
-                    <div class="card mb-3">
+                <div class="places-panel-search position-relative">
+                    <div class="card mb-0">
                         <div class="card-header">
                             <h6 class="card-title mb-0">
                                 <i class="bi bi-search me-2"></i>
@@ -75,6 +74,17 @@
                                     <option value="14">Sub-neighbourhood (14)</option>
                                     <option value="16">Building/Property (16)</option>
                                 </select>
+                            </div>
+                            <div class="places-layer-filters">
+                                <div class="form-label small text-muted mb-1">Show</div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input places-layer-toggle" type="checkbox" role="switch" id="places-show-points" data-places-layer="point" checked>
+                                    <label class="form-check-label" for="places-show-points">Points</label>
+                                </div>
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input places-layer-toggle" type="checkbox" role="switch" id="places-show-boundaries" data-places-layer="boundary" checked>
+                                    <label class="form-check-label" for="places-show-boundaries">Boundaries</label>
+                                </div>
                             </div>
                             
                             <!-- Dropdown Results Container -->
@@ -105,58 +115,38 @@
                     </div>
                 </div>
                 @endif
-                
-                <!-- Story and Description Cards -->
-                <div class="flex-grow-1 overflow-auto" style="min-height: 0;">
-                    <div>
-                        @if($span)
-                            <!-- Story -->
+
+                @if($span)
+                <div class="places-panel-surface">
+                    <div class="places-panel-scroll">
                             <x-spans.partials.story :span="$span" />
-                            
-                            <!-- Description Card -->
                             <x-spans.cards.description-card :span="$span" />
-                            
-                            <!-- Lived Here Card (for places) -->
+                            <x-spans.cards.place-geometry-card :span="$span" />
                             <x-spans.cards.lived-here-card :span="$span" />
-                            
-                            <!-- Connections Card -->
                             <x-spans.partials.connections :span="$span" />
-                        @endif
+                    </div>
+                </div>
+                @endif
+    </div>
+
+    @if($span && !empty($boroughBoundaryPlaces))
+        <div id="place-map-overlays" class="places-map-toggle">
+            <div class="card shadow-sm border-0">
+                <div class="card-body py-1 px-2">
+                    <div class="form-check form-switch mb-0 small">
+                        <input class="form-check-input" type="checkbox" role="switch" id="toggle-contained-borough-boundaries" checked>
+                        <label class="form-check-label" for="toggle-contained-borough-boundaries">
+                            Show borough boundaries
+                        </label>
                     </div>
                 </div>
             </div>
         </div>
-        
-        <!-- Map Column - Square Map -->
-        <div class="col-lg-5 col-md-12 p-3">
-            <div class="card mb-0">
-                <div class="card-body p-0 position-relative" style="overflow: hidden;">
-                    <!-- Map Container - Square (always show map, even without coordinates) -->
-                    <div id="place-map" style="width: 100%; aspect-ratio: 1/1; border-radius: 0.375rem;"></div>
-                    @if($span && !empty($boroughBoundaryPlaces))
-                        <div id="place-map-overlays" class="position-absolute top-0 end-0 m-2 place-map-overlays">
-                            <div class="card shadow-sm border-0">
-                                <div class="card-body py-1 px-2">
-                                    <div class="form-check form-switch mb-0 small">
-                                        <input class="form-check-input" type="checkbox" role="switch" id="toggle-contained-borough-boundaries" checked>
-                                        <label class="form-check-label" for="toggle-contained-borough-boundaries">
-                                            Show borough boundaries
-                                        </label>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    @endif
-                </div>
-            </div>
-        </div>
-        
-        <!-- Right Column - Place Details -->
-        <div class="col-lg-3 d-none d-lg-block p-3" style="height: calc(100vh - 56px);">
-            <div class="h-100 d-flex flex-column">
+    @endif
 
-                <!-- Details Content -->
-                <div class="flex-grow-1 overflow-auto">
+    <div class="places-panel places-panel--right">
+        <div class="places-panel-surface">
+            <div class="places-panel-scroll">
                     <div id="place-details-content">
                         <!-- Nominatim Result Preview (shown when displaying Nominatim result) -->
                         <div id="nominatim-result-preview" style="display: none;">
@@ -607,8 +597,8 @@
                             <p class="small mb-0">Use the OSM search to find and select a place</p>
                         </div>
                         @endif
+                        </div>
                     </div>
-                </div>
             </div>
         </div>
     </div>
@@ -639,9 +629,10 @@
                     <label for="regeocode-filter-type" class="form-label small text-muted mb-1">Narrow by type</label>
                     <select class="form-select form-select-sm" id="regeocode-filter-type" title="Filter results by OSM type (e.g. suburb vs road)">
                         <option value="any">Any</option>
+                        <option value="country">Country</option>
+                        <option value="administrative">Administrative (boundary)</option>
                         <option value="place">Place (suburb, neighbourhood, village, city…)</option>
                         <option value="road">Road / Street</option>
-                        <option value="administrative">Administrative (boundary)</option>
                         <option value="historic">Historic (memorial, blue plaque, etc.)</option>
                     </select>
                 </div>
@@ -685,8 +676,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let pendingSearchTimeout = null; // Track pending search to prevent queuing multiple
     const MIN_SEARCH_INTERVAL = 1200; // 1.2 seconds between searches (Nominatim rate limit is 1/sec, add buffer)
     
-    // Store place markers for browsing mode (when no specific place is selected)
-    const placeMarkers = [];
+    // Place layers for browsing mode (when no specific place is selected)
     let placesLoadingTimeout = null;
 
     // Borough boundaries (child polygons) overlay support
@@ -856,67 +846,189 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Load places in current map bounds when no specific place is selected
     @if(!$span)
+    let placesLoadToken = 0;
+    const placeOverviewLayers = {
+        point: [],
+        boundary: []
+    };
+
+    function placesLayerShown(kind) {
+        const input = document.querySelector('.places-layer-toggle[data-places-layer="' + kind + '"]');
+        return !input || input.checked;
+    }
+
+    function trackPlaceOverviewLayer(layer, kind) {
+        if (!placeOverviewLayers[kind]) {
+            placeOverviewLayers[kind] = [];
+        }
+        placeOverviewLayers[kind].push(layer);
+        if (placesLayerShown(kind)) {
+            layer.addTo(map);
+        }
+    }
+
+    function clearPlaceOverviewLayers() {
+        Object.keys(placeOverviewLayers).forEach(function(kind) {
+            placeOverviewLayers[kind].forEach(function(layer) {
+                map.removeLayer(layer);
+            });
+            placeOverviewLayers[kind] = [];
+        });
+    }
+
+    function applyPlacesLayerVisibility() {
+        Object.keys(placeOverviewLayers).forEach(function(kind) {
+            const shown = placesLayerShown(kind);
+            placeOverviewLayers[kind].forEach(function(layer) {
+                if (shown) {
+                    if (!map.hasLayer(layer)) {
+                        layer.addTo(map);
+                    }
+                } else if (map.hasLayer(layer)) {
+                    map.removeLayer(layer);
+                }
+            });
+        });
+    }
+    const placesOverviewBoundaryStyle = {
+        color: '#3388ff',
+        weight: 2,
+        opacity: 0.8,
+        fill: true,
+        fillColor: '#3388ff',
+        fillOpacity: 0.2
+    };
+
+    function placeOverviewPopup(place) {
+        let popupContent = '<div><strong><a href="/places/' + place.id + '" class="text-decoration-none">' + escapeHtml(place.name) + '</a></strong>';
+        if (place.description) {
+            popupContent += '<p class="mb-0 mt-2 small">' + escapeHtml(place.description.substring(0, 200)) + (place.description.length > 200 ? '...' : '') + '</p>';
+        }
+        if (place.subtype) {
+            popupContent += '<p class="mb-0 mt-1 small"><span class="badge bg-info">' + escapeHtml(place.subtype.replace('_', ' ')) + '</span></p>';
+        }
+        return popupContent + '</div>';
+    }
+
+    let placesBoundaryRequests = [];
+
+    function abortPlaceBoundaryRequests() {
+        placesBoundaryRequests.forEach(function(xhr) {
+            xhr.abort();
+        });
+        placesBoundaryRequests = [];
+    }
+
+    function addPlaceOverviewBoundary(place, geojson) {
+        try {
+            const layer = L.geoJSON(geojson, {
+                style: placesOverviewBoundaryStyle
+            });
+            layer.bindPopup(placeOverviewPopup(place));
+            trackPlaceOverviewLayer(layer, 'boundary');
+        } catch (error) {
+            addPlaceOverviewMarker(place);
+        }
+    }
+
+    function addPlaceOverviewMarker(place) {
+        const marker = L.marker([place.latitude, place.longitude], {
+            icon: L.icon({
+                iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-blue.png',
+                shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+                iconSize: [25, 41],
+                iconAnchor: [12, 41],
+                popupAnchor: [1, -34],
+                shadowSize: [41, 41]
+            })
+        });
+        marker.bindPopup(placeOverviewPopup(place));
+        trackPlaceOverviewLayer(marker, 'point');
+    }
+
+    function fetchPlaceOverviewBoundary(place, token) {
+        const xhr = $.ajax({
+            url: place.boundary_url,
+            method: 'GET',
+            dataType: 'json'
+        }).done(function(response) {
+            if (token !== placesLoadToken) {
+                return;
+            }
+            if (!response.success || !response.geojson) {
+                addPlaceOverviewMarker(place);
+                return;
+            }
+            addPlaceOverviewBoundary(place, response.geojson);
+        }).fail(function(jqXHR, status) {
+            if (status === 'abort' || token !== placesLoadToken) {
+                return;
+            }
+            addPlaceOverviewMarker(place);
+        }).always(function() {
+            placesBoundaryRequests = placesBoundaryRequests.filter(function(request) {
+                return request !== xhr;
+            });
+            pumpPlaceBoundaryRequests(token);
+        });
+        placesBoundaryRequests.push(xhr);
+    }
+
+    function pumpPlaceBoundaryRequests(token) {
+        if (token !== placesLoadToken) {
+            return;
+        }
+        while (placesBoundaryRequests.length < 2 && placesBoundaryQueue.length) {
+            fetchPlaceOverviewBoundary(placesBoundaryQueue.shift(), token);
+        }
+    }
+
+    let placesBoundaryQueue = [];
+
     function loadPlacesInBounds() {
         const bounds = map.getBounds();
-        const north = bounds.getNorth();
-        const south = bounds.getSouth();
-        const east = bounds.getEast();
-        const west = bounds.getWest();
-        const zoom = map.getZoom();
-        
-        // Clear existing place markers
-        placeMarkers.forEach(marker => {
-            map.removeLayer(marker);
-        });
-        placeMarkers.length = 0;
-        
-        // Fetch places within bounds
-        fetch(`{{ route('api.places.bounds') }}?north=${north}&south=${south}&east=${east}&west=${west}&zoom=${zoom}`, {
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest'
+        const token = ++placesLoadToken;
+
+        abortPlaceBoundaryRequests();
+        placesBoundaryQueue = [];
+        clearPlaceOverviewLayers();
+
+        $.ajax({
+            url: '{{ route('api.places.bounds') }}',
+            method: 'GET',
+            dataType: 'json',
+            data: {
+                north: bounds.getNorth(),
+                south: bounds.getSouth(),
+                east: bounds.getEast(),
+                west: bounds.getWest(),
+                zoom: map.getZoom()
             }
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success && data.places) {
-                data.places.forEach(place => {
-                    const marker = L.marker([place.latitude, place.longitude], {
-                        icon: L.icon({
-                            iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-blue.png',
-                            shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
-                            iconSize: [25, 41],
-                            iconAnchor: [12, 41],
-                            popupAnchor: [1, -34],
-                            shadowSize: [41, 41]
-                        })
-                    }).addTo(map);
-                    
-                    let popupContent = `
-                        <div>
-                            <strong><a href="/places/${place.id}" class="text-decoration-none">${escapeHtml(place.name)}</a></strong>
-                    `;
-                    
-                    if (place.description) {
-                        popupContent += `<p class="mb-0 mt-2 small">${escapeHtml(place.description.substring(0, 200))}${place.description.length > 200 ? '...' : ''}</p>`;
-                    }
-                    
-                    if (place.subtype) {
-                        popupContent += `<p class="mb-0 mt-1 small"><span class="badge bg-info">${escapeHtml(place.subtype.replace('_', ' '))}</span></p>`;
-                    }
-                    
-                    popupContent += `</div>`;
-                    
-                    marker.bindPopup(popupContent);
-                    placeMarkers.push(marker);
-                });
+        }).done(function(data) {
+            if (token !== placesLoadToken || !data.success || !data.places) {
+                return;
             }
-        })
-        .catch(error => {
-            console.error('Error loading places:', error);
+            data.places.forEach(function(place) {
+                if (place.boundary_geojson) {
+                    addPlaceOverviewBoundary(place, place.boundary_geojson);
+                    return;
+                }
+                if (place.has_boundary && place.boundary_url) {
+                    placesBoundaryQueue.push(place);
+                    return;
+                }
+                addPlaceOverviewMarker(place);
+            });
+            pumpPlaceBoundaryRequests(token);
+        }).fail(function(jqXHR, status) {
+            if (status !== 'abort') {
+                console.error('Error loading places:', status);
+            }
         });
     }
     
+    $('.places-layer-toggle').on('change', applyPlacesLayerVisibility);
+
     // Load places on initial map load
     map.whenReady(function() {
         loadPlacesInBounds();
@@ -934,17 +1046,18 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     @endif
     
-    // Handle window resize to maintain 4:3 aspect ratio
     function resizeMap() {
         const mapContainer = document.getElementById('place-map');
-        if (mapContainer) {
-            setTimeout(function() {
-                map.invalidateSize();
-            }, 100);
+        if (mapContainer && map) {
+            map.invalidateSize();
         }
     }
-    
+
     window.addEventListener('resize', resizeMap);
+    $('#sidebar-toggle').on('click', function() {
+        setTimeout(resizeMap, 320);
+    });
+    setTimeout(resizeMap, 150);
     
     // Re-geocode modal: open on button click, search Nominatim, pick result to import
     var regeocodePlaceName = @json($span->name ?? '');
@@ -1036,6 +1149,7 @@ document.addEventListener('DOMContentLoaded', function() {
         $.each(data, function(_, result) {
             var osmType = result.osm_type || 'node';
             var placeType = result.type || result.class || 'location';
+            var addressType = (result.addresstype || '').toLowerCase();
             var displayName = result.display_name || result.name || 'Unknown';
             var score = result.score;
             var hasBoundary = !!result.geojson;
@@ -1043,6 +1157,9 @@ document.addEventListener('DOMContentLoaded', function() {
             html += '<div class="flex-grow-1 small">';
             html += '<div class="fw-semibold">' + escapeHtml(displayName) + '</div>';
             html += '<span class="badge bg-secondary me-1">' + escapeHtml(placeType) + '</span>';
+            if (addressType && addressType !== placeType.toLowerCase()) {
+                html += '<span class="badge bg-secondary me-1">' + escapeHtml(addressType) + '</span>';
+            }
             html += '<span class="badge bg-info text-dark me-1">' + escapeHtml(osmType) + ' ' + result.osm_id + '</span>';
             if (typeof score === 'number') {
                 html += '<span class="badge bg-light text-dark border me-1">' + score.toFixed(2) + '</span>';
@@ -1062,6 +1179,58 @@ document.addEventListener('DOMContentLoaded', function() {
         $resultsEl.find('.use-nominatim-result').on('click', function() {
             applyRegeocodeNominatimResult($(this));
         });
+    }
+
+    var regeocodeCandidates = [];
+
+    function regeocodeResultMatchesType(result, filterType) {
+        var cls = (result.class || '').toLowerCase();
+        var typ = (result.type || '').toLowerCase();
+        var addressType = (result.addresstype || '').toLowerCase();
+        if (filterType === 'country') {
+            return typ === 'country' || addressType === 'country';
+        }
+        if (filterType === 'place') {
+            return cls === 'place' || ['suburb','neighbourhood','village','hamlet','town','city','locality','district','quarter'].indexOf(typ) !== -1;
+        }
+        if (filterType === 'road') {
+            return cls === 'highway' || ['road','street','residential','primary','secondary','tertiary','trunk','motorway','path','footway','pedestrian','cycleway','unclassified','living_street'].indexOf(typ) !== -1;
+        }
+        if (filterType === 'administrative') {
+            return cls === 'boundary' || typ === 'administrative' || addressType === 'country';
+        }
+        if (filterType === 'historic') {
+            return cls === 'historic';
+        }
+        return true;
+    }
+
+    function showRegeocodeCandidates() {
+        var $resultsEl = $('#regeocode-results');
+        var filterType = $('#regeocode-filter-type').val() || 'any';
+        var data = regeocodeCandidates.slice();
+        if (filterType !== 'any') {
+            data = $.grep(data, function(result) {
+                return regeocodeResultMatchesType(result, filterType);
+            });
+        }
+        if (data.length === 0) {
+            $resultsEl.html('<p class="text-muted small mb-0">No results match the selected type. Try "Any" or a different query.</p>');
+            return;
+        }
+        data.sort(function(a, b) {
+            if (typeof a.score === 'number' && typeof b.score === 'number' && a.score !== b.score) {
+                return b.score - a.score;
+            }
+            var order = { relation: 0, way: 1, node: 2 };
+            var aOrder = order[a.osm_type] !== undefined ? order[a.osm_type] : 3;
+            var bOrder = order[b.osm_type] !== undefined ? order[b.osm_type] : 3;
+            if (aOrder !== bOrder) {
+                return aOrder - bOrder;
+            }
+            return (b.importance || 0) - (a.importance || 0);
+        });
+        renderRegeocodeResults(data);
     }
 
     function runRegeocodeNominatimSearch() {
@@ -1094,47 +1263,12 @@ document.addEventListener('DOMContentLoaded', function() {
                     $searchInput.val(payload.suggested_query);
                 }
             }
-            if (!data || data.length === 0) {
+            regeocodeCandidates = data || [];
+            if (regeocodeCandidates.length === 0) {
                 $resultsEl.html('<p class="text-muted small mb-0">No results. Try a different query (e.g. add country or region).</p>');
                 return;
             }
-            var filterType = $('#regeocode-filter-type').val() || 'any';
-            if (filterType !== 'any') {
-                data = $.grep(data, function(r) {
-                    var cls = (r.class || '').toLowerCase();
-                    var typ = (r.type || '').toLowerCase();
-                    if (filterType === 'place') {
-                        return cls === 'place' || ['suburb','neighbourhood','village','hamlet','town','city','locality','district','quarter'].indexOf(typ) !== -1;
-                    }
-                    if (filterType === 'road') {
-                        return cls === 'highway' || ['road','street','residential','primary','secondary','tertiary','trunk','motorway','path','footway','pedestrian','cycleway','unclassified','living_street'].indexOf(typ) !== -1;
-                    }
-                    if (filterType === 'administrative') {
-                        return cls === 'boundary' || typ === 'administrative';
-                    }
-                    if (filterType === 'historic') {
-                        return cls === 'historic';
-                    }
-                    return true;
-                });
-            }
-            if (data.length === 0) {
-                $resultsEl.html('<p class="text-muted small mb-0">No results match the selected type. Try "Any" or a different query.</p>');
-                return;
-            }
-            data.sort(function(a, b) {
-                if (typeof a.score === 'number' && typeof b.score === 'number' && a.score !== b.score) {
-                    return b.score - a.score;
-                }
-                var order = { relation: 0, way: 1, node: 2 };
-                var aOrder = order[a.osm_type] !== undefined ? order[a.osm_type] : 3;
-                var bOrder = order[b.osm_type] !== undefined ? order[b.osm_type] : 3;
-                if (aOrder !== bOrder) {
-                    return aOrder - bOrder;
-                }
-                return (b.importance || 0) - (a.importance || 0);
-            });
-            renderRegeocodeResults(data);
+            showRegeocodeCandidates();
         }).fail(function(xhr, status, error) {
             setRegeocodeSearchLoading(false);
             $resultsEl.html('<p class="text-danger small mb-0">Error searching: ' + escapeHtml(error || status) + '</p>');
@@ -1145,6 +1279,11 @@ document.addEventListener('DOMContentLoaded', function() {
     setupRegeocodeButton('regeocode-btn');
     setupRegeocodeButton('regeocode-btn-no-coords');
     $('#regeocode-search-btn').on('click', runRegeocodeNominatimSearch);
+    $('#regeocode-filter-type').on('change', function() {
+        if (regeocodeCandidates.length) {
+            showRegeocodeCandidates();
+        }
+    });
     $('#regeocode-search-query').on('keydown', function(e) {
         if (e.key === 'Enter') {
             e.preventDefault();

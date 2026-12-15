@@ -22,6 +22,13 @@ use Illuminate\Database\Eloquent\Builder;
 trait HasGeospatialCapabilities
 {
     /**
+     * Request-local resolution of has_geometry connections.
+     * applies is true when this place has at least one geometry connection.
+     *
+     * @var array{date: string, applies: bool, geojson: ?array}|null
+     */
+    private ?array $linkedGeometryBoundaryMemo = null;
+    /**
      * Boot the trait
      */
     public static function bootHasGeospatialCapabilities()
@@ -104,10 +111,110 @@ trait HasGeospatialCapabilities
 
     /**
      * Get boundary GeoJSON for this place (polygon / multi-polygon), or null.
+     * A geometry span connected with has_geometry wins for the viewing date.
+     * Places with no such connection keep the imported boundary in metadata.
      */
     public function getBoundary(): ?array
     {
         return $this->geospatial()->getBoundary();
+    }
+
+    /**
+     * Boundary stored on the place itself (OpenStreetMap import), ignoring geometry spans.
+     */
+    public function getImportedBoundary(): ?array
+    {
+        return $this->geospatial()->getImportedBoundary();
+    }
+
+    /**
+     * Whether this place has any has_geometry connections, regardless of date.
+     */
+    public function hasGeometryConnections(): bool
+    {
+        return $this->linkedGeometryBoundary()['applies'];
+    }
+
+    /**
+     * Resolve the geometry span active at the viewing date.
+     *
+     * @return array{applies: bool, geojson: ?array}
+     */
+    public function linkedGeometryBoundary(?\Carbon\Carbon $asOfDate = null): array
+    {
+        $viewingDate = $asOfDate ?? \App\Helpers\DateHelper::getCurrentDate();
+        $dateKey = $viewingDate->toDateString();
+
+        if ($this->linkedGeometryBoundaryMemo !== null && $this->linkedGeometryBoundaryMemo['date'] === $dateKey) {
+            return [
+                'applies' => $this->linkedGeometryBoundaryMemo['applies'],
+                'geojson' => $this->linkedGeometryBoundaryMemo['geojson'],
+            ];
+        }
+
+        if ($this->type_id !== 'place') {
+            return $this->rememberLinkedGeometry($dateKey, false, null);
+        }
+
+        $connections = $this->connectionsAsSubject()
+            ->where('type_id', 'has_geometry')
+            ->with(['connectionSpan', 'child'])
+            ->get();
+
+        if ($connections->isEmpty()) {
+            return $this->rememberLinkedGeometry($dateKey, false, null);
+        }
+
+        $active = $connections->filter(function ($connection) use ($viewingDate) {
+            return $this->isConnectionActiveAtDate($connection, $viewingDate);
+        });
+
+        if ($active->isEmpty()) {
+            return $this->rememberLinkedGeometry($dateKey, true, null);
+        }
+
+        $selected = $active->sortByDesc(function ($connection) {
+            $connectionSpan = $connection->connectionSpan;
+            if (!$connectionSpan || !$connectionSpan->start_year) {
+                return 0;
+            }
+
+            return (int) sprintf(
+                '%04d%02d%02d',
+                $connectionSpan->start_year,
+                $connectionSpan->start_month ?? 1,
+                $connectionSpan->start_day ?? 1
+            );
+        })->first();
+
+        return $this->rememberLinkedGeometry($dateKey, true, $this->normaliseGeometryGeoJson($selected?->child));
+    }
+
+    /**
+     * @return array{applies: bool, geojson: ?array}
+     */
+    private function rememberLinkedGeometry(string $dateKey, bool $applies, ?array $geojson): array
+    {
+        $this->linkedGeometryBoundaryMemo = [
+            'date' => $dateKey,
+            'applies' => $applies,
+            'geojson' => $geojson,
+        ];
+
+        return [
+            'applies' => $applies,
+            'geojson' => $geojson,
+        ];
+    }
+
+    private function normaliseGeometryGeoJson(?\App\Models\Span $geometrySpan): ?array
+    {
+        $geojson = $geometrySpan?->metadata['geojson'] ?? null;
+        if (is_object($geojson)) {
+            $geojson = json_decode(json_encode($geojson), true);
+        }
+
+        return is_array($geojson) ? $geojson : null;
     }
 
     /**

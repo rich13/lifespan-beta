@@ -188,6 +188,7 @@ $(document).ready(function() {
     };
 
     loadUserConnection();
+    renderGeometrySpanMap();
 
     const $deleteBtn = $('#delete-span-btn');
     if ($deleteBtn.length) {
@@ -470,3 +471,58 @@ $(document).ready(function() {
         }
     });
 });
+
+function renderGeometrySpanMap() {
+    const $mapEl = $('#geometry-span-map');
+    const $data = $('#geometry-span-geojson');
+    if (!$mapEl.length || !$data.length || typeof L === 'undefined') {
+        return;
+    }
+
+    let geojson;
+    try {
+        geojson = JSON.parse($data.text());
+    } catch (error) {
+        return;
+    }
+
+    const name = $mapEl.data('name') || '';
+    const map = L.map($mapEl[0], { scrollWheelZoom: false });
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+
+    const layer = L.geoJSON(geojson, {
+        style: {
+            color: '#3388ff',
+            weight: 2,
+            opacity: 0.8,
+            fill: true,
+            fillColor: '#3388ff',
+            fillOpacity: 0.25
+        },
+        onEachFeature: function (feature, featureLayer) {
+            if (name) {
+                featureLayer.bindPopup($('<div>').text(name).html());
+            }
+        }
+    }).addTo(map);
+
+    const bounds = layer.getBounds();
+    if (bounds.isValid()) {
+        const northEast = bounds.getNorthEast();
+        const southWest = bounds.getSouthWest();
+        if (northEast.equals(southWest)) {
+            map.setView(bounds.getCenter(), 16);
+        } else {
+            map.fitBounds(bounds, { padding: [16, 16] });
+        }
+    }
+
+    const resize = function () {
+        map.invalidateSize();
+    };
+    setTimeout(resize, 150);
+    $(window).on('resize', resize);
+}
