@@ -323,7 +323,7 @@ YAML;
         $owner = $this->createUserWithoutPersonalSpan();
         $viewer = $this->createUserWithoutPersonalSpan();
         $owned = Span::factory()->create([
-            'name' => 'Ada Lovelace',
+            'name' => 'Lookup Lovelace Xk7',
             'type_id' => 'person',
             'owner_id' => $owner->id,
             'updater_id' => $owner->id,
@@ -343,7 +343,7 @@ YAML;
 
         $response = $this->actingAs($owner)->postJson(route('spans.create.existing'), [
             'candidates' => [
-                ['name' => 'ada lovelace', 'type' => 'person'],
+                ['name' => 'lookup lovelace xk7', 'type' => 'person'],
                 ['name' => 'Shared Place Xk7', 'type' => 'place'],
                 ['name' => 'Not A Real Span Xk7', 'type' => 'person'],
             ],
@@ -360,7 +360,7 @@ YAML;
 
         $asViewer = $this->actingAs($viewer)->postJson(route('spans.create.existing'), [
             'candidates' => [
-                ['name' => 'Ada Lovelace'],
+                ['name' => 'Lookup Lovelace Xk7'],
             ],
         ]);
 

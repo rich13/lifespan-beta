@@ -218,6 +218,9 @@ abstract class TestCase extends BaseTestCase
         $uses = parent::setUpTraits();
 
         if (isset($uses[PostgresRefreshDatabase::class])) {
+            // Laravel only auto-calls Illuminate\Foundation\Testing\RefreshDatabase.
+            // This trait is the one that actually truncates, once per test class.
+            $this->refreshDatabase();
             $this->setupDatabase();
         }
 

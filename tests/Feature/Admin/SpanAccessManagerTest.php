@@ -257,58 +257,66 @@ class SpanAccessManagerTest extends TestCase
     /** @test */
     public function it_filters_spans_by_access_level()
     {
+        $token = 'Acc'.uniqid();
+
         $privateSpan = Span::factory()->create([
+            'name' => "Private {$token}",
             'access_level' => 'private',
             'is_personal_span' => false,
             'type_id' => 'person'
         ]);
-        
+
         $sharedSpan = Span::factory()->create([
+            'name' => "Shared {$token}",
             'access_level' => 'shared',
             'is_personal_span' => false,
             'type_id' => 'person'
         ]);
-        
+
         $publicSpan = Span::factory()->create([
+            'name' => "Public {$token}",
             'access_level' => 'public',
             'is_personal_span' => false,
             'type_id' => 'person'
         ]);
 
-        $response = $this->get(route('admin.span-access.index', ['visibility' => 'private']));
+        $response = $this->get(route('admin.span-access.index', [
+            'visibility' => 'private',
+            'search' => $token,
+        ]));
 
         $response->assertStatus(200);
-        $privateSpans = $response->viewData('privateSpans');
-        
-        // Check that our test private span is included
-        $spanIds = $privateSpans->pluck('id')->toArray();
+        $spanIds = $response->viewData('privateSpans')->pluck('id')->toArray();
+
         $this->assertContains($privateSpan->id, $spanIds);
+        $this->assertNotContains($sharedSpan->id, $spanIds);
+        $this->assertNotContains($publicSpan->id, $spanIds);
     }
 
     /** @test */
     public function it_filters_spans_by_search_term()
     {
+        $token = 'Srch'.uniqid();
+
         $johnSpan = Span::factory()->create([
-            'name' => 'John Doe',
-            'access_level' => 'private',
-            'is_personal_span' => false,
-            'type_id' => 'person'
-        ]);
-        
-        $janeSpan = Span::factory()->create([
-            'name' => 'Jane Smith',
+            'name' => "John {$token}",
             'access_level' => 'private',
             'is_personal_span' => false,
             'type_id' => 'person'
         ]);
 
-        $response = $this->get(route('admin.span-access.index', ['search' => 'John']));
+        $janeSpan = Span::factory()->create([
+            'name' => "Jane {$token}",
+            'access_level' => 'private',
+            'is_personal_span' => false,
+            'type_id' => 'person'
+        ]);
+
+        $response = $this->get(route('admin.span-access.index', ['search' => "John {$token}"]));
 
         $response->assertStatus(200);
-        $allSpans = $response->viewData('allSpans');
-        
-        // Check that only John's span is included in search results
-        $spanIds = $allSpans->pluck('id')->toArray();
+        $spanIds = $response->viewData('allSpans')->pluck('id')->toArray();
+
         $this->assertContains($johnSpan->id, $spanIds);
         $this->assertNotContains($janeSpan->id, $spanIds);
     }

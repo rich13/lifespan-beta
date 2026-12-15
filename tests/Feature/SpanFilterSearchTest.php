@@ -42,8 +42,7 @@ class SpanFilterSearchTest extends TestCase
             }
         }
 
-        // Unique token so assertions stay reliable even when other suite data shares the DB
-        // (PostgresRefreshDatabase per-class cleaning is not currently wired into TestCase).
+        // Unique token so other methods in this class, which share the database, cannot collide.
         $this->token = 'Flt'.uniqid('', false);
 
         $this->user = User::factory()->create();

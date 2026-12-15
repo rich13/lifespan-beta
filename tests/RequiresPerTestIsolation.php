@@ -9,9 +9,9 @@ namespace Tests;
  * rather than sharing state within the test class. This comes with a performance cost
  * as it triggers full table truncation and seeding before each test.
  *
- * NOTE: This only takes effect when PostgresRefreshDatabase::refreshDatabase() is
- * invoked from TestCase. That hook is not currently wired; prefer unique fixtures
- * over relying on this trait until isolation is restored deliberately.
+ * PostgresRefreshDatabase truncates when the test class changes. This trait
+ * truncates before every test method as well. Unique fixture names are still
+ * required when a class shares rows across methods.
  * 
  * Example:
  * ```php

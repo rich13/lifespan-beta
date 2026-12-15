@@ -2,15 +2,14 @@
 
 namespace Tests;
 
-use Illuminate\Contracts\Console\Kernel;
-use Illuminate\Foundation\Testing\Traits\CanConfigureMigrationCommands;
-
 trait PostgresRefreshDatabase
 {
-    use CanConfigureMigrationCommands;
-
     /**
-     * Define hooks to migrate the database before and after each test.
+     * Truncate fixture tables when the test class changes.
+     *
+     * Schema is prepared by scripts/run-pest.sh, which runs migrate:fresh on each
+     * database before Pest starts. Migrating again from here follows Telescope onto
+     * the pgsql connection while the drop ran on the testing connection.
      *
      * @return void
      */
@@ -18,16 +17,8 @@ trait PostgresRefreshDatabase
     {
         $this->beforeRefreshingDatabase();
 
-        // Force use of the test database
         \DB::disconnect();
         config(['database.default' => 'testing']);
-
-        // Only run migrate:fresh once per test process
-        if (!RefreshDatabaseState::$migrated) {
-            $this->artisan('migrate:fresh', $this->migrateFreshUsing());
-            $this->app[Kernel::class]->setArtisan(null);
-            RefreshDatabaseState::$migrated = true;
-        }
 
         // Get the current test class name
         $currentTestClass = get_class($this);
@@ -55,36 +46,36 @@ trait PostgresRefreshDatabase
     }
 
     /**
-     * Clean tables before each test to ensure isolation
-     * This is more reliable in PostgreSQL than transaction-based isolation
+     * Truncate fixture tables once per test class.
+     * Reference data from migrations is left in place.
      *
      * @return void
      */
     protected function cleanTestTablesBeforeTest()
     {
-        // Log that we're cleaning tables
-        \Log::info('Cleaning tables for test isolation');
+        \Log::debug('Cleaning tables for test isolation');
 
-        // Disable foreign key checks
-        \DB::statement('SET session_replication_role = replica;');
+        $skipTruncate = ['migrations', 'connection_types', 'span_types'];
 
-        // Get all tables except migrations and reference data populated by migrations
-        $tables = \DB::select("SELECT tablename FROM pg_catalog.pg_tables 
-                              WHERE schemaname = 'public' 
-                              AND tablename != 'migrations'");
+        $tables = \DB::select("SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'");
 
-        $skipTruncate = ['connection_types', 'span_types'];
-
+        $names = [];
         foreach ($tables as $table) {
-            $tableName = $table->tablename;
-            if (in_array($tableName, $skipTruncate, true)) {
+            if (in_array($table->tablename, $skipTruncate, true)) {
                 continue;
             }
-            \DB::table($tableName)->truncate();
+            $names[] = '"'.str_replace('"', '""', $table->tablename).'"';
         }
 
-        // Re-enable foreign key checks
-        \DB::statement('SET session_replication_role = DEFAULT;');
+        if ($names === []) {
+            return;
+        }
+
+        // One statement, with triggers off so foreign keys between the truncated tables do not block it.
+        // Reference tables (span types, connection types) stay, so the migrations' catalogue is kept.
+        \DB::statement('SET session_replication_role = replica');
+        \DB::statement('TRUNCATE TABLE '.implode(', ', $names).' RESTART IDENTITY');
+        \DB::statement('SET session_replication_role = DEFAULT');
     }
 
     /**
@@ -113,13 +104,6 @@ trait PostgresRefreshDatabase
  */
 class RefreshDatabaseState
 {
-    /**
-     * Indicates if the database has been migrated.
-     *
-     * @var bool
-     */
-    public static $migrated = false;
-
     /**
      * The name of the test class that last had its tables cleaned.
      * Used to determine if we need to clean again for a new test class.
