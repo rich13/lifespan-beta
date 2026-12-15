@@ -40,6 +40,72 @@ class DateHelper
         return $start . ' - ' . $end;
     }
 
+    /**
+     * Parse YYYY, YYYY-MM, or YYYY-MM-DD.
+     * Missing parts stay null. A zero month or day means that part is unknown.
+     *
+     * @return array{year: int, month: int|null, day: int|null}|null
+     */
+    public static function parsePartialDate(string|int|null $dateStr): ?array
+    {
+        if ($dateStr === null || $dateStr === '') {
+            return null;
+        }
+
+        $dateStr = trim((string) $dateStr);
+        if (!preg_match('/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/', $dateStr, $matches)) {
+            return null;
+        }
+
+        $year = (int) $matches[1];
+        $month = isset($matches[2]) ? (int) $matches[2] : null;
+        $day = isset($matches[3]) ? (int) $matches[3] : null;
+
+        if ($year < 1 || $year > 9999) {
+            return null;
+        }
+
+        if ($month === 0) {
+            $month = null;
+            $day = null;
+        }
+
+        if ($day === 0) {
+            $day = null;
+        }
+
+        if ($month !== null && ($month < 1 || $month > 12)) {
+            return null;
+        }
+
+        if ($day !== null && !checkdate($month, $day, $year)) {
+            return null;
+        }
+
+        return [
+            'year' => $year,
+            'month' => $month,
+            'day' => $day,
+        ];
+    }
+
+    public static function formatPartialDate(?int $year, ?int $month = null, ?int $day = null): ?string
+    {
+        if (!$year) {
+            return null;
+        }
+
+        $formatted = sprintf('%04d', $year);
+        if ($month) {
+            $formatted .= sprintf('-%02d', $month);
+            if ($day) {
+                $formatted .= sprintf('-%02d', $day);
+            }
+        }
+
+        return $formatted;
+    }
+
     public static function isValidDate($year, $month = null, $day = null)
     {
         if (!is_numeric($year) || $year < 0) {

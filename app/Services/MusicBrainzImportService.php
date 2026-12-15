@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Helpers\DateHelper;
 use App\Models\Span;
 use App\Models\Connection;
 use App\Models\User;
@@ -64,8 +65,8 @@ class MusicBrainzImportService
 
         $response = $this->musicBrainzHttp()->get($url, $params);
 
-        if ($response->status() === 503 && str_contains($response->body(), 'rate limit')) {
-            Log::warning('MusicBrainz rate limit hit, waiting 2 seconds before retry', [
+        if ($response->status() === 503) {
+            Log::warning('MusicBrainz was busy, waiting 2 seconds before retry', [
                 'url' => $url,
                 'params' => $params
             ]);
@@ -879,14 +880,8 @@ class MusicBrainzImportService
                 
                 // Use the begin_date from the member data to set birth year
                 // This is typically when they joined the band, which can be used as a proxy for birth year
-                if (!empty($member['begin_date'])) {
-                    $beginDate = \DateTime::createFromFormat('Y-m-d', $member['begin_date']);
-                    if ($beginDate) {
-                        $memberData['start_year'] = (int)$beginDate->format('Y');
-                        $memberData['start_month'] = (int)$beginDate->format('n');
-                        $memberData['start_day'] = (int)$beginDate->format('j');
-                        $memberData['state'] = 'complete';
-                    }
+                if ($this->applyPartialDate($memberData, $member['begin_date'] ?? null, 'start')) {
+                    $memberData['state'] = 'complete';
                 }
                 
                 $memberSpan = $this->openChildSpan($band, $memberData);
@@ -989,47 +984,20 @@ class MusicBrainzImportService
         ];
         
         // Add formation date for bands
-        if ($spanType === 'band' && !empty($artistDetails['formation_date'])) {
-            $formationDate = \DateTime::createFromFormat('Y-m-d', $artistDetails['formation_date']);
-            if ($formationDate) {
-                $artistData['start_year'] = (int)$formationDate->format('Y');
-                $artistData['start_month'] = (int)$formationDate->format('n');
-                $artistData['start_day'] = (int)$formationDate->format('j');
-                $artistData['state'] = 'complete';
-            }
+        if ($spanType === 'band' && $this->applyPartialDate($artistData, $artistDetails['formation_date'] ?? null, 'start')) {
+            $artistData['state'] = 'complete';
         }
-        
-        // Add dissolution date for bands
-        if ($spanType === 'band' && !empty($artistDetails['dissolution_date'])) {
-            $dissolutionDate = \DateTime::createFromFormat('Y-m-d', $artistDetails['dissolution_date']);
-            if ($dissolutionDate) {
-                $artistData['end_year'] = (int)$dissolutionDate->format('Y');
-                $artistData['end_month'] = (int)$dissolutionDate->format('n');
-                $artistData['end_day'] = (int)$dissolutionDate->format('j');
-                $artistData['state'] = 'complete';
-            }
+
+        if ($spanType === 'band' && $this->applyPartialDate($artistData, $artistDetails['dissolution_date'] ?? null, 'end')) {
+            $artistData['state'] = 'complete';
         }
-        
-        // Add birth date for persons
-        if ($spanType === 'person' && !empty($artistDetails['formation_date'])) {
-            $birthDate = \DateTime::createFromFormat('Y-m-d', $artistDetails['formation_date']);
-            if ($birthDate) {
-                $artistData['start_year'] = (int)$birthDate->format('Y');
-                $artistData['start_month'] = (int)$birthDate->format('n');
-                $artistData['start_day'] = (int)$birthDate->format('j');
-                $artistData['state'] = 'complete';
-            }
+
+        if ($spanType === 'person' && $this->applyPartialDate($artistData, $artistDetails['formation_date'] ?? null, 'start')) {
+            $artistData['state'] = 'complete';
         }
-        
-        // Add death date for persons
-        if ($spanType === 'person' && !empty($artistDetails['dissolution_date'])) {
-            $deathDate = \DateTime::createFromFormat('Y-m-d', $artistDetails['dissolution_date']);
-            if ($deathDate) {
-                $artistData['end_year'] = (int)$deathDate->format('Y');
-                $artistData['end_month'] = (int)$deathDate->format('n');
-                $artistData['end_day'] = (int)$deathDate->format('j');
-                $artistData['state'] = 'complete';
-            }
+
+        if ($spanType === 'person' && $this->applyPartialDate($artistData, $artistDetails['dissolution_date'] ?? null, 'end')) {
+            $artistData['state'] = 'complete';
         }
         
         // Add URLs to sources
@@ -1063,47 +1031,20 @@ class MusicBrainzImportService
         ];
         
         // Add formation date for bands
-        if ($spanType === 'band' && !empty($artistDetails['formation_date'])) {
-            $formationDate = \DateTime::createFromFormat('Y-m-d', $artistDetails['formation_date']);
-            if ($formationDate) {
-                $updates['start_year'] = (int)$formationDate->format('Y');
-                $updates['start_month'] = (int)$formationDate->format('n');
-                $updates['start_day'] = (int)$formationDate->format('j');
-                $updates['state'] = 'complete';
-            }
+        if ($spanType === 'band' && $this->applyPartialDate($updates, $artistDetails['formation_date'] ?? null, 'start')) {
+            $updates['state'] = 'complete';
         }
-        
-        // Add dissolution date for bands
-        if ($spanType === 'band' && !empty($artistDetails['dissolution_date'])) {
-            $dissolutionDate = \DateTime::createFromFormat('Y-m-d', $artistDetails['dissolution_date']);
-            if ($dissolutionDate) {
-                $updates['end_year'] = (int)$dissolutionDate->format('Y');
-                $updates['end_month'] = (int)$dissolutionDate->format('n');
-                $updates['end_day'] = (int)$dissolutionDate->format('j');
-                $updates['state'] = 'complete';
-            }
+
+        if ($spanType === 'band' && $this->applyPartialDate($updates, $artistDetails['dissolution_date'] ?? null, 'end')) {
+            $updates['state'] = 'complete';
         }
-        
-        // Add birth date for persons
-        if ($spanType === 'person' && !empty($artistDetails['formation_date'])) {
-            $birthDate = \DateTime::createFromFormat('Y-m-d', $artistDetails['formation_date']);
-            if ($birthDate) {
-                $updates['start_year'] = (int)$birthDate->format('Y');
-                $updates['start_month'] = (int)$birthDate->format('n');
-                $updates['start_day'] = (int)$birthDate->format('j');
-                $updates['state'] = 'complete';
-            }
+
+        if ($spanType === 'person' && $this->applyPartialDate($updates, $artistDetails['formation_date'] ?? null, 'start')) {
+            $updates['state'] = 'complete';
         }
-        
-        // Add death date for persons
-        if ($spanType === 'person' && !empty($artistDetails['dissolution_date'])) {
-            $deathDate = \DateTime::createFromFormat('Y-m-d', $artistDetails['dissolution_date']);
-            if ($deathDate) {
-                $updates['end_year'] = (int)$deathDate->format('Y');
-                $updates['end_month'] = (int)$deathDate->format('n');
-                $updates['end_day'] = (int)$deathDate->format('j');
-                $updates['state'] = 'complete';
-            }
+
+        if ($spanType === 'person' && $this->applyPartialDate($updates, $artistDetails['dissolution_date'] ?? null, 'end')) {
+            $updates['state'] = 'complete';
         }
         
         return $updates;
@@ -1144,34 +1085,9 @@ class MusicBrainzImportService
         ];
         
         // Add dates if available
-        $hasDates = false;
-        if (!empty($memberData['begin_date'])) {
-            // Try YYYY-MM-DD format first, then YYYY-MM
-            $beginDate = \DateTime::createFromFormat('Y-m-d', $memberData['begin_date']);
-            if (!$beginDate) {
-                $beginDate = \DateTime::createFromFormat('Y-m', $memberData['begin_date']);
-            }
-            if ($beginDate) {
-                $connectionData['start_year'] = (int)$beginDate->format('Y');
-                $connectionData['start_month'] = (int)$beginDate->format('n');
-                $connectionData['start_day'] = (int)$beginDate->format('j');
-                $hasDates = true;
-            }
-        }
-        
-        if (!empty($memberData['end_date'])) {
-            // Try YYYY-MM-DD format first, then YYYY-MM
-            $endDate = \DateTime::createFromFormat('Y-m-d', $memberData['end_date']);
-            if (!$endDate) {
-                $endDate = \DateTime::createFromFormat('Y-m', $memberData['end_date']);
-            }
-            if ($endDate) {
-                $connectionData['end_year'] = (int)$endDate->format('Y');
-                $connectionData['end_month'] = (int)$endDate->format('n');
-                $connectionData['end_day'] = (int)$endDate->format('j');
-                $hasDates = true;
-            }
-        }
+        $hasStart = $this->applyPartialDate($connectionData, $memberData['begin_date'] ?? null, 'start');
+        $hasEnd = $this->applyPartialDate($connectionData, $memberData['end_date'] ?? null, 'end');
+        $hasDates = $hasStart || $hasEnd;
         
         // Set state based on whether we have dates
         $connectionData['state'] = $hasDates ? 'complete' : 'placeholder';
@@ -1212,6 +1128,25 @@ class MusicBrainzImportService
     private function openChildSpan(Span $parent, array $attributes): ?Span
     {
         return app(ImprovementCreationPolicy::class)->createChild($parent, $attributes);
+    }
+
+    /**
+     * Copy only the date parts present in a MusicBrainz date string.
+     *
+     * @param  array<string, mixed>  $target
+     */
+    private function applyPartialDate(array &$target, ?string $dateString, string $prefix): bool
+    {
+        $parsed = DateHelper::parsePartialDate($dateString);
+        if (!$parsed) {
+            return false;
+        }
+
+        $target[$prefix.'_year'] = $parsed['year'];
+        $target[$prefix.'_month'] = $parsed['month'];
+        $target[$prefix.'_day'] = $parsed['day'];
+
+        return true;
     }
 
     /**
@@ -1594,6 +1529,66 @@ class MusicBrainzImportService
         $results = $this->searchArtist($span->name, $span->type_id);
 
         return $this->artistMatcher->pickUnambiguous($results, $span->name, $span->type_id);
+    }
+
+    /**
+     * Whether researched YAML describes a music artist. A band always qualifies.
+     * A person qualifies from their occupation, or from membership of a band.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function researchIndicatesMusicArtist(array $data): bool
+    {
+        $type = strtolower(trim((string) ($data['type'] ?? '')));
+        if ($type === 'band') {
+            return true;
+        }
+        if ($type !== 'person') {
+            return false;
+        }
+
+        if ($this->occupationIsMusical($data['metadata']['occupation'] ?? null)) {
+            return true;
+        }
+
+        $connections = $data['connections']['membership'] ?? [];
+        if (!is_array($connections)) {
+            return false;
+        }
+
+        foreach ($connections as $connection) {
+            if (!is_array($connection)) {
+                continue;
+            }
+            if (strtolower(trim((string) ($connection['type'] ?? ''))) === 'band') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function occupationIsMusical(mixed $occupation): bool
+    {
+        if (is_array($occupation)) {
+            $occupation = implode(' ', array_map(fn ($part) => is_scalar($part) ? (string) $part : '', $occupation));
+        }
+        if (!is_string($occupation) || trim($occupation) === '') {
+            return false;
+        }
+
+        $roles = [
+            'musician', 'singer', 'songwriter', 'singer-songwriter', 'composer', 'rapper',
+            'guitarist', 'bassist', 'drummer', 'vocalist', 'pianist', 'violinist', 'cellist',
+            'saxophonist', 'trumpeter', 'flautist', 'flutist', 'organist', 'harpist',
+            'percussionist', 'bandleader', 'conductor', 'dj', 'emcee', 'mc',
+        ];
+        $pattern = '/\b(' . implode('|', array_map(fn (string $role) => preg_quote($role, '/'), $roles)) . ')\b/i';
+        if (preg_match($pattern, $occupation) === 1) {
+            return true;
+        }
+
+        return preg_match('/\b(record|music)\s+producer\b/i', $occupation) === 1;
     }
 
     public function musicBrainzIdForSpan(Span $span): ?string

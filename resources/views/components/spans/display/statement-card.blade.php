@@ -124,11 +124,19 @@
         $eventText = $eventMappings[$eventType] ?? $eventType;
     }
     
-    // Handle date display
+    // Handle date display. A month-only value stays a month; parsing it as a
+    // full date would fill in today's day and present that as the event day.
     if ($eventDate) {
-        // Convert Y-m-d format to human readable
-        $dateObj = \Carbon\Carbon::parse($eventDate);
-        $dateDisplay = $dateObj->format('j F, Y');
+        $dateParts = explode('-', $eventDate);
+        if (count($dateParts) >= 3) {
+            $dateObj = \Carbon\Carbon::createFromDate((int) $dateParts[0], (int) $dateParts[1], (int) $dateParts[2]);
+            $dateDisplay = $dateObj->format('j F, Y');
+        } elseif (count($dateParts) === 2) {
+            $dateObj = \Carbon\Carbon::createFromDate((int) $dateParts[0], (int) $dateParts[1], 1);
+            $dateDisplay = $dateObj->format('F Y');
+        } else {
+            $dateDisplay = $eventDate;
+        }
         $dateLink = $eventDate;
     } elseif ($eventYear) {
         $dateDisplay = $eventYear;

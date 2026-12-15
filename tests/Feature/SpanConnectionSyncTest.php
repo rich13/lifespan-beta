@@ -321,4 +321,141 @@ class SpanConnectionSyncTest extends TestCase
         $this->assertEquals(12, $connectionSpan->end_month);
         $this->assertEquals(31, $connectionSpan->end_day);
     }
+
+    public function test_month_and_year_death_date_saves_for_a_short_month(): void
+    {
+        $user = User::factory()->create();
+
+        $parent = Span::create([
+            'name' => 'Recently Deceased',
+            'type_id' => 'person',
+            'start_year' => 1940,
+            'start_month' => 3,
+            'start_day' => 12,
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'complete',
+        ]);
+
+        $child = Span::create([
+            'name' => 'Child of Recently Deceased',
+            'type_id' => 'person',
+            'start_year' => 1970,
+            'start_month' => 6,
+            'start_day' => 1,
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+        ]);
+
+        $connectionSpan = Span::create([
+            'name' => 'Parent-Child Relationship',
+            'type_id' => 'connection',
+            'start_year' => 1970,
+            'start_month' => 6,
+            'start_day' => 1,
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+        ]);
+
+        Connection::create([
+            'parent_id' => $parent->id,
+            'child_id' => $child->id,
+            'type_id' => 'family',
+            'connection_span_id' => $connectionSpan->id,
+        ]);
+
+        // February has no 31st. Leaving the day blank used to build 31 February
+        // while closing family connections, which Carbon rejects.
+        $response = $this->actingAs($user)->put("/spans/{$parent->id}", [
+            'name' => 'Recently Deceased',
+            'type_id' => 'person',
+            'state' => 'complete',
+            'start_year' => 1940,
+            'start_month' => 3,
+            'start_day' => 12,
+            'end_year' => 2026,
+            'end_month' => 2,
+            'end_day' => '',
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionHasNoErrors();
+
+        $parent->refresh();
+        $this->assertSame(2026, $parent->end_year);
+        $this->assertSame(2, $parent->end_month);
+        $this->assertNull($parent->end_day);
+        $this->assertSame('month', $parent->end_precision);
+
+        $this->actingAs($user)->get(route('spans.show', $parent))->assertOk();
+    }
+
+    public function test_december_month_and_year_death_date_saves_and_the_person_page_loads(): void
+    {
+        $user = User::factory()->create();
+
+        $parent = Span::create([
+            'name' => 'Died In December',
+            'type_id' => 'person',
+            'start_year' => 1940,
+            'start_month' => 3,
+            'start_day' => 12,
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'complete',
+        ]);
+
+        $child = Span::create([
+            'name' => 'Child of December Death',
+            'type_id' => 'person',
+            'start_year' => 1970,
+            'start_month' => 6,
+            'start_day' => 1,
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+        ]);
+
+        $connectionSpan = Span::create([
+            'name' => 'December Parent-Child Relationship',
+            'type_id' => 'connection',
+            'start_year' => 1970,
+            'start_month' => 6,
+            'start_day' => 1,
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+        ]);
+
+        Connection::create([
+            'parent_id' => $parent->id,
+            'child_id' => $child->id,
+            'type_id' => 'family',
+            'connection_span_id' => $connectionSpan->id,
+        ]);
+
+        $response = $this->actingAs($user)->put("/spans/{$parent->id}", [
+            'name' => 'Died In December',
+            'type_id' => 'person',
+            'state' => 'complete',
+            'start_year' => 1940,
+            'start_month' => 3,
+            'start_day' => 12,
+            'end_year' => 2026,
+            'end_month' => 12,
+            'end_day' => '',
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionHasNoErrors();
+
+        $parent->refresh();
+        $this->assertSame(2026, $parent->end_year);
+        $this->assertSame(12, $parent->end_month);
+        $this->assertNull($parent->end_day);
+        $this->assertSame('month', $parent->end_precision);
+
+        $this->actingAs($user)->get(route('spans.show', $parent))->assertOk();
+        $this->actingAs($user)->get(route('spans.edit', $parent))->assertOk();
+    }
 } 

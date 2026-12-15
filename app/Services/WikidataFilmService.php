@@ -1026,44 +1026,21 @@ class WikidataFilmService
     }
 
     /**
-     * Parse Wikidata date format
+     * Parse Wikidata date format, keeping only the parts the precision supports.
+     *
+     * @return array{year: int, month: int|null, day: int|null}|null
      */
     protected function parseWikidataDate(array $dateValue): ?array
     {
-        if (!isset($dateValue['time']) || !isset($dateValue['precision'])) {
+        $parsed = $this->wikimediaService->parseWikidataDate($dateValue);
+        if (!$parsed) {
             return null;
-        }
-
-        $time = $dateValue['time'];
-        $precision = $dateValue['precision'];
-
-        // Wikidata time format: +YYYY-MM-DDTHH:MM:SSZ
-        $datePart = substr($time, 1, 10); // Remove + and get YYYY-MM-DD
-        $parts = explode('-', $datePart);
-
-        if (count($parts) !== 3) {
-            return null;
-        }
-
-        $year = (int)$parts[0];
-        $month = (int)$parts[1];
-        $day = (int)$parts[2];
-
-        // Adjust based on precision
-        // Wikidata precision: 9 = day, 10 = month, 11 = year (higher number = less precise)
-        if ($precision >= 11) { // Year precision or less precise
-            $month = null;
-            $day = null;
-        } elseif ($precision >= 10) { // Month precision
-            $day = null;
-        } else { // Day precision (9 or less)
-            // Keep all values
         }
 
         return [
-            'year' => $year,
-            'month' => $month,
-            'day' => $day,
+            'year' => $parsed['year'],
+            'month' => $parsed['month'],
+            'day' => $parsed['day'],
         ];
     }
 }

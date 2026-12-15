@@ -263,11 +263,12 @@ class SpanObserver
                 // Only update if the connection doesn't already have an end date
                 // or if the current end date is after the person's death
                 if (!$connectionSpan->end_year || $connectionSpan->end_year > $deathYear) {
-                    // Validate that setting the death date won't create an invalid range
-                    $deathDate = Carbon::createFromDate($deathYear, $deathMonth ?: 12, $deathDay ?: 31);
+                    // Compare against the end of the known period. Day 31 is not valid
+                    // in every month, so a month-only death date must not assume it.
+                    $deathDate = $this->getDeathDate($span);
                     $startDate = $this->getBirthDate($connectionSpan);
                     
-                    if ($startDate && $deathDate->lt($startDate)) {
+                    if ($startDate && $deathDate && $deathDate->lt($startDate)) {
                         Log::warning('Skipping family connection end date - would create invalid range', [
                             'connection_id' => $connection->id,
                             'connection_span_id' => $connectionSpan->id,
@@ -473,14 +474,7 @@ class SpanObserver
      */
     private function getDeathDate(Span $span): ?\Carbon\Carbon
     {
-        if ($span->end_year) {
-            return \Carbon\Carbon::createFromDate(
-                $span->end_year, 
-                $span->end_month ?: 12, 
-                $span->end_day ?: 31
-            );
-        }
-        return null;
+        return $span->getExpandedEndDate();
     }
 
     /**

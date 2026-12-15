@@ -2,6 +2,7 @@
 
 namespace App\Services\Import;
 
+use App\Helpers\DateHelper;
 use App\Models\User;
 use App\Models\Span;
 use Illuminate\Support\Facades\DB;
@@ -89,33 +90,24 @@ abstract class SpanImporter
     abstract protected function performImport(): void;
 
     /**
-     * Parse a date string into a Carbon instance.
-     * 
-     * @param string|null $dateStr The date string to parse (YYYY-MM-DD, YYYY-MM, or YYYY)
-     * @return \Carbon\Carbon|null The parsed date or null if invalid
+     * Parse YYYY, YYYY-MM, or YYYY-MM-DD without inventing missing parts.
+     *
+     * @return array{year: int, month: int|null, day: int|null}|null
      */
-    protected function parseDate(?string $dateStr): ?\Carbon\Carbon
+    protected function parseDate(string|int|null $dateStr): ?array
     {
-        if (!$dateStr) {
+        if ($dateStr === null || $dateStr === '') {
             return null;
         }
 
-        try {
-            // Split the date string
-            $parts = explode('-', $dateStr);
-            $year = (int)$parts[0];
-            $month = isset($parts[1]) ? (int)$parts[1] : 1;
-            $day = isset($parts[2]) ? (int)$parts[2] : 1;
-
-            // Create a Carbon instance
-            return \Carbon\Carbon::createFromDate($year, $month, $day);
-        } catch (\Exception $e) {
+        $parsed = DateHelper::parsePartialDate($dateStr);
+        if (!$parsed) {
             Log::error('Failed to parse date', [
                 'date_str' => $dateStr,
-                'error' => $e->getMessage()
             ]);
-            return null;
         }
+
+        return $parsed;
     }
 
     protected function addError(string $type, string $message, ?array $context = null): void

@@ -3,14 +3,7 @@
     if ($member->type_id === 'person') {
         $photoConnection = $photoConnections->get($member->id);
         if ($photoConnection && $photoConnection->parent) {
-            $metadata = $photoConnection->parent->metadata ?? [];
-            $photoUrl = $metadata['thumbnail_url']
-                ?? $metadata['medium_url']
-                ?? $metadata['large_url']
-                ?? null;
-            if (!$photoUrl && isset($metadata['filename']) && $metadata['filename']) {
-                $photoUrl = route('images.proxy', ['spanId' => $photoConnection->parent->id, 'size' => 'thumbnail']);
-            }
+            $photoUrl = \App\Support\StoredImageUrl::forSpan($photoConnection->parent, 'thumbnail');
         }
     }
 

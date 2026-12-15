@@ -399,16 +399,10 @@ class SpanSearchController extends Controller
      */
     private function eventDurationLessThanOneMonth(Span $s): bool
     {
-        $startYear = (int) $s->start_year;
-        $endYear = $s->end_year ? (int) $s->end_year : (int) date('Y');
-        $startMonth = $s->start_month ? (int) $s->start_month : 1;
-        $startDay = $s->start_day ? (int) $s->start_day : 1;
-        $endMonth = $s->end_month ? (int) $s->end_month : 12;
-        $endDay = $s->end_day ? (int) $s->end_day : 31;
-
         try {
-            $start = Carbon::create($startYear, $startMonth, $startDay, 0, 0, 0);
-            $end = Carbon::create($endYear, $endMonth, $endDay, 23, 59, 59);
+            $start = $s->getExpandedStartDate();
+            $end = $s->getExpandedEndDate()
+                ?? Carbon::create((int) date('Y'), 12, 31, 23, 59, 59);
             if ($end->lt($start)) {
                 return false;
             }

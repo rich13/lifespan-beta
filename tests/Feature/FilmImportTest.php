@@ -149,7 +149,7 @@ class FilmImportTest extends TestCase
                                     'datavalue' => [
                                         'value' => [
                                             'time' => '+2020-01-15T00:00:00Z',
-                                            'precision' => 9 // day precision (9 or less = day)
+                                            'precision' => 11 // day precision
                                         ]
                                     ]
                                 ]
@@ -204,7 +204,7 @@ class FilmImportTest extends TestCase
                                     'datavalue' => [
                                         'value' => [
                                             'time' => '+1980-05-10T00:00:00Z',
-                                            'precision' => 9 // day precision (9 or less = day)
+                                            'precision' => 11 // day precision
                                         ]
                                     ]
                                 ]
@@ -234,7 +234,7 @@ class FilmImportTest extends TestCase
                                     'datavalue' => [
                                         'value' => [
                                             'time' => '+1990-03-20T00:00:00Z',
-                                            'precision' => 9 // day precision (9 or less = day)
+                                            'precision' => 11 // day precision
                                         ]
                                     ]
                                 ]

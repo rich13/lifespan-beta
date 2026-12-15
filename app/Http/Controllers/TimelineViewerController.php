@@ -55,10 +55,13 @@ class TimelineViewerController extends Controller
             $request->start_day ?? 1
         );
         
+        $viewportEndMonth = $request->end_month ?? 12;
+        $viewportEndDay = $request->end_day
+            ?: Carbon::create($request->end_year, $viewportEndMonth, 1)->endOfMonth()->day;
         $viewportEnd = Carbon::createFromDate(
             $request->end_year,
-            $request->end_month ?? 12,
-            $request->end_day ?? 31
+            $viewportEndMonth,
+            $viewportEndDay
         );
 
         // Determine limit (fetch fewer by default)

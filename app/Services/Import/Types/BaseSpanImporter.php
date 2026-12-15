@@ -108,18 +108,18 @@ abstract class BaseSpanImporter extends SpanImporter
         $span->state = 'placeholder';  // Default to placeholder
 
         if ($startDate) {
-            $span->start_year = $startDate->year;
-            $span->start_month = $startDate->month;
-            $span->start_day = $startDate->day;
+            $span->start_year = $startDate['year'];
+            $span->start_month = $startDate['month'];
+            $span->start_day = $startDate['day'];
             $span->state = 'complete';  // Only set to complete if we have a start date
         }
 
         if (isset($this->data['end']) && $this->data['end'] !== null) {
             $endDate = $this->parseDate($this->data['end']);
             if ($endDate) {
-                $span->end_year = $endDate->year;
-                $span->end_month = $endDate->month;
-                $span->end_day = $endDate->day;
+                $span->end_year = $endDate['year'];
+                $span->end_month = $endDate['month'];
+                $span->end_day = $endDate['day'];
             }
         }
 

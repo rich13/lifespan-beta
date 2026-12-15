@@ -21,11 +21,7 @@
             ->with(['parent'])
             ->first();
         if ($pmPhotoConnection && $pmPhotoConnection->parent) {
-            $metadata = $pmPhotoConnection->parent->metadata ?? [];
-            $pmPhotoUrl = $metadata['thumbnail_url'] ?? $metadata['medium_url'] ?? $metadata['large_url'] ?? null;
-            if (!$pmPhotoUrl && isset($metadata['filename']) && $metadata['filename']) {
-                $pmPhotoUrl = route('images.proxy', ['spanId' => $pmPhotoConnection->parent->id, 'size' => 'thumbnail']);
-            }
+            $pmPhotoUrl = \App\Support\StoredImageUrl::forSpan($pmPhotoConnection->parent, 'thumbnail');
         }
     }
     if ($firstPresident) {
@@ -38,11 +34,7 @@
             ->with(['parent'])
             ->first();
         if ($presidentPhotoConnection && $presidentPhotoConnection->parent) {
-            $metadata = $presidentPhotoConnection->parent->metadata ?? [];
-            $presidentPhotoUrl = $metadata['thumbnail_url'] ?? $metadata['medium_url'] ?? $metadata['large_url'] ?? null;
-            if (!$presidentPhotoUrl && isset($metadata['filename']) && $metadata['filename']) {
-                $presidentPhotoUrl = route('images.proxy', ['spanId' => $presidentPhotoConnection->parent->id, 'size' => 'thumbnail']);
-            }
+            $presidentPhotoUrl = \App\Support\StoredImageUrl::forSpan($presidentPhotoConnection->parent, 'thumbnail');
         }
     }
 @endphp

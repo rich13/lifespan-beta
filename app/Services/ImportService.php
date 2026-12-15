@@ -9,11 +9,11 @@ use App\Models\ConnectionType;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Yaml\Yaml;
 use Illuminate\Support\Str;
-use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Http\Request;
 use App\Http\Controllers\SpanController;
 use Illuminate\Support\Facades\Cache;
+use App\Helpers\DateHelper;
 use App\Services\Import\Connections\ConnectionImporter;
 
 /**
@@ -275,12 +275,12 @@ class ImportService
                 'notes' => $this->yaml['notes'] ?? null,
                 'metadata' => $this->yaml['metadata'] ?? [],
                 'sources' => $this->yaml['sources'] ?? [],
-                'start_year' => $startDate ? $startDate->year : null,
-                'start_month' => $startDate ? $startDate->month : null,
-                'start_day' => $startDate ? $startDate->day : null,
-                'end_year' => $endDate ? $endDate->year : null,
-                'end_month' => $endDate ? $endDate->month : null,
-                'end_day' => $endDate ? $endDate->day : null
+                'start_year' => $startDate['year'] ?? null,
+                'start_month' => $startDate['month'] ?? null,
+                'start_day' => $startDate['day'] ?? null,
+                'end_year' => $endDate['year'] ?? null,
+                'end_month' => $endDate['month'] ?? null,
+                'end_day' => $endDate['day'] ?? null
             ];
 
             if ($existingSpan) {
@@ -306,33 +306,49 @@ class ImportService
     }
 
     /**
-     * Parse a date string into a Carbon instance.
-     * 
-     * @param string|null $dateStr The date string to parse (YYYY-MM-DD, YYYY-MM, or YYYY)
-     * @return \Carbon\Carbon|null The parsed date or null if invalid
+     * Parse YYYY, YYYY-MM, or YYYY-MM-DD without inventing missing parts.
+     *
+     * @return array{year: int, month: int|null, day: int|null}|null
      */
-    protected function parseDate(?string $dateStr): ?\Carbon\Carbon
+    protected function parseDate(string|int|null $dateStr): ?array
     {
-        if (!$dateStr) {
+        if ($dateStr === null || $dateStr === '') {
             return null;
         }
 
-        try {
-            // Split the date string
-            $parts = explode('-', $dateStr);
-            $year = (int)$parts[0];
-            $month = isset($parts[1]) ? (int)$parts[1] : 1;
-            $day = isset($parts[2]) ? (int)$parts[2] : 1;
-
-            // Create a Carbon instance
-            return \Carbon\Carbon::createFromDate($year, $month, $day);
-        } catch (\Exception $e) {
+        $parsed = DateHelper::parsePartialDate($dateStr);
+        if (!$parsed) {
             Log::error('Failed to parse date', [
                 'date_str' => $dateStr,
-                'error' => $e->getMessage()
             ]);
-            return null;
         }
+
+        return $parsed;
+    }
+
+    /**
+     * @param  array{year: int, month: int|null, day: int|null}  $left
+     * @param  array{year: int, month: int|null, day: int|null}  $right
+     */
+    private function partialDateIsBefore(array $left, array $right): bool
+    {
+        if ($left['year'] !== $right['year']) {
+            return $left['year'] < $right['year'];
+        }
+
+        if ($left['month'] === null || $right['month'] === null) {
+            return false;
+        }
+
+        if ($left['month'] !== $right['month']) {
+            return $left['month'] < $right['month'];
+        }
+
+        if ($left['day'] === null || $right['day'] === null) {
+            return false;
+        }
+
+        return $left['day'] < $right['day'];
     }
 
     protected function validateMainSpan(): array
@@ -368,12 +384,8 @@ class ImportService
             } else {
                 // Compare dates if both are valid
                 $startDate = $this->parseDate($this->yaml['start']);
-                if ($startDate && $endDate) {
-                    $start = mktime(0, 0, 0, $startDate->month, $startDate->day, $startDate->year);
-                    $end = mktime(0, 0, 0, $endDate->month, $endDate->day, $endDate->year);
-                    if ($end < $start) {
-                        $errors[] = "End date cannot be before start date for main span '{$name}'";
-                    }
+                if ($startDate && $endDate && $this->partialDateIsBefore($endDate, $startDate)) {
+                    $errors[] = "End date cannot be before start date for main span '{$name}'";
                 }
             }
         }
@@ -423,12 +435,8 @@ class ImportService
             } else {
                 // Compare dates if both are valid
                 $startDate = $this->parseDate($data['start']);
-                if ($startDate && $endDate) {
-                    $start = mktime(0, 0, 0, $startDate->month, $startDate->day, $startDate->year);
-                    $end = mktime(0, 0, 0, $endDate->month, $endDate->day, $endDate->year);
-                    if ($end < $start) {
-                        $errors[] = "End date cannot be before start date for {$type} span '{$name}'";
-                    }
+                if ($startDate && $endDate && $this->partialDateIsBefore($endDate, $startDate)) {
+                    $errors[] = "End date cannot be before start date for {$type} span '{$name}'";
                 }
             }
         }
@@ -534,12 +542,12 @@ class ImportService
             // Only add temporal data for residences
             if ($type === 'residence') {
                 $spanData = array_merge($spanData, [
-                    'start_year' => $startDate ? $startDate->year : null,
-                    'start_month' => $startDate ? $startDate->month : null,
-                    'start_day' => $startDate ? $startDate->day : null,
-                    'end_year' => $endDate ? $endDate->year : null,
-                    'end_month' => $endDate ? $endDate->month : null,
-                    'end_day' => $endDate ? $endDate->day : null
+                    'start_year' => $startDate['year'] ?? null,
+                    'start_month' => $startDate['month'] ?? null,
+                    'start_day' => $startDate['day'] ?? null,
+                    'end_year' => $endDate['year'] ?? null,
+                    'end_month' => $endDate['month'] ?? null,
+                    'end_day' => $endDate['day'] ?? null
                 ]);
             }
 
@@ -557,14 +565,14 @@ class ImportService
             // Prepare dates for connection - these represent when the relationship existed
             $dates = [];
             if ($startDate) {
-                $dates['start_year'] = $startDate->year;
-                $dates['start_month'] = $startDate->month;
-                $dates['start_day'] = $startDate->day;
+                $dates['start_year'] = $startDate['year'];
+                $dates['start_month'] = $startDate['month'];
+                $dates['start_day'] = $startDate['day'];
             }
             if ($endDate) {
-                $dates['end_year'] = $endDate->year;
-                $dates['end_month'] = $endDate->month;
-                $dates['end_day'] = $endDate->day;
+                $dates['end_year'] = $endDate['year'];
+                $dates['end_month'] = $endDate['month'];
+                $dates['end_day'] = $endDate['day'];
             }
 
             // Create or update connection using ConnectionImporter
@@ -632,12 +640,12 @@ class ImportService
                     'metadata' => array_diff_key($rel, array_flip(['person', 'relationshipType'])),
                     'owner_id' => $this->user->id,
                     'updater_id' => $this->user->id,
-                    'start_year' => isset($rel['start']) ? $this->parseDate($rel['start'])->year : null,
-                    'start_month' => isset($rel['start']) ? $this->parseDate($rel['start'])->month : null,
-                    'start_day' => isset($rel['start']) ? $this->parseDate($rel['start'])->day : null,
-                    'end_year' => isset($rel['end']) ? $this->parseDate($rel['end'])->year : null,
-                    'end_month' => isset($rel['end']) ? $this->parseDate($rel['end'])->month : null,
-                    'end_day' => isset($rel['end']) ? $this->parseDate($rel['end'])->day : null
+                    'start_year' => isset($rel['start']) ? ($this->parseDate($rel['start'])['year'] ?? null) : null,
+                    'start_month' => isset($rel['start']) ? ($this->parseDate($rel['start'])['month'] ?? null) : null,
+                    'start_day' => isset($rel['start']) ? ($this->parseDate($rel['start'])['day'] ?? null) : null,
+                    'end_year' => isset($rel['end']) ? ($this->parseDate($rel['end'])['year'] ?? null) : null,
+                    'end_month' => isset($rel['end']) ? ($this->parseDate($rel['end'])['month'] ?? null) : null,
+                    'end_day' => isset($rel['end']) ? ($this->parseDate($rel['end'])['day'] ?? null) : null
                 ]);
 
                 $this->report['relationships']['created']++;
@@ -671,12 +679,12 @@ class ImportService
                     ],
                     'owner_id' => $this->user->id,
                     'updater_id' => $this->user->id,
-                    'start_year' => isset($rel['start']) ? $this->parseDate($rel['start'])->year : null,
-                    'start_month' => isset($rel['start']) ? $this->parseDate($rel['start'])->month : null,
-                    'start_day' => isset($rel['start']) ? $this->parseDate($rel['start'])->day : null,
-                    'end_year' => isset($rel['end']) ? $this->parseDate($rel['end'])->year : null,
-                    'end_month' => isset($rel['end']) ? $this->parseDate($rel['end'])->month : null,
-                    'end_day' => isset($rel['end']) ? $this->parseDate($rel['end'])->day : null
+                    'start_year' => isset($rel['start']) ? ($this->parseDate($rel['start'])['year'] ?? null) : null,
+                    'start_month' => isset($rel['start']) ? ($this->parseDate($rel['start'])['month'] ?? null) : null,
+                    'start_day' => isset($rel['start']) ? ($this->parseDate($rel['start'])['day'] ?? null) : null,
+                    'end_year' => isset($rel['end']) ? ($this->parseDate($rel['end'])['year'] ?? null) : null,
+                    'end_month' => isset($rel['end']) ? ($this->parseDate($rel['end'])['month'] ?? null) : null,
+                    'end_day' => isset($rel['end']) ? ($this->parseDate($rel['end'])['day'] ?? null) : null
                 ]);
 
                 // Create the connection

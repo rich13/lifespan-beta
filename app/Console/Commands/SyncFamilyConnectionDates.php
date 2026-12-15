@@ -252,10 +252,6 @@ class SyncFamilyConnectionDates extends Command
      */
     private function getDeathDate(Span $span): ?\Carbon\Carbon
     {
-        if ($span->end_year) {
-            $date = \Carbon\Carbon::createFromDate($span->end_year, $span->end_month ?: 12, $span->end_day ?: 31);
-            return $date;
-        }
-        return null;
+        return $span->getExpandedEndDate();
     }
 } 

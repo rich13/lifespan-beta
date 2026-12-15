@@ -25,7 +25,7 @@ class WikipediaBookServiceTest extends TestCase
         $method->setAccessible(true);
         
         $result = $method->invoke($service, '1859');
-        $this->assertEquals('1859-01-01', $result);
+        $this->assertEquals('1859', $result);
     }
 
     public function test_parse_date_with_full_date()
@@ -75,7 +75,7 @@ class WikipediaBookServiceTest extends TestCase
         $this->assertArrayHasKey('language', $result);
         
         // Should find publication date
-        $this->assertEquals('1859-01-01', $result['publication_date']);
+        $this->assertEquals('1859', $result['publication_date']);
         
         // Should find author
         $this->assertEquals('Charles Dickens', $result['author']);
@@ -131,7 +131,7 @@ class WikipediaBookServiceTest extends TestCase
                 'title' => 'A Tale of Two Cities',
                 'description' => 'A historical novel by Charles Dickens',
                 'extract' => 'A Tale of Two Cities is a historical novel by Charles Dickens...',
-                'publication_date' => '1859-01-01',
+                'publication_date' => '1859',
                 'author' => 'Charles Dickens',
                 'genre' => 'Historical fiction',
                 'publisher' => 'Chapman & Hall',
@@ -149,8 +149,9 @@ class WikipediaBookServiceTest extends TestCase
         
         // Check that the publication date was updated
         $this->assertEquals(1859, $book->start_year);
-        $this->assertEquals(1, $book->start_month);
-        $this->assertEquals(1, $book->start_day);
+        $this->assertNull($book->start_month);
+        $this->assertNull($book->start_day);
+        $this->assertEquals('year', $book->start_precision);
         
         // Check that metadata was populated
         $this->assertEquals('Charles Dickens', $book->metadata['author']);

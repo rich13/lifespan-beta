@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Helpers\DateHelper;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -166,32 +167,32 @@ class WikipediaPersonService
     }
 
     /**
-     * Parse a date string into a standardized format
+     * Parse a date string into YYYY, or YYYY-MM-DD when a day is known.
      */
     private function parseDate(string $dateString): ?string
     {
         $dateString = trim($dateString);
-        
-        // Try to parse various date formats
+
+        if (preg_match('/^\d{4}$/', $dateString)) {
+            $year = (int) $dateString;
+
+            return ($year >= 1 && $year <= 9999) ? $dateString : null;
+        }
+
         $formats = [
-            'Y', // Just year
-            'j F Y', // Day Month Year
-            'F j, Y', // Month Day, Year
-            'F j Y', // Month Day Year
+            'j F Y',
+            'F j, Y',
+            'F j Y',
         ];
-        
+
         foreach ($formats as $format) {
-            $date = \DateTime::createFromFormat($format, $dateString);
-            if ($date) {
+            $date = \DateTime::createFromFormat('!'.$format, $dateString);
+            $errors = \DateTime::getLastErrors();
+            if ($date && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
                 return $date->format('Y-m-d');
             }
         }
-        
-        // If it's just a year, return YYYY-01-01
-        if (preg_match('/^\d{4}$/', $dateString)) {
-            return $dateString . '-01-01';
-        }
-        
+
         return null;
     }
 
@@ -214,21 +215,20 @@ class WikipediaPersonService
         
         // Update birth date if we have one and the span doesn't
         if ($personInfo['birth_date'] && !$span->start_year) {
-            $birthDate = \DateTime::createFromFormat('Y-m-d', $personInfo['birth_date']);
+            $birthDate = DateHelper::parsePartialDate($personInfo['birth_date']);
             if ($birthDate) {
-                $updates['start_year'] = (int)$birthDate->format('Y');
-                $updates['start_month'] = (int)$birthDate->format('n');
-                $updates['start_day'] = (int)$birthDate->format('j');
+                $updates['start_year'] = $birthDate['year'];
+                $updates['start_month'] = $birthDate['month'];
+                $updates['start_day'] = $birthDate['day'];
             }
         }
-        
-        // Update death date if we have one and the span doesn't
+
         if ($personInfo['death_date'] && !$span->end_year) {
-            $deathDate = \DateTime::createFromFormat('Y-m-d', $personInfo['death_date']);
+            $deathDate = DateHelper::parsePartialDate($personInfo['death_date']);
             if ($deathDate) {
-                $updates['end_year'] = (int)$deathDate->format('Y');
-                $updates['end_month'] = (int)$deathDate->format('n');
-                $updates['end_day'] = (int)$deathDate->format('j');
+                $updates['end_year'] = $deathDate['year'];
+                $updates['end_month'] = $deathDate['month'];
+                $updates['end_day'] = $deathDate['day'];
             }
         }
         

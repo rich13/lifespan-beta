@@ -858,45 +858,66 @@ class WikimediaService
     }
 
     /**
-     * Parse Wikidata date format
+     * Parse Wikidata date format.
+     *
+     * Wikidata always sends a full timestamp. Unknown parts are padded with 00 or 01.
+     * Precision: 9 = year, 10 = month, 11 = day. Lower values are coarser than a year.
+     *
+     * @return array{year: int, month: int|null, day: int|null, precision: string}|null
      */
-    protected function parseWikidataDate(array $dateValue): ?array
+    public function parseWikidataDate(array $dateValue): ?array
     {
         if (!isset($dateValue['time']) || !isset($dateValue['precision'])) {
             return null;
         }
 
         $time = $dateValue['time'];
-        $precision = $dateValue['precision'];
+        $precision = (int) $dateValue['precision'];
 
         // Wikidata time format: +YYYY-MM-DDTHH:MM:SSZ
-        // Extract date part and remove the + prefix
-        $datePart = substr($time, 1, 10); // Remove + and get YYYY-MM-DD
+        $datePart = substr($time, 1, 10);
         $parts = explode('-', $datePart);
 
         if (count($parts) !== 3) {
             return null;
         }
 
-        $year = (int)$parts[0];
-        $month = (int)$parts[1];
-        $day = (int)$parts[2];
+        $year = (int) $parts[0];
+        $month = (int) $parts[1];
+        $day = (int) $parts[2];
 
-        // Determine precision based on Wikidata precision level
+        if ($year < 1) {
+            return null;
+        }
+
+        if ($precision <= 9) {
+            $month = null;
+            $day = null;
+        } elseif ($precision === 10) {
+            $day = null;
+        }
+
+        if ($month !== null && ($month < 1 || $month > 12)) {
+            $month = null;
+            $day = null;
+        }
+
+        if ($day !== null && ($day < 1 || $day > 31)) {
+            $day = null;
+        }
+
         $precisionLevel = 'year';
-        if ($precision >= 9) { // Day precision
+        if ($month !== null && $day !== null) {
             $precisionLevel = 'day';
-        } elseif ($precision >= 10) { // Month precision
+        } elseif ($month !== null) {
             $precisionLevel = 'month';
-        } elseif ($precision >= 11) { // Year precision
-            $precisionLevel = 'year';
         }
 
         return [
             'year' => $year,
-            'month' => $precisionLevel === 'day' || $precisionLevel === 'month' ? $month : null,
-            'day' => $precisionLevel === 'day' ? $day : null,
-            'precision' => $precisionLevel
+            'month' => $month,
+            'day' => $day,
+            'precision' => $precisionLevel,
         ];
     }
 

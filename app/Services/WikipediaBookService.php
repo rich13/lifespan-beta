@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Helpers\DateHelper;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -225,31 +226,32 @@ class WikipediaBookService
     }
 
     /**
-     * Parse a date string into a standardized format
+     * Parse a date string into YYYY, or YYYY-MM-DD when a day is known.
      */
     private function parseDate(string $dateString): ?string
     {
         $dateString = trim($dateString);
-        
-        // If it's just a year, return YYYY-01-01
+
         if (preg_match('/^\d{4}$/', $dateString)) {
-            return $dateString . '-01-01';
+            $year = (int) $dateString;
+
+            return ($year >= 1 && $year <= 9999) ? $dateString : null;
         }
-        
-        // Try to parse various date formats
+
         $formats = [
-            'j F Y', // Day Month Year
-            'F j, Y', // Month Day, Year
-            'F j Y', // Month Day Year
+            'j F Y',
+            'F j, Y',
+            'F j Y',
         ];
-        
+
         foreach ($formats as $format) {
-            $date = \DateTime::createFromFormat($format, $dateString);
-            if ($date) {
+            $date = \DateTime::createFromFormat('!'.$format, $dateString);
+            $errors = \DateTime::getLastErrors();
+            if ($date && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
                 return $date->format('Y-m-d');
             }
         }
-        
+
         return null;
     }
 
@@ -272,18 +274,15 @@ class WikipediaBookService
         
         // Update publication date if we have one and it's different from the current date
         if ($bookInfo['publication_date']) {
-            $pubDate = \DateTime::createFromFormat('Y-m-d', $bookInfo['publication_date']);
+            $pubDate = DateHelper::parsePartialDate($bookInfo['publication_date']);
             if ($pubDate) {
                 $currentYear = $span->start_year;
                 $currentMonth = $span->start_month;
                 $currentDay = $span->start_day;
-                $newYear = (int)$pubDate->format('Y');
-                $newMonth = (int)$pubDate->format('n');
-                $newDay = (int)$pubDate->format('j');
-                if ($currentYear !== $newYear || $currentMonth !== $newMonth || $currentDay !== $newDay) {
-                    $updates['start_year'] = $newYear;
-                    $updates['start_month'] = $newMonth;
-                    $updates['start_day'] = $newDay;
+                if ($currentYear !== $pubDate['year'] || $currentMonth !== $pubDate['month'] || $currentDay !== $pubDate['day']) {
+                    $updates['start_year'] = $pubDate['year'];
+                    $updates['start_month'] = $pubDate['month'];
+                    $updates['start_day'] = $pubDate['day'];
                 }
             }
         }

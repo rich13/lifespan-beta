@@ -1002,6 +1002,11 @@ class Span extends Model
      * @param \Carbon\Carbon $targetDate
      * @return bool
      */
+    public function isConnectionActiveOn(Connection $connection, \Carbon\Carbon $targetDate): bool
+    {
+        return $this->isConnectionActiveAtDate($connection, $targetDate);
+    }
+
     private function isConnectionActiveAtDate(Connection $connection, \Carbon\Carbon $targetDate): bool
     {
         $connectionSpan = $connection->connectionSpan;
@@ -3232,6 +3237,25 @@ class Span extends Model
             $day = $this->end_day ?? 31;
         }
         return \Carbon\Carbon::create($year, $month, $day, 23, 59, 59);
+    }
+
+    /**
+     * Whether this span's life covers the given date.
+     * A missing end date means the span was still open on that date.
+     */
+    public function wasAliveOn(\Carbon\Carbon $date): bool
+    {
+        $born = $this->getExpandedStartDate();
+        if ($born === null || $born->copy()->startOfDay()->gt($date->copy()->startOfDay())) {
+            return false;
+        }
+
+        $died = $this->getExpandedEndDate();
+        if ($died !== null && $died->lt($date->copy()->startOfDay())) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

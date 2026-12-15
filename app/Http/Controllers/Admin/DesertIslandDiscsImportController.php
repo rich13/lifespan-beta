@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Helpers\DateHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Connection;
 use App\Models\ConnectionType;
@@ -373,14 +374,11 @@ class DesertIslandDiscsImportController extends Controller
             if ($wikipediaInfo) {
                 // Update publication date if found
                 if ($wikipediaInfo['publication_date'] && !$book->start_year) {
-                    $pubDate = \DateTime::createFromFormat('Y-m-d', $wikipediaInfo['publication_date']);
+                    $pubDate = DateHelper::parsePartialDate($wikipediaInfo['publication_date']);
                     if ($pubDate) {
-                        $updates['start_year'] = (int)$pubDate->format('Y');
-                        // Only set month/day if they're not January 1st (indicating year-only date)
-                        if ($pubDate->format('n') != '1' || $pubDate->format('j') != '1') {
-                            $updates['start_month'] = (int)$pubDate->format('n');
-                            $updates['start_day'] = (int)$pubDate->format('j');
-                        }
+                        $updates['start_year'] = $pubDate['year'];
+                        $updates['start_month'] = $pubDate['month'];
+                        $updates['start_day'] = $pubDate['day'];
                         $hasDate = true;
                     }
                 }
@@ -435,15 +433,11 @@ class DesertIslandDiscsImportController extends Controller
                 $result['author'] = $author;
                 
                 // Connect author to book with publication date
-                $publicationDate = null;
-                if ($book->start_year) {
-                    if ($book->start_month && $book->start_day) {
-                        $publicationDate = sprintf('%04d-%02d-%02d', $book->start_year, $book->start_month, $book->start_day);
-                    } else {
-                        // Year-only date
-                        $publicationDate = sprintf('%04d-01-01', $book->start_year);
-                    }
-                }
+                $publicationDate = DateHelper::formatPartialDate(
+                    $book->start_year,
+                    $book->start_month,
+                    $book->start_day
+                );
                 $this->createConnection($author, $book, 'created', 'author', 'book', $publicationDate);
             }
             
@@ -617,11 +611,11 @@ class DesertIslandDiscsImportController extends Controller
         $startDay = null;
         
         if ($date) {
-            $dateObj = \DateTime::createFromFormat('Y-m-d', $date);
-            if ($dateObj) {
-                $startYear = (int)$dateObj->format('Y');
-                $startMonth = (int)$dateObj->format('n');
-                $startDay = (int)$dateObj->format('j');
+            $parsedDate = DateHelper::parsePartialDate($date);
+            if ($parsedDate) {
+                $startYear = $parsedDate['year'];
+                $startMonth = $parsedDate['month'];
+                $startDay = $parsedDate['day'];
             }
         }
         

@@ -2,12 +2,12 @@
 
 namespace App\Services\Import\Types;
 
+use App\Helpers\DateHelper;
 use App\Models\Span;
 use App\Services\Import\Connections\ConnectionImporter;
 use App\Models\User;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Http;
-use Carbon\Carbon;
 
 class PrimeMinisterImporter extends PersonImporter
 {
@@ -131,14 +131,14 @@ class PrimeMinisterImporter extends PersonImporter
                 // Prepare connection dates
                 $connectionDates = [];
                 if ($startDate) {
-                    $connectionDates['start_year'] = $startDate->year;
-                    $connectionDates['start_month'] = $startDate->month;
-                    $connectionDates['start_day'] = $startDate->day;
+                    $connectionDates['start_year'] = $startDate['year'];
+                    $connectionDates['start_month'] = $startDate['month'];
+                    $connectionDates['start_day'] = $startDate['day'];
                 }
                 if ($endDate) {
-                    $connectionDates['end_year'] = $endDate->year;
-                    $connectionDates['end_month'] = $endDate->month;
-                    $connectionDates['end_day'] = $endDate->day;
+                    $connectionDates['end_year'] = $endDate['year'];
+                    $connectionDates['end_month'] = $endDate['month'];
+                    $connectionDates['end_day'] = $endDate['day'];
                 }
 
                 // Create connection metadata
@@ -325,21 +325,21 @@ class PrimeMinisterImporter extends PersonImporter
     }
 
     /**
-     * Parse date string to Carbon instance
+     * Parse YYYY, YYYY-MM, YYYY-MM-DD, or a datetime, keeping only known parts.
+     *
+     * @return array{year: int, month: int|null, day: int|null}|null
      */
-    protected function parseDate(?string $dateString): ?Carbon
+    protected function parseDate(?string $dateString): ?array
     {
         if (!$dateString) {
             return null;
         }
 
-        try {
-            return Carbon::parse($dateString);
-        } catch (\Exception $e) {
-            Log::warning("Failed to parse date: {$dateString}", [
-                'error' => $e->getMessage()
-            ]);
-            return null;
+        $parsed = DateHelper::parsePartialDate(substr($dateString, 0, 10));
+        if (!$parsed) {
+            Log::warning("Failed to parse date: {$dateString}");
         }
+
+        return $parsed;
     }
 } 

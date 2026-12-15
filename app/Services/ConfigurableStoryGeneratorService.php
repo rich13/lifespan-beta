@@ -3056,20 +3056,18 @@ class ConfigurableStoryGeneratorService
             return null;
         }
 
-        // Create proper dates for calculation
-        $birthDate = \Carbon\Carbon::create(
-            $span->start_year,
-            $span->start_month ?? 1,
-            $span->start_day ?? 1
-        );
-        
-        // Use end_year for deceased people, current date for living
+        // Missing parts expand to the start of the known period, never to day 31.
+        $birthDate = $span->getExpandedStartDate();
+        if (!$birthDate) {
+            return null;
+        }
+
+        // Use the end of the known death period for deceased people.
         if ($span->end_year !== null && !$span->is_ongoing) {
-            $endDate = \Carbon\Carbon::create(
-                $span->end_year,
-                $span->end_month ?? 12,
-                $span->end_day ?? 31
-            );
+            $endDate = $span->getExpandedEndDate();
+            if (!$endDate) {
+                return null;
+            }
         } else {
             $endDate = \Carbon\Carbon::today();
         }
@@ -4030,18 +4028,9 @@ class ConfigurableStoryGeneratorService
             return null;
         }
         
-        // Create end date from span's end date (death date for persons)
-        $endDate = null;
-        if ($span->end_year && $span->end_month && $span->end_day) {
-            $endDate = new \DateTime(sprintf('%04d-%02d-%02d', $span->end_year, $span->end_month, $span->end_day));
-        } elseif ($span->end_year && $span->end_month) {
-            // If we only have month precision, use the first day of the month
-            $endDate = new \DateTime(sprintf('%04d-%02d-%02d', $span->end_year, $span->end_month, 1));
-        } elseif ($span->end_year) {
-            // If we only have year precision, use the start of the year
-            $endDate = new \DateTime(sprintf('%04d-%02d-%02d', $span->end_year, 1, 1));
-        }
-        
+        // End of the known period: a month-only death counts from the last day of that month.
+        $endDate = $span->getExpandedEndDate();
+
         if (!$endDate || $contextDate <= $endDate) {
             return null;
         }
@@ -4470,19 +4459,9 @@ class ConfigurableStoryGeneratorService
             return false;
         }
         
-        // Create end date from span's end date (death date for persons)
-        $endDate = null;
-        if ($span->end_year && $span->end_month && $span->end_day) {
-            $endDate = new \DateTime(sprintf('%04d-%02d-%02d', $span->end_year, $span->end_month, $span->end_day));
-        } elseif ($span->end_year && $span->end_month) {
-            // If we only have month precision, use the last day of the month
-            $endDate = new \DateTime(sprintf('%04d-%02d-%02d', $span->end_year, $span->end_month, 
-                cal_days_in_month(CAL_GREGORIAN, $span->end_month, $span->end_year)));
-        } elseif ($span->end_year) {
-            // If we only have year precision, use the end of the year
-            $endDate = new \DateTime(sprintf('%04d-%02d-%02d', $span->end_year, 12, 31));
-        }
-        
+        // End of the known period, so a month-only death is not treated as the 1st or the 31st.
+        $endDate = $span->getExpandedEndDate();
+
         // Return true if the person had already died by this date
         return $endDate && $contextDate > $endDate;
     }
@@ -4520,19 +4499,9 @@ class ConfigurableStoryGeneratorService
             $contextDate = $this->createDateFromContextDate();
             
             if ($contextDate) {
-                // Create end date from span's end date (death date for persons)
-                $endDate = null;
-                if ($span->end_year && $span->end_month && $span->end_day) {
-                    $endDate = new \DateTime(sprintf('%04d-%02d-%02d', $span->end_year, $span->end_month, $span->end_day));
-                } elseif ($span->end_year && $span->end_month) {
-                    // If we only have month precision, use the last day of the month
-                    $endDate = new \DateTime(sprintf('%04d-%02d-%02d', $span->end_year, $span->end_month, 
-                        cal_days_in_month(CAL_GREGORIAN, $span->end_month, $span->end_year)));
-                } elseif ($span->end_year) {
-                    // If we only have year precision, use the end of the year
-                    $endDate = new \DateTime(sprintf('%04d-%02d-%02d', $span->end_year, 12, 31));
-                }
-                
+                // End of the known period, so a month-only death is not treated as the 1st or the 31st.
+                $endDate = $span->getExpandedEndDate();
+
                 // If the person had already died by this date, don't show the age
                 if ($endDate && $contextDate > $endDate) {
                     return false;

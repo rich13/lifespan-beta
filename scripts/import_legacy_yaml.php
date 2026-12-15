@@ -41,17 +41,33 @@ echo "Using admin user ID: " . $adminUserId . "\n";
 
 function parseDate($dateStr) {
     if (!$dateStr) return null;
-    
-    // Handle year-only dates
-    if (preg_match('/^\d{4}$/', $dateStr)) {
+
+    if (preg_match('/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/', $dateStr, $matches)) {
+        $month = isset($matches[2]) ? (int) $matches[2] : null;
+        $day = isset($matches[3]) ? (int) $matches[3] : null;
+        if ($month === 0) {
+            $month = null;
+            $day = null;
+        }
+        if ($day === 0) {
+            $day = null;
+        }
+
+        $precision = 'year';
+        if ($month && $day) {
+            $precision = 'day';
+        } elseif ($month) {
+            $precision = 'month';
+        }
+
         return [
-            'year' => (int)$dateStr,
-            'month' => null,
-            'day' => null,
-            'precision' => 'year'
+            'year' => (int) $matches[1],
+            'month' => $month ?: null,
+            'day' => $day ?: null,
+            'precision' => $precision,
         ];
     }
-    
+
     $date = new DateTime($dateStr);
     return [
         'year' => (int)$date->format('Y'),

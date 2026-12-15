@@ -28,14 +28,14 @@
             
             if ($span->start_month === $currentMonth && $span->start_year) {
                 $eventType = 'started';
-                // Create full date from start_year, start_month, start_day
-                $day = $span->start_day ?? 1; // Default to 1st if no day specified
-                $eventDate = sprintf('%04d-%02d-%02d', $span->start_year, $span->start_month, $day);
+                $eventDate = $span->start_day
+                    ? sprintf('%04d-%02d-%02d', $span->start_year, $span->start_month, $span->start_day)
+                    : sprintf('%04d-%02d', $span->start_year, $span->start_month);
             } elseif ($span->end_month === $currentMonth && $span->end_year) {
                 $eventType = 'ended';
-                // Create full date from end_year, end_month, end_day
-                $day = $span->end_day ?? 1; // Default to 1st if no day specified
-                $eventDate = sprintf('%04d-%02d-%02d', $span->end_year, $span->end_month, $day);
+                $eventDate = $span->end_day
+                    ? sprintf('%04d-%02d-%02d', $span->end_year, $span->end_month, $span->end_day)
+                    : sprintf('%04d-%02d', $span->end_year, $span->end_month);
             }
             
             return [
