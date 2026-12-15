@@ -249,17 +249,7 @@
                     ->first();
                 
                 if ($authorPhotoConnection && $authorPhotoConnection->parent) {
-                    $authorPhotoSpan = $authorPhotoConnection->parent;
-                    $metadata = $authorPhotoSpan->metadata ?? [];
-                    $itemData['authorPhotoUrl'] = $metadata['thumbnail_url'] 
-                        ?? $metadata['medium_url'] 
-                        ?? $metadata['large_url'] 
-                        ?? null;
-                    
-                    // If we have a filename but no URL, use proxy route
-                    if (!$itemData['authorPhotoUrl'] && isset($metadata['filename']) && $metadata['filename']) {
-                        $itemData['authorPhotoUrl'] = route('images.proxy', ['spanId' => $authorPhotoSpan->id, 'size' => 'medium']);
-                    }
+                    $itemData['authorPhotoUrl'] = \App\Support\StoredImageUrl::forSpan($authorPhotoConnection->parent, 'medium');
                 }
             }
         }
@@ -275,17 +265,7 @@
             ->first();
         
         if ($photoConnection && $photoConnection->parent) {
-            $photoSpan = $photoConnection->parent;
-            $metadata = $photoSpan->metadata ?? [];
-            $itemData['photoUrl'] = $metadata['thumbnail_url'] 
-                ?? $metadata['medium_url'] 
-                ?? $metadata['large_url'] 
-                ?? null;
-            
-            // If we have a filename but no URL, use proxy route
-            if (!$itemData['photoUrl'] && isset($metadata['filename']) && $metadata['filename']) {
-                $itemData['photoUrl'] = route('images.proxy', ['spanId' => $photoSpan->id, 'size' => 'medium']);
-            }
+            $itemData['photoUrl'] = \App\Support\StoredImageUrl::forSpan($photoConnection->parent, 'medium');
         }
         
         // Calculate user's age when the span started

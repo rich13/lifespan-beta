@@ -20,7 +20,7 @@ class RefreshImageUrls extends Command
      *
      * @var string
      */
-    protected $description = 'Refresh signed URLs for photo spans stored in R2';
+    protected $description = 'Rewrite uploaded photo URLs to the stable image proxy';
 
     protected $imageStorageService;
 

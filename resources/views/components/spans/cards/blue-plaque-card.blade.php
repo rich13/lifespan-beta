@@ -41,14 +41,7 @@
         $plaquePhoto = $plaquePhotoConnections->isNotEmpty() ? $plaquePhotoConnections->first()->parent : null;
         $photoUrl = null;
         if ($plaquePhoto) {
-            $photoUrl = $plaquePhoto->metadata['thumbnail_url']
-                ?? $plaquePhoto->metadata['medium_url']
-                ?? $plaquePhoto->metadata['large_url']
-                ?? $plaquePhoto->metadata['original_url']
-                ?? null;
-            if (!$photoUrl && !empty($plaquePhoto->metadata['filename'])) {
-                $photoUrl = route('images.proxy', ['spanId' => $plaquePhoto->id, 'size' => 'thumbnail']);
-            }
+            $photoUrl = \App\Support\StoredImageUrl::forSpan($plaquePhoto, 'thumbnail');
         } else {
             $photoUrl = $plaque->metadata['main_photo'] ?? $plaque->metadata['thumbnail_url'] ?? null;
         }

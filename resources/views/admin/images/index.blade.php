@@ -50,13 +50,8 @@
                                     @foreach($images as $image)
                                         <tr>
                                             <td class="align-middle">
-                                                @if($image->metadata['thumbnail_url'] ?? false)
-                                                    <img src="{{ $image->metadata['thumbnail_url'] }}" 
-                                                         alt="{{ $image->name }}" 
-                                                         class="img-thumbnail" 
-                                                         style="width: 60px; height: 60px; object-fit: cover;">
-                                                @elseif($image->metadata['medium_url'] ?? false)
-                                                    <img src="{{ $image->metadata['medium_url'] }}" 
+                                                @if($adminImageUrl = \App\Support\StoredImageUrl::forSpan($image, 'thumbnail'))
+                                                    <img src="{{ $adminImageUrl }}" 
                                                          alt="{{ $image->name }}" 
                                                          class="img-thumbnail" 
                                                          style="width: 60px; height: 60px; object-fit: cover;">

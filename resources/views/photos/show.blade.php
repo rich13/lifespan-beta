@@ -36,7 +36,7 @@
 
             <!-- Photo Image -->
             @php
-                $imageUrl = $photo->metadata['large_url'] ?? $photo->metadata['original_url'] ?? $photo->metadata['medium_url'] ?? $photo->metadata['thumbnail_url'] ?? null;
+                $imageUrl = \App\Support\StoredImageUrl::forSpan($photo, 'large');
             @endphp
             
             @if($imageUrl)

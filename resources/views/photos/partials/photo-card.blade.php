@@ -2,18 +2,7 @@
     <div class="card photo-card">
         <div class="card-img-top-container photo-card-image-wrap">
             @php
-                $meta = $photo->metadata ?? [];
-                $imgSrc = $meta['thumbnail_url']
-                    ?? $meta['medium_url']
-                    ?? null;
-
-                if (!$imgSrc && isset($meta['filename']) && $meta['filename']) {
-                    $imgSrc = route('images.proxy', ['spanId' => $photo->id, 'size' => 'thumbnail']);
-                }
-
-                if (!$imgSrc && isset($meta['image_url']) && $meta['image_url']) {
-                    $imgSrc = $meta['image_url'];
-                }
+                $imgSrc = \App\Support\StoredImageUrl::forSpan($photo, 'thumbnail');
             @endphp
 
             @if($imgSrc)

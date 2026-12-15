@@ -537,19 +537,7 @@ class PlaqueVirtualPlaqueService
             ->first();
 
         if ($photoConnection?->parent) {
-            $photo = $photoConnection->parent;
-            $metadata = $photo->metadata ?? [];
-            $photoUrl = $metadata['medium_url']
-                ?? $metadata['thumbnail_url']
-                ?? $metadata['large_url']
-                ?? $metadata['original_url']
-                ?? null;
-
-            if (!$photoUrl && !empty($metadata['filename'])) {
-                return route('images.proxy', ['spanId' => $photo->id, 'size' => 'medium']);
-            }
-
-            return $photoUrl;
+            return \App\Support\StoredImageUrl::forSpan($photoConnection->parent, 'medium');
         }
 
         $plaqueMetadata = $plaque->metadata ?? [];

@@ -45,21 +45,7 @@ final class SpanShowLookups
             return null;
         }
 
-        $metadata = $span->metadata ?? [];
-        $url = $metadata['thumbnail_url']
-            ?? $metadata['medium_url']
-            ?? $metadata['large_url']
-            ?? null;
-
-        if (is_string($url) && $url !== '') {
-            return $url;
-        }
-
-        if (! empty($metadata['filename'])) {
-            return route('images.proxy', ['spanId' => $span->id, 'size' => 'thumbnail']);
-        }
-
-        return null;
+        return StoredImageUrl::forSpan($span, 'thumbnail');
     }
 
     /**

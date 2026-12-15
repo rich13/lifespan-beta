@@ -58,8 +58,7 @@
     @if($coverPhoto && $coverPhoto->parent)
         @php
             $photoSpan = $coverPhoto->parent;
-            $metadata = $photoSpan->metadata ?? [];
-            $imageUrl = $metadata['large_url'] ?? $metadata['original_url'] ?? $metadata['medium_url'] ?? null;
+            $imageUrl = \App\Support\StoredImageUrl::forSpan($photoSpan, 'large');
         @endphp
         @if($imageUrl)
             <div class="card mb-3 overflow-hidden">
@@ -98,7 +97,7 @@
     @endif
     
     <!-- Collection Header (fallback when no cover photo) -->
-    @if(!$coverPhoto || !$coverPhoto->parent || !($coverPhoto->parent->metadata['large_url'] ?? null))
+    @if(!$coverPhoto || !$coverPhoto->parent || !\App\Support\StoredImageUrl::forSpan($coverPhoto->parent, 'large'))
         <div class="card mb-3">
             <div class="card-body">
                 <div class="d-flex align-items-start gap-3">
@@ -169,8 +168,7 @@
                                 
                             $imageUrl = null;
                             if ($featuredPhoto && $featuredPhoto->parent) {
-                                $metadata = $featuredPhoto->parent->metadata ?? [];
-                                $imageUrl = $metadata['medium_url'] ?? $metadata['large_url'] ?? $metadata['thumbnail_url'] ?? null;
+                                $imageUrl = \App\Support\StoredImageUrl::forSpan($featuredPhoto->parent, 'medium');
                             }
                         @endphp
                         <div class="col-6 col-sm-4 col-md-3 col-lg-2">

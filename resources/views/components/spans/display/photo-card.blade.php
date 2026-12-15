@@ -2,7 +2,7 @@
 
 @php
     $metadata = $span->metadata ?? [];
-    $imageUrl = $metadata['large_url'] ?? $metadata['medium_url'] ?? $metadata['thumbnail_url'] ?? null;
+    $imageUrl = \App\Support\StoredImageUrl::forSpan($span, 'large');
     $flickrUrl = $metadata['flickr_url'] ?? null;
     $description = $metadata['description'] ?? null;
     $tags = $metadata['tags'] ?? [];

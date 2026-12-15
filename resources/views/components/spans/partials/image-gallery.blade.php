@@ -250,8 +250,7 @@
                             
                             if ($hasImage) {
                                 $imageSpan = $connection->parent;
-                                $metadata = $imageSpan->metadata ?? [];
-                                $imageUrl = $metadata['medium_url'] ?? $metadata['large_url'] ?? $metadata['thumbnail_url'] ?? null;
+                                $imageUrl = \App\Support\StoredImageUrl::forSpan($imageSpan, 'medium');
                             } else {
                                 $imageSpan = null;
                                 $imageUrl = null;

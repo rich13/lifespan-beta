@@ -62,17 +62,7 @@
             ->first();
         
         if ($photoConnection && $photoConnection->parent) {
-            $photoSpan = $photoConnection->parent;
-            $metadata = $photoSpan->metadata ?? [];
-            $photoUrl = $metadata['thumbnail_url'] 
-                ?? $metadata['medium_url'] 
-                ?? $metadata['large_url'] 
-                ?? null;
-            
-            // If we have a filename but no URL, use proxy route
-            if (!$photoUrl && isset($metadata['filename']) && $metadata['filename']) {
-                $photoUrl = route('images.proxy', ['spanId' => $photoSpan->id, 'size' => 'thumbnail']);
-            }
+            $photoUrl = \App\Support\StoredImageUrl::forSpan($photoConnection->parent, 'thumbnail');
         } else {
             // Fallback to plaque's own main_photo metadata if no photo connection found
             $plaqueMetadata = $plaque->metadata ?? [];

@@ -12,7 +12,7 @@ class UpcomingAnniversariesCoverArtTest extends TestCase
         $user = $this->createUserWithoutPersonalSpan();
         $cover = 'https://coverartarchive.org/release/abc/echoes-250.jpg';
 
-        Span::create([
+        $album = Span::create([
             'name' => 'Echoes, Silence, Patience & Grace',
             'type_id' => 'thing',
             'owner_id' => $user->id,
@@ -38,7 +38,7 @@ class UpcomingAnniversariesCoverArtTest extends TestCase
 
         $response->assertOk();
         $response->assertSee($cover, false);
-        $response->assertDontSee('js-cover-art', false);
+        $response->assertDontSee('data-cover-art-span="'.$album->id.'"', false);
     }
 
     public function test_album_anniversary_placeholder_defers_missing_cover_art(): void

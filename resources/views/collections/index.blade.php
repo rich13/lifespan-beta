@@ -64,8 +64,7 @@
                             
                         $imageUrl = null;
                         if ($coverPhoto && $coverPhoto->parent) {
-                            $metadata = $coverPhoto->parent->metadata ?? [];
-                            $imageUrl = $metadata['large_url'] ?? $metadata['medium_url'] ?? $metadata['thumbnail_url'] ?? null;
+                            $imageUrl = \App\Support\StoredImageUrl::forSpan($coverPhoto->parent, 'large');
                         }
                     @endphp
                     

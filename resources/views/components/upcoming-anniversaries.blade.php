@@ -53,18 +53,7 @@
             return null;
         }
 
-        $photoSpan = $photoConnection->parent;
-        $metadata = $photoSpan->metadata ?? [];
-        $url = $metadata['thumbnail_url']
-            ?? $metadata['medium_url']
-            ?? $metadata['large_url']
-            ?? null;
-
-        if (!$url && !empty($metadata['filename'])) {
-            $url = route('images.proxy', ['spanId' => $photoSpan->id, 'size' => 'medium']);
-        }
-
-        return $url;
+        return \App\Support\StoredImageUrl::forSpan($photoConnection->parent, 'medium');
     };
 
     $nameLink = function ($span) {
