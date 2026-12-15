@@ -33,7 +33,7 @@
         }
 
         if (! empty($thingSpan->metadata['creator'])) {
-            return \App\Models\Span::find($thingSpan->metadata['creator']);
+            return \App\Models\Span::findCached($thingSpan->metadata['creator']);
         }
 
         return null;

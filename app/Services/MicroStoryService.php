@@ -503,7 +503,7 @@ class MicroStoryService
             return '';
         }
         
-        $creator = Span::find($span->metadata['creator']);
+        $creator = Span::findCached($span->metadata['creator']);
         if (!$creator) {
             return '';
         }

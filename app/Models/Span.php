@@ -682,16 +682,15 @@ class Span extends Model
     /**
      * Find a span by id, with a per-request cache so repeated lookups for the same id only hit the DB once.
      */
-    public static function findCached(?string $id): ?static
+    public static function findCached(mixed $id): ?static
     {
-        if ($id === null || $id === '') {
+        if (!is_string($id) || !Str::isUuid($id)) {
             return null;
         }
-        $key = (string) $id;
-        if (!array_key_exists($key, static::$findByIdRequestCache)) {
-            static::$findByIdRequestCache[$key] = static::find($id);
+        if (!array_key_exists($id, static::$findByIdRequestCache)) {
+            static::$findByIdRequestCache[$id] = static::find($id);
         }
-        return static::$findByIdRequestCache[$key];
+        return static::$findByIdRequestCache[$id];
     }
 
     /**
