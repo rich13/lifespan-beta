@@ -104,7 +104,7 @@ return [
                     'count' => 'getRelationshipCount',
                     'partner' => 'getFirstRelationshipPartner',
                 ],
-                'condition' => 'hasRelationships',
+                'condition' => 'hasRelationshipsBesidesCurrent',
             ],
             'current_relationship' => [
                 'template' => '{possessive_cap} current relationship {is_verb} with {partner}.',

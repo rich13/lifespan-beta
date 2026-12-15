@@ -126,9 +126,24 @@ class ConfigurableStoryGeneratorService
                 : 'object';
             
             $predicate = $connection->type?->forward_predicate ?? 'is connected to';
-            
+            if ($connection->type_id === 'has_role' && $connection->parent) {
+                $predicate = $connection->getDatedPredicateFrom($connection->parent);
+            }
+
             $sentence = "$subjectHtml $predicate $objectHtml";
-            
+
+            if ($connection->type_id === 'has_role') {
+                $organisation = Connection::where('type_id', 'at_organisation')
+                    ->where('parent_id', $connectionSpan->id)
+                    ->with('child')
+                    ->first()
+                    ?->child;
+                if ($organisation) {
+                    $orgHtml = '<a href="' . route('spans.show', $organisation) . '" class="text-decoration-none" title="' . e($organisation->name) . '">' . e($organisation->name) . '</a>';
+                    $sentence .= " at $orgHtml";
+                }
+            }
+
             // Add date information if available
             if ($connectionSpan->start_year) {
                 $startHtml = $this->formatDateLink($connectionSpan->start_year, $connectionSpan->start_month, $connectionSpan->start_day);
@@ -1064,6 +1079,7 @@ class ConfigurableStoryGeneratorService
             'hasEducation' => $this->getEducation($span)->isNotEmpty(),
             'hasWork' => $this->getWork($span)->isNotEmpty(),
             'hasRelationships' => $this->getRelationships($span)->isNotEmpty(),
+            'hasRelationshipsBesidesCurrent' => $this->hasRelationshipsBesidesCurrent($span),
             'hasCurrentRelationship' => $this->getCurrentRelationshipData($span, 'person') !== null,
             'hasParents' => $this->getParentSpans($span)->isNotEmpty(),
             'hasChildren' => $this->getChildSpans($span)->isNotEmpty(),
@@ -1956,6 +1972,31 @@ class ConfigurableStoryGeneratorService
             }
         }
         return null;
+    }
+
+    /**
+     * True when there is a relationship with someone other than the current partner.
+     * A sole current relationship should not also produce "has had a relationship with".
+     */
+    protected function hasRelationshipsBesidesCurrent(Span $person): bool
+    {
+        $relationships = $this->getRelationships($person);
+        if ($relationships->isEmpty()) {
+            return false;
+        }
+
+        $current = $this->getCurrentRelationshipData($person, 'person');
+        if ($current === null) {
+            return true;
+        }
+
+        $currentId = $current['span']->id ?? null;
+
+        return $relationships->contains(function ($rel) use ($currentId) {
+            $partnerId = $rel['person_span']->id ?? null;
+
+            return $partnerId !== $currentId;
+        });
     }
 
     protected function getLongestRelationshipData(Span $person, string $field): ?array

@@ -809,4 +809,212 @@ class ConfigurableStoryGeneratorServiceTest extends TestCase
             'Story should not walk parents/children/siblings again when familyData is provided.'
         );
     }
+
+    public function test_current_relationship_without_a_different_past_omits_the_had_a_relationship_sentence(): void
+    {
+        $person = Span::factory()->create([
+            'name' => 'Sigourney Weaver',
+            'type_id' => 'person',
+            'start_year' => 1949,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+            'end_precision' => null,
+            'metadata' => ['gender' => 'female'],
+            'access_level' => 'public',
+        ]);
+        $partner = Span::factory()->create([
+            'name' => 'Jim Simpson',
+            'type_id' => 'person',
+            'access_level' => 'public',
+        ]);
+
+        $this->createRelationship($person, $partner, null);
+
+        $storyText = $this->storyText($person);
+
+        $this->assertStringContainsString('current relationship is with', $storyText);
+        $this->assertStringContainsString('Jim Simpson', $storyText);
+        $this->assertStringNotContainsString('had a relationship', $storyText);
+    }
+
+    public function test_current_relationship_with_a_different_past_keeps_both_sentences(): void
+    {
+        $person = Span::factory()->create([
+            'name' => 'Sigourney Weaver',
+            'type_id' => 'person',
+            'start_year' => 1949,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+            'end_precision' => null,
+            'metadata' => ['gender' => 'female'],
+            'access_level' => 'public',
+        ]);
+        $pastPartner = Span::factory()->create([
+            'name' => 'Alex Past',
+            'type_id' => 'person',
+            'access_level' => 'public',
+        ]);
+        $currentPartner = Span::factory()->create([
+            'name' => 'Jim Simpson',
+            'type_id' => 'person',
+            'access_level' => 'public',
+        ]);
+
+        $this->createRelationship($person, $pastPartner, 1985);
+        $this->createRelationship($person, $currentPartner, null);
+
+        $storyText = $this->storyText($person);
+
+        $this->assertStringContainsString('had relationships with 2 people', $storyText);
+        $this->assertStringContainsString('current relationship is with', $storyText);
+        $this->assertStringContainsString('Jim Simpson', $storyText);
+    }
+
+    public function test_ended_relationship_without_a_current_one_keeps_the_had_a_relationship_sentence(): void
+    {
+        $person = Span::factory()->create([
+            'name' => 'Sigourney Weaver',
+            'type_id' => 'person',
+            'start_year' => 1949,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+            'end_precision' => null,
+            'metadata' => ['gender' => 'female'],
+            'access_level' => 'public',
+        ]);
+        $partner = Span::factory()->create([
+            'name' => 'Alex Past',
+            'type_id' => 'person',
+            'access_level' => 'public',
+        ]);
+
+        $this->createRelationship($person, $partner, 1985);
+
+        $storyText = $this->storyText($person);
+
+        $this->assertStringContainsString('had a relationship with', $storyText);
+        $this->assertStringContainsString('Alex Past', $storyText);
+        $this->assertStringNotContainsString('current relationship', $storyText);
+    }
+
+    public function test_has_role_connection_story_names_the_organisation(): void
+    {
+        $person = Span::factory()->create([
+            'name' => 'Richard Northover',
+            'type_id' => 'person',
+            'start_year' => 1976,
+        ]);
+        $role = Span::factory()->create([
+            'name' => 'Web Content Developer',
+            'type_id' => 'role',
+        ]);
+        $organisation = Span::factory()->create([
+            'name' => 'STM',
+            'type_id' => 'organisation',
+        ]);
+        $hasRole = Connection::factory()->create([
+            'parent_id' => $person->id,
+            'child_id' => $role->id,
+            'type_id' => 'has_role',
+        ]);
+        $hasRole->connectionSpan->update([
+            'start_year' => 2010,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => 2012,
+            'end_month' => null,
+            'end_day' => null,
+        ]);
+        Connection::factory()->create([
+            'parent_id' => $hasRole->connection_span_id,
+            'child_id' => $organisation->id,
+            'type_id' => 'at_organisation',
+        ]);
+
+        $storyText = $this->storyText($hasRole->connectionSpan->fresh());
+
+        $this->assertStringContainsString('Richard Northover', $storyText);
+        $this->assertStringContainsString('had the role', $storyText);
+        $this->assertStringContainsString('Web Content Developer', $storyText);
+        $this->assertStringContainsString('at ', $storyText);
+        $this->assertStringContainsString('STM', $storyText);
+        $this->assertStringContainsString('from', $storyText);
+        $this->assertStringContainsString('2010', $storyText);
+        $this->assertStringContainsString('until', $storyText);
+        $this->assertStringContainsString('2012', $storyText);
+    }
+
+    public function test_ongoing_has_role_connection_story_names_the_organisation(): void
+    {
+        $person = Span::factory()->create([
+            'name' => 'Richard Northover',
+            'type_id' => 'person',
+            'start_year' => 1976,
+        ]);
+        $role = Span::factory()->create([
+            'name' => 'Consultant Product Manager',
+            'type_id' => 'role',
+        ]);
+        $organisation = Span::factory()->create([
+            'name' => 'STM',
+            'type_id' => 'organisation',
+        ]);
+        $hasRole = Connection::factory()->create([
+            'parent_id' => $person->id,
+            'child_id' => $role->id,
+            'type_id' => 'has_role',
+        ]);
+        $hasRole->connectionSpan->update([
+            'start_year' => 2023,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+        ]);
+        Connection::factory()->create([
+            'parent_id' => $hasRole->connection_span_id,
+            'child_id' => $organisation->id,
+            'type_id' => 'at_organisation',
+        ]);
+
+        $storyText = $this->storyText($hasRole->connectionSpan->fresh());
+
+        $this->assertStringContainsString('has role', $storyText);
+        $this->assertStringNotContainsString('had the role', $storyText);
+        $this->assertStringContainsString('Consultant Product Manager', $storyText);
+        $this->assertStringContainsString('STM', $storyText);
+        $this->assertStringContainsString('since', $storyText);
+        $this->assertStringContainsString('2023', $storyText);
+    }
+
+    private function storyText(Span $person): string
+    {
+        $story = (new ConfigurableStoryGeneratorService())->generateStory($person);
+
+        return implode(' ', $story['paragraphs'] ?? []);
+    }
+
+    private function createRelationship(Span $person, Span $partner, ?int $endYear): void
+    {
+        $connectionSpan = Span::factory()->create([
+            'type_id' => 'connection',
+            'start_year' => 1980,
+            'start_precision' => 'year',
+            'end_year' => $endYear,
+            'end_month' => null,
+            'end_day' => null,
+            'end_precision' => $endYear ? 'year' : null,
+        ]);
+
+        Connection::factory()->create([
+            'parent_id' => $person->id,
+            'child_id' => $partner->id,
+            'type_id' => 'relationship',
+            'connection_span_id' => $connectionSpan->id,
+        ]);
+    }
 } 
