@@ -732,17 +732,28 @@ YAML;
         $user = User::factory()->create();
         $this->actingAs($user);
 
+        $token = uniqid('Rev', false);
+        $eventName = "Peasants' Revolt {$token}";
+        $personName = "Jack Straw {$token}";
+        $placeName = "England {$token}";
+
         $event = Span::factory()->create([
-            'name' => "Peasants' Revolt",
+            'name' => $eventName,
             'type_id' => 'event',
             'owner_id' => $user->id,
             'updater_id' => $user->id,
             'state' => 'placeholder',
+            'start_year' => null,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
             'metadata' => ['subtype' => 'historical'],
         ]);
 
-        $yaml = <<<'YAML'
-name: "Peasants' Revolt"
+        $yaml = <<<YAML
+name: "{$eventName}"
 type: event
 start: '1381-05-30'
 end: '1381-11'
@@ -751,12 +762,12 @@ metadata:
   subtype: historical
 connections:
   participation:
-    - name: 'Jack Straw'
+    - name: '{$personName}'
       type: person
       start: '1381'
       end: '1381'
   located:
-    - name: 'England'
+    - name: '{$placeName}'
       type: place
       start: '1381'
 YAML;
@@ -769,14 +780,14 @@ YAML;
         $data = $preview->json();
         $jack = collect($data['span_effects']['updated'] ?? [])
             ->merge($data['span_effects']['created'] ?? [])
-            ->firstWhere('name', 'Jack Straw');
+            ->firstWhere('name', $personName);
 
         $this->assertNotNull($jack);
-        $this->assertSame('Jack Straw', $jack['card']['subject']['name'] ?? null);
+        $this->assertSame($personName, $jack['card']['subject']['name'] ?? null);
         $this->assertSame('person', $jack['card']['subject']['type'] ?? null);
         $this->assertSame('participated in', $jack['card']['predicate']['label'] ?? null);
         $this->assertSame('participation', $jack['card']['predicate']['type_id'] ?? null);
-        $this->assertSame("Peasants' Revolt", $jack['card']['object']['name'] ?? null);
+        $this->assertSame($eventName, $jack['card']['object']['name'] ?? null);
         $this->assertSame($event->id, $jack['card']['object']['id'] ?? null);
 
         $apply = $this->postJson("/spans/{$event->id}/improve", [
@@ -784,8 +795,8 @@ YAML;
         ]);
         $apply->assertStatus(200)->assertJson(['success' => true]);
 
-        $jackSpan = Span::where('name', 'Jack Straw')->where('type_id', 'person')->first();
-        $england = Span::where('name', 'England')->where('type_id', 'place')->first();
+        $jackSpan = Span::where('name', $personName)->where('type_id', 'person')->first();
+        $england = Span::where('name', $placeName)->where('type_id', 'place')->first();
         $this->assertNotNull($jackSpan);
         $this->assertNotNull($england);
 
@@ -811,24 +822,34 @@ YAML;
         $user = User::factory()->create();
         $this->actingAs($user);
 
+        $token = uniqid('Straw', false);
+        $personName = "Jack Straw {$token}";
+        $eventName = "Peasants' Revolt {$token}";
+
         $person = Span::factory()->create([
-            'name' => 'Jack Straw',
+            'name' => $personName,
             'type_id' => 'person',
             'owner_id' => $user->id,
             'updater_id' => $user->id,
             'state' => 'placeholder',
+            'start_year' => null,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
             'metadata' => ['subtype' => 'public_figure'],
         ]);
 
-        $yaml = <<<'YAML'
-name: 'Jack Straw'
+        $yaml = <<<YAML
+name: '{$personName}'
 type: person
 start: '1381'
 metadata:
   subtype: public_figure
 connections:
   participation:
-    - name: "Peasants' Revolt"
+    - name: "{$eventName}"
       type: event
       start: '1381'
       end: '1381'
@@ -839,7 +860,7 @@ YAML;
         ]);
         $response->assertStatus(200)->assertJson(['success' => true]);
 
-        $event = Span::where('name', "Peasants' Revolt")->where('type_id', 'event')->first();
+        $event = Span::where('name', $eventName)->where('type_id', 'event')->first();
         $this->assertNotNull($event);
         $this->assertDatabaseHas('connections', [
             'parent_id' => $person->id,
@@ -853,25 +874,35 @@ YAML;
         $user = User::factory()->create();
         $this->actingAs($user);
 
+        $token = uniqid('Kub', false);
+        $filmName = "Dr Strangelove {$token}";
+        $personName = "Stanley Kubrick {$token}";
+
         $film = Span::factory()->create([
-            'name' => 'Dr Strangelove',
+            'name' => $filmName,
             'type_id' => 'thing',
             'owner_id' => $user->id,
             'updater_id' => $user->id,
             'state' => 'placeholder',
-            'metadata' => ['subtype' => 'film', 'creator' => 'Stanley Kubrick'],
+            'start_year' => null,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+            'metadata' => ['subtype' => 'film', 'creator' => $personName],
         ]);
 
-        $yaml = <<<'YAML'
-name: 'Dr Strangelove'
+        $yaml = <<<YAML
+name: '{$filmName}'
 type: thing
 start: '1964'
 metadata:
   subtype: film
-  creator: 'Stanley Kubrick'
+  creator: '{$personName}'
 connections:
   created:
-    - name: 'Stanley Kubrick'
+    - name: '{$personName}'
       type: person
       start: '1963'
       end: '1964'
@@ -882,18 +913,18 @@ YAML;
         ]);
         $preview->assertStatus(200);
         $kubrick = collect($preview->json('span_effects.created') ?? [])
-            ->firstWhere('name', 'Stanley Kubrick');
+            ->firstWhere('name', $personName);
         $this->assertNotNull($kubrick);
-        $this->assertSame('Stanley Kubrick', $kubrick['card']['subject']['name'] ?? null);
+        $this->assertSame($personName, $kubrick['card']['subject']['name'] ?? null);
         $this->assertSame('created', $kubrick['card']['predicate']['label'] ?? null);
-        $this->assertSame('Dr Strangelove', $kubrick['card']['object']['name'] ?? null);
+        $this->assertSame($filmName, $kubrick['card']['object']['name'] ?? null);
 
         $apply = $this->postJson("/spans/{$film->id}/improve", [
             'ai_yaml' => $yaml,
         ]);
         $apply->assertStatus(200)->assertJson(['success' => true]);
 
-        $person = Span::where('name', 'Stanley Kubrick')->where('type_id', 'person')->first();
+        $person = Span::where('name', $personName)->where('type_id', 'person')->first();
         $this->assertNotNull($person);
         $this->assertDatabaseHas('connections', [
             'parent_id' => $person->id,
@@ -907,23 +938,33 @@ YAML;
         $user = User::factory()->create();
         $this->actingAs($user);
 
+        $token = uniqid('Fix', false);
+        $eventName = "Peasants' Revolt {$token}";
+        $personName = "Jack Straw {$token}";
+
         $event = Span::factory()->create([
-            'name' => "Peasants' Revolt",
+            'name' => $eventName,
             'type_id' => 'event',
             'owner_id' => $user->id,
             'updater_id' => $user->id,
             'state' => 'placeholder',
+            'start_year' => null,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
             'metadata' => ['subtype' => 'historical'],
         ]);
         $person = Span::factory()->create([
-            'name' => 'Jack Straw',
+            'name' => $personName,
             'type_id' => 'person',
             'owner_id' => $user->id,
             'updater_id' => $user->id,
             'state' => 'placeholder',
         ]);
         $connectionSpan = Span::factory()->create([
-            'name' => "Peasants' Revolt participated in Jack Straw",
+            'name' => "{$eventName} participated in {$personName}",
             'type_id' => 'connection',
             'owner_id' => $user->id,
             'updater_id' => $user->id,
@@ -936,15 +977,15 @@ YAML;
             'connection_span_id' => $connectionSpan->id,
         ]);
 
-        $yaml = <<<'YAML'
-name: "Peasants' Revolt"
+        $yaml = <<<YAML
+name: "{$eventName}"
 type: event
 start: '1381'
 metadata:
   subtype: historical
 connections:
   participation:
-    - name: 'Jack Straw'
+    - name: '{$personName}'
       type: person
       start: '1381'
       end: '1381'
@@ -959,7 +1000,7 @@ YAML;
         $connectionSpan->refresh();
         $this->assertSame($person->id, $connection->parent_id);
         $this->assertSame($event->id, $connection->child_id);
-        $this->assertSame("Jack Straw participated in Peasants' Revolt", $connectionSpan->name);
+        $this->assertSame("{$personName} participated in {$eventName}", $connectionSpan->name);
         $this->assertSame(1, Connection::query()
             ->where('type_id', 'participation')
             ->where('parent_id', $person->id)
