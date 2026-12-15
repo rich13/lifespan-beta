@@ -2,6 +2,7 @@
 
 @php
 use Illuminate\Support\Facades\Auth;
+use App\Services\Ai\SchemaGuidedImproveBrief;
 use App\Services\AiYamlCreatorService;
 @endphp
 
@@ -30,6 +31,14 @@ use App\Services\AiYamlCreatorService;
                    id="mobile-improve-span-btn">
                     <i class="bi bi-magic me-2"></i>Improve This Span
                 </a>
+            @elseif(request()->routeIs('spans.show') && $span && SchemaGuidedImproveBrief::supports($span->type_id))
+                <a href="{{ route('spans.improve', ['span' => $span, 'approach' => 'schema']) }}"
+                   class="btn btn-success"
+                   data-bs-dismiss="offcanvas"
+                   id="mobile-improve-span-btn"
+                   title="Improve this span using the live schema (trial)">
+                    <i class="bi bi-magic me-2"></i>Improve This Span
+                </a>
             @endif
         </div>
     @else
@@ -54,6 +63,13 @@ use App\Services\AiYamlCreatorService;
                        class="btn btn-sm btn-success"
                        id="improve-span-btn"
                        title="Improve this span with AI data (⌘I)">
+                        <i class="bi bi-magic me-1"></i>Improve
+                    </a>
+                @elseif(request()->routeIs('spans.show') && $span && SchemaGuidedImproveBrief::supports($span->type_id))
+                    <a href="{{ route('spans.improve', ['span' => $span, 'approach' => 'schema']) }}"
+                       class="btn btn-sm btn-success"
+                       id="improve-span-btn"
+                       title="Improve this span using the live schema (trial) (⌘I)">
                         <i class="bi bi-magic me-1"></i>Improve
                     </a>
                 @endif

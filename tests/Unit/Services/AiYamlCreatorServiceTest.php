@@ -308,6 +308,65 @@ JSON;
         $this->assertSame('thing', $parsed['alternatives'][0]['type']);
     }
 
+    public function test_schema_guided_improvement_sends_the_live_schema_and_not_the_classic_prompt(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        Cache::flush();
+
+        $service = new class extends AiYamlCreatorService {
+            public ?string $system = null;
+
+            public function __construct()
+            {
+                parent::__construct();
+            }
+
+            protected function requestWithSystem(
+                string $systemPrompt,
+                string $userPrompt,
+                string $name,
+                string $spanType,
+                ?string $disambiguation,
+                ?string $validationError,
+                string $approach
+            ): array {
+                $this->system = $systemPrompt;
+
+                return [
+                    'success' => true,
+                    'yaml' => "name: Fido\ntype: animal\nstate: placeholder\n",
+                    'usage' => [
+                        'prompt_tokens' => 3,
+                        'completion_tokens' => 2,
+                        'total_tokens' => 5,
+                    ],
+                ];
+            }
+
+            protected function requestYamlImprovement(
+                string $name,
+                string $existingYaml,
+                string $spanType,
+                ?string $disambiguation,
+                ?string $validationError
+            ): array {
+                throw new \RuntimeException('Classic prompt was used');
+            }
+        };
+
+        $result = $service->improveYamlFromSchema(
+            'Fido',
+            "name: Fido\ntype: animal\nstate: placeholder\n",
+            'animal'
+        );
+
+        $this->assertTrue($result['success']);
+        $this->assertStringContainsString('LIVE SCHEMA', (string) $service->system);
+        $this->assertStringContainsString('has_pet', (string) $service->system);
+        $this->assertStringContainsString('dog', (string) $service->system);
+        $this->assertStringNotContainsString('comprehensive biographical research assistant', (string) $service->system);
+    }
+
     public function test_person_prompts_ask_for_events_organisation_subtypes_and_real_employers(): void
     {
         Config::set('services.anthropic.api_key', 'test-key');

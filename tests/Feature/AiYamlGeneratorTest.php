@@ -1052,7 +1052,52 @@ YAML;
         $response->assertStatus(200)
             ->assertSee('Improve ' . $span->name, false)
             ->assertSee('AI is researching', false)
-            ->assertSee(route('spans.improve.apply', $span), false);
+            ->assertSee('Classic prompts', false)
+            ->assertSee('Research approach', false)
+            ->assertSee(route('spans.improve.apply', $span), false)
+            ->assertSee(route('ai-yaml-generator.improve'), false)
+            ->assertDontSee(route('ai-yaml-generator.improve-schema'), false);
+    }
+
+    public function test_schema_guided_improve_page_is_available_beside_the_classic_prompts(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $span = Span::factory()->create([
+            'name' => 'Schema Guided Person',
+            'type_id' => 'person',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+        ]);
+
+        $this->get(route('spans.improve', ['span' => $span, 'approach' => 'schema']))
+            ->assertStatus(200)
+            ->assertSee('Schema-guided trial', false)
+            ->assertSee('data-ai-improve-url="' . route('ai-yaml-generator.improve-schema') . '"', false);
+    }
+
+    public function test_schema_guided_improve_page_opens_span_types_the_classic_prompts_skip(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $span = Span::factory()->create([
+            'name' => 'Schema Guided Set',
+            'type_id' => 'set',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+        ]);
+
+        $this->get(route('spans.improve', $span))->assertStatus(404);
+
+        $this->get(route('spans.improve', ['span' => $span, 'approach' => 'schema']))
+            ->assertStatus(200)
+            ->assertSee('Schema-guided trial', false)
+            ->assertSee(route('ai-yaml-generator.improve-schema'), false)
+            ->assertDontSee('>Classic<', false);
     }
 
     public function test_improve_page_returns_not_found_for_unsupported_span_types()

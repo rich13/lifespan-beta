@@ -1193,6 +1193,7 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
         Route::post('/ai-yaml-generator/generate', [\App\Http\Controllers\AiYamlController::class, 'generateYaml'])->name('ai-yaml-generator.generate');
         Route::post('/ai-yaml-generator/identify', [\App\Http\Controllers\AiYamlController::class, 'identifySpan'])->name('ai-yaml-generator.identify');
         Route::post('/ai-yaml-generator/improve', [\App\Http\Controllers\AiYamlController::class, 'improveYaml'])->name('ai-yaml-generator.improve');
+        Route::post('/ai-yaml-generator/improve-schema', [\App\Http\Controllers\AiYamlController::class, 'improveYamlFromSchema'])->name('ai-yaml-generator.improve-schema');
 
         // Groups timeline routes (public-facing, not in settings)
         Route::get('/groups', [\App\Http\Controllers\GroupsController::class, 'index'])->name('groups.index');

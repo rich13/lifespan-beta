@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Ai\SchemaGuidedImproveBrief;
 use App\Services\AiYamlCreatorService;
 use App\Services\SlackNotificationService;
 use Illuminate\Http\Request;
@@ -404,6 +405,69 @@ class AiYamlController extends Controller
 
         } catch (\Exception $e) {
             Log::error('Error improving YAML', [
+                'error' => $e->getMessage(),
+                'name' => $validated['name'] ?? 'unknown',
+                'span_type' => $validated['span_type'] ?? 'unknown',
+                'disambiguation' => $validated['disambiguation'] ?? null
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => 'An error occurred while improving the YAML'
+            ], 500);
+        }
+    }
+
+    /**
+     * Improve existing YAML from the live span and connection schema.
+     * Parallel to improveYaml(); the handwritten prompts are not used.
+     */
+    public function improveYamlFromSchema(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'span_type' => 'required|string|max:100',
+            'yaml' => 'required|string',
+            'disambiguation' => 'nullable|string|max:500'
+        ]);
+
+        if (!SchemaGuidedImproveBrief::supports($validated['span_type'])) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Schema-guided improvement is not available for this span type.'
+            ], 422);
+        }
+
+        try {
+            $aiService = $this->getAiService();
+            $result = $aiService->improveYamlFromSchema(
+                $validated['name'],
+                $validated['yaml'],
+                $validated['span_type'],
+                $validated['disambiguation'] ?? null
+            );
+
+            if (!$result['success']) {
+                $this->slackService->notifyAiYamlGenerated($validated['name'], false, $result['error']);
+
+                return response()->json([
+                    'success' => false,
+                    'error' => $result['error']
+                ], 500);
+            }
+
+            $validation = $aiService->validateYaml($result['yaml']);
+            $result['valid'] = $validation['valid'];
+            $result['approach'] = 'schema';
+            if (!$validation['valid']) {
+                $result['validation_error'] = $validation['error'];
+            }
+
+            $this->slackService->notifyAiYamlGenerated($validated['name'], true, null, $result['usage']);
+
+            return response()->json($result);
+        } catch (\Exception $e) {
+            Log::error('Error improving YAML from schema', [
                 'error' => $e->getMessage(),
                 'name' => $validated['name'] ?? 'unknown',
                 'span_type' => $validated['span_type'] ?? 'unknown',

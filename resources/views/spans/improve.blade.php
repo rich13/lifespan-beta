@@ -106,7 +106,8 @@
      data-span-id="{{ $span->id }}"
      data-span-name="{{ $span->name }}"
      data-span-type="{{ $span->type_id }}"
-     data-ai-improve-url="{{ route('ai-yaml-generator.improve') }}"
+     data-approach="{{ $approach }}"
+     data-ai-improve-url="{{ $approach === 'schema' ? route('ai-yaml-generator.improve-schema') : route('ai-yaml-generator.improve') }}"
      data-preview-url="{{ route('spans.improve.preview', $span) }}"
      data-apply-url="{{ route('spans.improve.apply', $span) }}"
      data-show-url="{{ route('spans.show', $span) }}"
@@ -121,13 +122,39 @@
                         <h1 class="h5 mb-0">
                             <i class="bi bi-magic text-success me-2"></i>Improve {{ $span->name }}
                         </h1>
-                        <small class="text-muted">AI will research and suggest updates to this {{ $span->type_id }} span</small>
+                        <small class="text-muted">
+                            @if($approach === 'schema')
+                                Schema-guided trial: the live span and connection schema is sent with this {{ $span->type_id }}
+                            @else
+                                Classic prompts: AI will research and suggest updates to this {{ $span->type_id }} span
+                            @endif
+                        </small>
                     </div>
                     <div class="improve-stage-indicator">
                         <span class="badge bg-secondary" id="stage-badge">Starting</span>
                     </div>
                 </div>
                 <div class="card-body">
+                    <div class="border rounded px-3 py-2 mb-3 d-flex flex-wrap align-items-center gap-2" id="research-approach">
+                        <span class="small text-muted">Research approach</span>
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Research approach">
+                            @if($classicAvailable)
+                                <a href="{{ route('spans.improve', $span) }}"
+                                   class="btn {{ $approach === 'classic' ? 'btn-success' : 'btn-outline-secondary' }}">Classic</a>
+                            @endif
+                            @if($schemaAvailable)
+                                <a href="{{ route('spans.improve', ['span' => $span, 'approach' => 'schema']) }}"
+                                   class="btn {{ $approach === 'schema' ? 'btn-success' : 'btn-outline-secondary' }}">Schema-guided</a>
+                            @endif
+                        </div>
+                        <span class="small text-muted">
+                            @if($approach === 'schema')
+                                Uses the live span and connection schema. The page reloads when you switch.
+                            @else
+                                Uses the handwritten prompts. The page reloads when you switch.
+                            @endif
+                        </span>
+                    </div>
                     {{-- Stage: Researching --}}
                     <div class="improve-stage is-active" id="stage-researching" data-stage="researching">
                         <div class="improve-progress-panel">
@@ -136,7 +163,13 @@
                             </div>
                             <h2 class="h5 text-muted mb-2">AI is researching…</h2>
                             <p class="text-muted mb-1">Finding out about <strong id="researching-span-name">{{ $span->name }}</strong></p>
-                            <p class="text-muted small mb-0">This can take a little while — hang tight.</p>
+                            <p class="text-muted small mb-0">
+                                @if($approach === 'schema')
+                                    Using the live schema. This can take a little while — hang tight.
+                                @else
+                                    Using the classic prompts. This can take a little while — hang tight.
+                                @endif
+                            </p>
                         </div>
                     </div>
 

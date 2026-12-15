@@ -22,6 +22,7 @@ use App\Models\SpanType;
 use App\Models\ConnectionType;
 use App\Jobs\ImportMusicBrainzJob;
 use App\Services\YamlSpanService;
+use App\Services\Ai\SchemaGuidedImproveBrief;
 use App\Services\AiYamlCreatorService;
 use App\Services\MusicBrainzImportService;
 use App\Services\ConfigurableStoryGeneratorService;
@@ -6360,11 +6361,18 @@ class SpanController extends Controller
     /**
      * Show the AI improve page for a span
      */
-    public function improve(Span $span)
+    public function improve(Request $request, Span $span)
     {
         $this->authorize('update', $span);
 
-        if (!AiYamlCreatorService::supportsAiImprovement($span->type_id)) {
+        $approach = $request->query('approach') === 'schema' ? 'schema' : 'classic';
+        $classicAvailable = AiYamlCreatorService::supportsAiImprovement($span->type_id);
+        $schemaAvailable = SchemaGuidedImproveBrief::supports($span->type_id);
+
+        if ($approach === 'schema' && !$schemaAvailable) {
+            abort(404);
+        }
+        if ($approach === 'classic' && !$classicAvailable) {
             abort(404);
         }
 
@@ -6381,6 +6389,9 @@ class SpanController extends Controller
         return view('spans.improve', [
             'span' => $span,
             'yamlContent' => $yamlContent,
+            'approach' => $approach,
+            'classicAvailable' => $classicAvailable,
+            'schemaAvailable' => $schemaAvailable,
         ]);
     }
 

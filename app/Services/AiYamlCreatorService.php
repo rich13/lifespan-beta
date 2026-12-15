@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\ConnectionType;
 use App\Models\SpanType;
+use App\Services\Ai\SchemaGuidedImproveBrief;
 use Anthropic\Client;
 use Anthropic\Messages\TextBlock;
 use Illuminate\Support\Facades\Log;
@@ -251,17 +252,68 @@ PROMPT;
     {
         $cacheKey = $this->getCacheKey($name, $disambiguation, $spanType) . '_improve_' . md5($existingYaml);
 
+        return $this->improveUntilStructurallyValid(
+            $cacheKey,
+            $name,
+            $spanType,
+            function (?string $validationError) use ($name, $existingYaml, $spanType, $disambiguation) {
+                return $this->requestYamlImprovement($name, $existingYaml, $spanType, $disambiguation, $validationError);
+            }
+        );
+    }
+
+    /**
+     * Improve YAML using the live span and connection schema.
+     *
+     * Parallel to improveYaml(). The handwritten per-type prompts are not used.
+     */
+    public function improveYamlFromSchema(string $name, string $existingYaml, string $spanType, string $disambiguation = null): array
+    {
+        if (!SchemaGuidedImproveBrief::supports($spanType)) {
+            return [
+                'success' => false,
+                'error' => "Schema-guided improvement is not available for span type '{$spanType}'.",
+            ];
+        }
+
+        $cacheKey = $this->getCacheKey($name, $disambiguation, $spanType) . '_schema_improve_' . md5($existingYaml);
+        $system = app(SchemaGuidedImproveBrief::class)->systemPrompt($spanType);
+
+        return $this->improveUntilStructurallyValid(
+            $cacheKey,
+            $name,
+            $spanType,
+            function (?string $validationError) use ($system, $name, $existingYaml, $spanType, $disambiguation) {
+                return $this->requestWithSystem(
+                    $system,
+                    $this->buildSchemaImprovePrompt($name, $existingYaml, $spanType, $disambiguation, $validationError),
+                    $name,
+                    $spanType,
+                    $disambiguation,
+                    $validationError,
+                    'schema'
+                );
+            }
+        );
+    }
+
+    /**
+     * @param callable(?string): array{success: bool, yaml?: string, usage?: array<string, int>, error?: string} $request
+     * @return array{success: bool, yaml?: string, usage?: array<string, int>, error?: string, retried_after_validation_error?: string}
+     */
+    private function improveUntilStructurallyValid(string $cacheKey, string $name, string $spanType, callable $request): array
+    {
         $cached = $this->cachedImprovement($cacheKey);
         if ($cached !== null) {
             return $cached;
         }
 
-        $result = $this->requestYamlImprovement($name, $existingYaml, $spanType, $disambiguation, null);
+        $result = $request(null);
         if (!$result['success']) {
             return $result;
         }
 
-        $validationError = $this->structuralValidationError($result['yaml']);
+        $validationError = $this->structuralValidationError($result['yaml'] ?? '');
         if ($validationError === null) {
             $this->cacheImprovement($cacheKey, $result);
 
@@ -274,7 +326,7 @@ PROMPT;
             'validation_error' => $validationError,
         ]);
 
-        $retry = $this->requestYamlImprovement($name, $existingYaml, $spanType, $disambiguation, $validationError);
+        $retry = $request($validationError);
         if (!$retry['success']) {
             return $retry;
         }
@@ -282,7 +334,7 @@ PROMPT;
         $retry['usage'] = $this->mergeUsage($result['usage'] ?? [], $retry['usage'] ?? []);
         $retry['retried_after_validation_error'] = $validationError;
 
-        $retryError = $this->structuralValidationError($retry['yaml']);
+        $retryError = $this->structuralValidationError($retry['yaml'] ?? '');
         if ($retryError === null) {
             $this->cacheImprovement($cacheKey, $retry);
 
@@ -298,8 +350,8 @@ PROMPT;
         return [
             'success' => false,
             'error' => 'Failed to validate AI improvement data: ' . $retryError,
-            'yaml' => $retry['yaml'],
-            'usage' => $retry['usage'],
+            'yaml' => $retry['yaml'] ?? '',
+            'usage' => $retry['usage'] ?? [],
             'retried_after_validation_error' => $validationError,
         ];
     }
@@ -316,16 +368,37 @@ PROMPT;
         ?string $disambiguation,
         ?string $validationError
     ): array {
-        $prompt = $this->buildImprovePrompt($name, $existingYaml, $spanType, $disambiguation, $validationError);
+        return $this->requestWithSystem(
+            $this->getImproveSystemPrompt($spanType),
+            $this->buildImprovePrompt($name, $existingYaml, $spanType, $disambiguation, $validationError),
+            $name,
+            $spanType,
+            $disambiguation,
+            $validationError,
+            'classic'
+        );
+    }
 
+    /**
+     * @return array{success: bool, yaml?: string, usage?: array<string, int>, error?: string}
+     */
+    protected function requestWithSystem(
+        string $systemPrompt,
+        string $userPrompt,
+        string $name,
+        string $spanType,
+        ?string $disambiguation,
+        ?string $validationError,
+        string $approach
+    ): array {
         try {
             $response = $this->anthropic->messages->create(
                 model: $this->model,
-                system: $this->getImproveSystemPrompt($spanType),
+                system: $systemPrompt,
                 messages: [
                     [
                         'role' => 'user',
-                        'content' => $prompt
+                        'content' => $userPrompt
                     ]
                 ],
                 maxTokens: 4096
@@ -335,6 +408,7 @@ PROMPT;
 
             Log::info('AI raw response for ' . $spanType . ' improvement', [
                 'name' => $name,
+                'approach' => $approach,
                 'raw_content' => $yamlContent,
                 'content_length' => strlen($yamlContent),
                 'retry' => $validationError !== null,
@@ -344,6 +418,7 @@ PROMPT;
 
             Log::info('AI cleaned response for ' . $spanType . ' improvement', [
                 'name' => $name,
+                'approach' => $approach,
                 'cleaned_content' => $yamlContent,
                 'cleaned_length' => strlen($yamlContent),
                 'sources_lines' => $this->extractLinesContaining($yamlContent, 'sources', 20)
@@ -363,6 +438,7 @@ PROMPT;
                 'error' => $e->getMessage(),
                 'name' => $name,
                 'span_type' => $spanType,
+                'approach' => $approach,
                 'disambiguation' => $disambiguation
             ]);
 
@@ -565,7 +641,27 @@ PROMPT;
         return $prompt;
     }
 
+    /**
+     * User prompt for the schema-guided improver. The live schema is in the system prompt.
+     */
+    private function buildSchemaImprovePrompt(string $name, string $existingYaml, string $spanType, ?string $disambiguation, ?string $validationError = null): string
+    {
+        $prompt = "Improve this {$spanType} span: {$name}";
 
+        if ($disambiguation) {
+            $prompt .= " (disambiguation: {$disambiguation})";
+        }
+
+        $prompt .= "\n\nExisting YAML:\n```yaml\n{$existingYaml}\n```\n\n";
+        $prompt .= "Add only facts you can verify. Use the live schema in the system prompt to decide which fields and connections apply, and which span is the subject. Preserve existing ids and connection_ids. Return the full YAML.";
+
+        if ($validationError !== null && $validationError !== '') {
+            $prompt .= "\n\nThe previous YAML was rejected by Lifespan validation:\n" . $validationError . "\n";
+            $prompt .= "Fix that error and return the full YAML again. Use only the span types, connection groups, and metadata fields in the system prompt.\n";
+        }
+
+        return $prompt;
+    }
 
     /**
      * Get the system prompt that defines the YAML structure and rules
