@@ -24,12 +24,6 @@
     @endif
 
     <li class="nav-item">
-        <a class="nav-link {{ request()->routeIs('groups.*') ? 'active' : '' }}" href="{{ route('groups.index') }}">
-            <i class="bi bi-people-fill me-1"></i> <span>Groups</span>
-        </a>
-    </li>
-
-    <li class="nav-item">
         <a class="nav-link {{ request()->routeIs('plaques.*') ? 'active' : '' }}" href="{{ route('plaques.index') }}">
             <i class="bi bi-circle-fill me-1"></i> <span>Plaques</span>
         </a>
