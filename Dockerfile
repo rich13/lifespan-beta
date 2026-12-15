@@ -44,7 +44,8 @@ RUN apt-get update && apt-get install -y \
     logrotate \
     nodejs \
     npm \
-    exiftool
+    exiftool \
+    libheif-examples
 
 # Clear cache
 RUN apt-get clean && rm -rf /var/lib/apt/lists/*

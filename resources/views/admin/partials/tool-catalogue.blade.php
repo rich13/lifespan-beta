@@ -258,6 +258,15 @@
 
     <x-admin.tool-section id="data-quality" icon="wrench" title="Data quality">
         <x-admin.tool-card
+            title="Convert HEIC photos"
+            :url="route('admin.tools.convert-heic-photos')"
+            icon="image"
+            button="Convert"
+        >
+            Turn uploaded HEIC photos into JPEG so browsers can display them. Safe to run again, including in production
+        </x-admin.tool-card>
+
+        <x-admin.tool-card
             title="Span improvement"
             :url="route('admin.improvement.index')"
             icon="arrow-repeat"

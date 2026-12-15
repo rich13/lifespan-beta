@@ -131,6 +131,13 @@ class PhotoUploadController extends Controller
                     'filename' => $imageData['filename'],
                 ];
 
+                if (
+                    ! empty($imageData['original_mime_type'])
+                    && $imageData['original_mime_type'] !== $imageData['mime_type']
+                ) {
+                    $metadata['original_mime_type'] = $imageData['original_mime_type'];
+                }
+
                 $metadata['date_taken'] = $dateTaken->toISOString();
                 $metadata['date_taken_source'] = $dateTakenSource;
                 \Log::info('Resolved photo date', [
@@ -148,14 +155,6 @@ class PhotoUploadController extends Controller
                 if ($user->personalSpan) {
                     $metadata['creator'] = $user->personalSpan->id;
                 }
-
-                // Add image URLs
-                $metadata = array_merge($metadata, [
-                    'original_url' => $imageData['original_url'],
-                    'large_url' => $imageData['large_url'],
-                    'medium_url' => $imageData['medium_url'],
-                    'thumbnail_url' => $imageData['thumbnail_url'],
-                ]);
 
                 // Add EXIF data
                 if (!empty($exifData)) {

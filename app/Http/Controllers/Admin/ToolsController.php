@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Span;
 use App\Models\Connection;
+use App\Services\HeicPhotoConversion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -1303,5 +1304,44 @@ class ToolsController extends Controller
             return redirect()->route('admin.tools.fix-connection-slugs')
                 ->withErrors(['general' => 'Failed to fix connection slugs: ' . $e->getMessage()]);
         }
+    }
+
+    public function convertHeicPhotos(HeicPhotoConversion $conversion)
+    {
+        $plan = $conversion->plan();
+
+        return view('admin.tools.convert-heic-photos', [
+            'plan' => $plan,
+            'counts' => [
+                'total' => $plan->count(),
+                'convert' => $plan->where('action', 'convert')->count(),
+                'relink' => $plan->where('action', 'relink')->count(),
+                'missing' => $plan->where('action', 'missing')->count(),
+            ],
+        ]);
+    }
+
+    public function convertHeicPhotosAction(Request $request, HeicPhotoConversion $conversion)
+    {
+        $dryRun = $request->boolean('dry_run', true);
+        $plan = $conversion->plan();
+
+        if ($dryRun) {
+            return redirect()
+                ->route('admin.tools.convert-heic-photos')
+                ->with('status', "Dry run: {$plan->where('action', 'convert')->count()} would be converted and {$plan->where('action', 'relink')->count()} already have a JPEG to point at. No changes were saved.");
+        }
+
+        $result = $conversion->apply();
+        $message = "Converted {$result['converted']} and pointed {$result['relinked']} at an existing JPEG.";
+
+        if ($result['failed'] > 0) {
+            $message .= " {$result['failed']} failed.";
+        }
+
+        return redirect()
+            ->route('admin.tools.convert-heic-photos')
+            ->with('status', $message)
+            ->with('conversion_errors', $result['errors']);
     }
 } 

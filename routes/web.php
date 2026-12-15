@@ -198,7 +198,6 @@ Route::middleware('web')->group(function () {
 
         Route::get('/places/{span}/boundary', [\App\Http\Controllers\PlaceBoundaryController::class, 'show'])
             ->name('places.boundary');
-
     // Places routes (index must come before show to avoid conflicts)
     Route::get('/places', [\App\Http\Controllers\PlacesController::class, 'index'])->name('places.index');
     // Geo edit (must come before /places/{span} so {span}/geo is matched)
@@ -2066,6 +2065,11 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                 ->name('tools.family-connection-date-sync');
             Route::post('/tools/family-connection-date-sync', [App\Http\Controllers\Admin\ToolsController::class, 'familyConnectionDateSyncAction'])
                 ->name('tools.family-connection-date-sync-action');
+
+            Route::get('/tools/convert-heic-photos', [App\Http\Controllers\Admin\ToolsController::class, 'convertHeicPhotos'])
+                ->name('tools.convert-heic-photos');
+            Route::post('/tools/convert-heic-photos', [App\Http\Controllers\Admin\ToolsController::class, 'convertHeicPhotosAction'])
+                ->name('tools.convert-heic-photos-action');
 
             // Fix Connection Slugs Tool
             Route::get('/tools/fix-connection-slugs', [App\Http\Controllers\Admin\ToolsController::class, 'fixConnectionSlugs'])

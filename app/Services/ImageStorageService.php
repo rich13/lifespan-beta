@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Http\File;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -14,7 +15,7 @@ class ImageStorageService
     protected $basePath;
     protected $imageManager;
 
-    public function __construct()
+    public function __construct(private HeicConverter $heicConverter = new HeicConverter())
     {
         $this->disk = 'r2'; // Use R2 for image storage
         $this->basePath = 'photos';
@@ -31,18 +32,24 @@ class ImageStorageService
             throw new \Exception('R2 configuration is missing. Please set R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY in your .env file.');
         }
         
+        $temporaryJpeg = null;
+
         try {
+            $prepared = $this->ensureJpeg($file);
+            $file = $prepared['file'];
+            $temporaryJpeg = $prepared['temporary'];
+            $sourceMime = $prepared['source_mime'];
+
             $filename = $filename ?: $this->generateFilename($file);
             $originalPath = $this->basePath . '/original/' . $filename;
-            
+
             \Log::info('Storing image', [
                 'filename' => $filename,
                 'original_path' => $originalPath,
                 'disk' => $this->disk,
-                'original_mime_type' => $file->getMimeType()
+                'original_mime_type' => $sourceMime,
             ]);
-            
-            // Store original file (preserves HEIC format and metadata)
+
             $originalUrl = Storage::disk($this->disk)->putFileAs(
                 dirname($originalPath),
                 $file,
@@ -51,18 +58,16 @@ class ImageStorageService
 
             \Log::info('Original file stored', ['url' => $originalUrl]);
 
-            // Generate and store different sizes (these will be JPEG for compatibility)
-            $sizes = $this->generateImageSizes($file, $filename);
-            
+            // Derivatives are stored beside the original. Display URLs are the
+            // image proxy, built once the span id exists, so nothing expiring
+            // is written onto the span.
+            $this->generateImageSizes($file, $filename);
+
             return [
-                'original_url' => $this->getProxyUrl($originalPath),
-                'large_url' => $sizes['large_url'],
-                'medium_url' => $sizes['medium_url'],
-                'thumbnail_url' => $sizes['thumbnail_url'],
                 'filename' => $filename,
                 'file_size' => $file->getSize(),
-                'mime_type' => $file->getMimeType(),
-                'original_mime_type' => $file->getMimeType(), // Preserve original format info
+                'mime_type' => $file->getMimeType() ?: 'image/jpeg',
+                'original_mime_type' => $sourceMime,
             ];
         } catch (\Exception $e) {
             \Log::error('Image storage failed', [
@@ -71,13 +76,118 @@ class ImageStorageService
                 'trace' => $e->getTraceAsString()
             ]);
             throw $e;
+        } finally {
+            if (is_string($temporaryJpeg) && is_file($temporaryJpeg)) {
+                @unlink($temporaryJpeg);
+            }
         }
+    }
+
+    /**
+     * Replace a stored HEIC photo with JPEG original and resized copies.
+     *
+     * @return array{filename: string, file_size: int, mime_type: string}
+     */
+    public function replaceHeicWithJpeg(string $filename): array
+    {
+        $disk = Storage::disk($this->disk);
+        $originalPath = $this->basePath.'/original/'.$filename;
+
+        if (! $disk->exists($originalPath)) {
+            throw new \RuntimeException("Original HEIC file was not found at {$originalPath}");
+        }
+
+        $tempHeic = tempnam(sys_get_temp_dir(), 'heic-src-');
+        $jpegPath = null;
+
+        try {
+            file_put_contents($tempHeic, $disk->get($originalPath));
+            $jpegPath = $this->heicConverter->convertToJpeg($tempHeic);
+            $newFilename = $this->heicConverter->jpegFilename($filename);
+            $jpegSize = filesize($jpegPath) ?: 0;
+
+            $disk->putFileAs(
+                $this->basePath.'/original',
+                new File($jpegPath),
+                $newFilename
+            );
+
+            $uploaded = new UploadedFile($jpegPath, $newFilename, 'image/jpeg', null, true);
+            $this->generateImageSizes($uploaded, $newFilename);
+
+            return [
+                'filename' => $newFilename,
+                'file_size' => $jpegSize,
+                'mime_type' => 'image/jpeg',
+            ];
+        } finally {
+            if (is_string($tempHeic) && is_file($tempHeic)) {
+                @unlink($tempHeic);
+            }
+            if (is_string($jpegPath) && is_file($jpegPath)) {
+                @unlink($jpegPath);
+            }
+        }
+    }
+
+    /**
+     * A JPEG already stored for this HEIC filename, when the photo record has not caught up.
+     *
+     * @return array{filename: string, file_size: int, mime_type: string}|null
+     */
+    public function existingJpegFor(string $filename): ?array
+    {
+        $jpegName = $this->heicConverter->jpegFilename($filename);
+        $path = $this->basePath.'/original/'.$jpegName;
+        $disk = Storage::disk($this->disk);
+
+        if (! $disk->exists($path)) {
+            return null;
+        }
+
+        $size = $disk->size($path);
+
+        return [
+            'filename' => $jpegName,
+            'file_size' => is_int($size) ? $size : 0,
+            'mime_type' => 'image/jpeg',
+        ];
+    }
+
+    public function originalExists(string $filename): bool
+    {
+        return Storage::disk($this->disk)->exists($this->basePath.'/original/'.$filename);
+    }
+
+    /**
+     * @return array{file: UploadedFile, source_mime: string, temporary: ?string}
+     */
+    private function ensureJpeg(UploadedFile $file): array
+    {
+        $sourceMime = $file->getMimeType() ?: ($file->getClientMimeType() ?: 'application/octet-stream');
+
+        if (! $this->heicConverter->isHeic($sourceMime, $file->getClientOriginalExtension())) {
+            return [
+                'file' => $file,
+                'source_mime' => $sourceMime,
+                'temporary' => null,
+            ];
+        }
+
+        $jpegPath = $this->heicConverter->convertToJpeg($file->getRealPath());
+        $jpegName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME).'.jpg';
+
+        return [
+            'file' => new UploadedFile($jpegPath, $jpegName, 'image/jpeg', null, true),
+            'source_mime' => $sourceMime !== '' ? $sourceMime : 'image/heic',
+            'temporary' => $jpegPath,
+        ];
     }
 
     /**
      * Generate different image sizes
      */
-    protected function generateImageSizes(UploadedFile $file, string $filename): array
+    protected function generateImageSizes(UploadedFile $file, string $filename): void
     {
         try {
             \Log::info('Generating image sizes', ['filename' => $filename]);
@@ -85,7 +195,9 @@ class ImageStorageService
             // Check if GD functions are available
             if (!function_exists('imagecreatefromjpeg')) {
                 \Log::warning('GD functions not available, storing original image only');
-                return $this->storeOriginalOnly($file, $filename);
+                $this->storeOriginalOnly($file, $filename);
+
+                return;
             }
             
             $image = $this->imageManager->read($file);
@@ -96,22 +208,16 @@ class ImageStorageService
                 'thumbnail' => [200, 200],
             ];
 
-            $urls = [];
-
             foreach ($sizes as $size => $dimensions) {
                 \Log::info('Processing size', ['size' => $size, 'dimensions' => $dimensions]);
-                
+
                 $resized = $image->scaleDown($dimensions[0], $dimensions[1]);
 
                 $path = $this->basePath . '/' . $size . '/' . $filename;
                 Storage::disk($this->disk)->put($path, $resized->encode());
 
-                $urls[$size . '_url'] = $this->getSignedUrl($path);
-                
-                \Log::info('Size processed', ['size' => $size, 'url' => $urls[$size . '_url']]);
+                \Log::info('Size processed', ['size' => $size, 'path' => $path]);
             }
-
-            return $urls;
         } catch (\Exception $e) {
             \Log::error('Image size generation failed', [
                 'filename' => $filename,
@@ -121,15 +227,13 @@ class ImageStorageService
             
             // Fallback to storing original only
             \Log::info('Falling back to storing original image only');
-            return $this->storeOriginalOnly($file, $filename);
+            $this->storeOriginalOnly($file, $filename);
         }
     }
 
-    protected function storeOriginalOnly(UploadedFile $file, string $filename): array
+    protected function storeOriginalOnly(UploadedFile $file, string $filename): void
     {
-        // Store the original file in all size directories for compatibility
         $sizes = ['large', 'medium', 'thumbnail'];
-        $urls = [];
 
         foreach ($sizes as $size) {
             $path = $this->basePath . '/' . $size . '/' . $filename;
@@ -138,40 +242,7 @@ class ImageStorageService
                 $file,
                 basename($path)
             );
-            $urls[$size . '_url'] = $this->getSignedUrl($path);
         }
-
-        return $urls;
-    }
-
-    /**
-     * Get a signed URL for temporary access to an image
-     */
-    protected function getSignedUrl(string $path): string
-    {
-        try {
-            // Generate a signed URL that expires in 1 hour
-            $url = Storage::disk($this->disk)->temporaryUrl($path, now()->addHour());
-            return $url;
-        } catch (\Exception $e) {
-            \Log::error('Failed to generate signed URL', [
-                'path' => $path,
-                'error' => $e->getMessage()
-            ]);
-            
-            // Fallback to regular URL (will likely not work without custom domain)
-            return Storage::disk($this->disk)->url($path);
-        }
-    }
-
-    /**
-     * Get a proxy URL for temporary access to an image
-     */
-    protected function getProxyUrl(string $path): string
-    {
-        // This method will be called during image upload, but we don't have the span ID yet
-        // We'll store the path and generate the proxy URL later when we have the span
-        return $path; // Return the path for now, will be replaced with proxy URL after span creation
     }
 
     /**
@@ -210,25 +281,10 @@ class ImageStorageService
     }
 
     /**
-     * Get fresh signed URLs for an existing image
-     */
-    public function getFreshUrls(string $filename): array
-    {
-        $sizes = ['original', 'large', 'medium', 'thumbnail'];
-        $urls = [];
-
-        foreach ($sizes as $size) {
-            $path = $this->basePath . '/' . $size . '/' . $filename;
-            if (Storage::disk($this->disk)->exists($path)) {
-                $urls[$size . '_url'] = $this->getSignedUrl($path);
-            }
-        }
-
-        return $urls;
-    }
-
-    /**
-     * Refresh signed URLs for an existing span
+     * Point a stored photo at the image proxy.
+     *
+     * The proxy reads the file from R2 on each request, so the URL does not
+     * expire and does not depend on a signed R2 link saved in metadata.
      */
     public function refreshSpanUrls(\App\Models\Span $span): void
     {
@@ -243,14 +299,17 @@ class ImageStorageService
             return;
         }
 
-        $freshUrls = $this->getFreshUrls($filename);
-        
-        // Update metadata with fresh URLs
-        $metadata = array_merge($metadata, $freshUrls);
+        foreach (['original', 'large', 'medium', 'thumbnail'] as $size) {
+            $metadata[$size . '_url'] = route('images.proxy', [
+                'spanId' => $span->id,
+                'size' => $size,
+            ]);
+        }
+
         $span->metadata = $metadata;
         $span->save();
 
-        \Log::info('Refreshed signed URLs for span', [
+        \Log::info('Rewrote photo URLs to the image proxy', [
             'span_id' => $span->id,
             'filename' => $filename
         ]);
