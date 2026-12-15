@@ -40,30 +40,14 @@
             $yourAge = \App\Helpers\DateDurationCalculator::calculateDuration($personalStart, $now);
             
             if ($yourAge) {
-                // Create Carbon instances for precise date manipulation
-                $personBirthDate = \Carbon\Carbon::createFromDate(
-                    $spanStart->year,
-                    $spanStart->month ?? 1,
-                    $spanStart->day ?? 1
-                );
-
-                $viewerBirthDate = \Carbon\Carbon::createFromDate(
-                    $personalStart->year,
-                    $personalStart->month ?? 1,
-                    $personalStart->day ?? 1
-                );
+                // Expand partial dates to the edge of the known period.
+                // A missing death day is the end of that month, not the 1st.
+                $personBirthDate = $span->getExpandedStartDate();
+                $viewerBirthDate = $personalSpan->getExpandedStartDate();
 
                 $nowCarbon = \Carbon\Carbon::now();
 
-                // Create Carbon instance for span end date if available
-                $spanEndCarbon = null;
-                if ($hasSpanEnd) {
-                    $spanEndCarbon = \Carbon\Carbon::createFromDate(
-                        $spanEnd->year,
-                        $spanEnd->month ?? 1,
-                        $spanEnd->day ?? 1
-                    );
-                }
+                $spanEndCarbon = $hasSpanEnd ? $span->getExpandedEndDate() : null;
 
                 // Calculate person's current age
                 $personCurrentAge = \App\Helpers\DateDurationCalculator::calculateDuration(
