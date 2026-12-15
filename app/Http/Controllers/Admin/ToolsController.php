@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Span;
 use App\Models\Connection;
+use App\Services\DataQuality\JanuaryFirstDateFixer;
 use App\Services\HeicPhotoConversion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -1304,6 +1305,33 @@ class ToolsController extends Controller
             return redirect()->route('admin.tools.fix-connection-slugs')
                 ->withErrors(['general' => 'Failed to fix connection slugs: ' . $e->getMessage()]);
         }
+    }
+
+    public function clearJanuaryFirstDates(JanuaryFirstDateFixer $fixer)
+    {
+        return view('admin.tools.clear-january-first-dates', [
+            'counts' => $fixer->counts(),
+            'sample' => $fixer->sample(),
+        ]);
+    }
+
+    public function clearJanuaryFirstDatesAction(Request $request, JanuaryFirstDateFixer $fixer)
+    {
+        $dryRun = $request->boolean('dry_run', true);
+
+        if ($dryRun) {
+            $counts = $fixer->counts();
+
+            return redirect()
+                ->route('admin.tools.clear-january-first-dates')
+                ->with('status', "Dry run: {$counts['spans']} spans would be updated ({$counts['start_dates']} start dates, {$counts['end_dates']} end dates). No changes were saved.");
+        }
+
+        $result = $fixer->apply((string) $request->user()->id);
+
+        return redirect()
+            ->route('admin.tools.clear-january-first-dates')
+            ->with('status', "Cleared {$result['start_dates']} start dates and {$result['end_dates']} end dates back to the year.");
     }
 
     public function convertHeicPhotos(HeicPhotoConversion $conversion)

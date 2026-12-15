@@ -258,6 +258,15 @@
 
     <x-admin.tool-section id="data-quality" icon="wrench" title="Data quality">
         <x-admin.tool-card
+            title="Clear 1 January dates"
+            :url="route('admin.tools.clear-january-first-dates')"
+            icon="calendar-x"
+            button="Review dates"
+        >
+            Treat stored 1 January dates as year-only. Safe to run again, including in production
+        </x-admin.tool-card>
+
+        <x-admin.tool-card
             title="Convert HEIC photos"
             :url="route('admin.tools.convert-heic-photos')"
             icon="image"

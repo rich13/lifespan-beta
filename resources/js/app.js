@@ -87,6 +87,7 @@ import './admin-mode-toggle';
 import './desert-island-discs-explorer';
 import './improvement-coordinator';
 import './place-geocode-assistant';
+import './admin-clear-january-first-dates';
 import './admin-convert-heic-photos';
 import './spans/show';
 import './spans/index';

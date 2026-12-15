@@ -2066,6 +2066,11 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
             Route::post('/tools/family-connection-date-sync', [App\Http\Controllers\Admin\ToolsController::class, 'familyConnectionDateSyncAction'])
                 ->name('tools.family-connection-date-sync-action');
 
+            Route::get('/tools/clear-january-first-dates', [App\Http\Controllers\Admin\ToolsController::class, 'clearJanuaryFirstDates'])
+                ->name('tools.clear-january-first-dates');
+            Route::post('/tools/clear-january-first-dates', [App\Http\Controllers\Admin\ToolsController::class, 'clearJanuaryFirstDatesAction'])
+                ->name('tools.clear-january-first-dates-action');
+
             Route::get('/tools/convert-heic-photos', [App\Http\Controllers\Admin\ToolsController::class, 'convertHeicPhotos'])
                 ->name('tools.convert-heic-photos');
             Route::post('/tools/convert-heic-photos', [App\Http\Controllers\Admin\ToolsController::class, 'convertHeicPhotosAction'])
