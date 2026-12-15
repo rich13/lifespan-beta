@@ -227,6 +227,15 @@ final class SpanShowCardCatalogue
                 'notes' => 'Contains episodes sliced from dump',
             ],
             [
+                'id' => 'film-people',
+                'name' => 'People',
+                'status' => 'shared',
+                'span_types' => ['thing'],
+                'only_subtypes' => ['film'],
+                'in_lab' => true,
+                'notes' => 'Inverse of the person films card: featured people sliced from dump; photos one batched lookup',
+            ],
+            [
                 'id' => 'related-films',
                 'name' => 'Related films',
                 'status' => 'shared',

@@ -238,6 +238,8 @@ class ExperimentalSpanPageTest extends TestCase
         $response->assertDontSee('data-programme-episodes-card', false);
         $response->assertSee('data-card-id="plaque-featured"', false);
         $response->assertDontSee('data-plaque-featured-card', false);
+        $response->assertSee('data-card-id="film-people"', false);
+        $response->assertDontSee('data-film-people-card', false);
         $response->assertSee('data-card-id="related-films"', false);
         $response->assertDontSee('data-related-films-card', false);
         $response->assertSee('data-card-id="related-connections"', false);
@@ -1188,10 +1190,12 @@ class ExperimentalSpanPageTest extends TestCase
         $response = $this->get(route('spans.experimental.show', ['spanSlug' => $current->slug]));
 
         $response->assertOk();
+        $response->assertSee('data-film-people-card', false);
+        $response->assertSee('Danny Aiello');
         $response->assertSee('data-related-films-card', false);
         $response->assertSee('Mo Better Blues');
         $response->assertSee('Jungle Fever');
-        $response->assertSee('story, timeline, plaque-featured, related-films');
+        $response->assertSee('story, timeline, plaque-featured, film-people, related-films');
         $this->assertSame(
             0,
             $thisFilmCreatedOrFeatures,

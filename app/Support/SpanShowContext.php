@@ -94,6 +94,11 @@ final class SpanShowContext
         )) {
             $connectionUsers[] = 'plaque-featured';
         }
+        if ($this->connections->getParentByType('features')->contains(
+            fn ($connection) => $connection->child && $connection->child->type_id === 'person'
+        )) {
+            $connectionUsers[] = 'film-people';
+        }
         if ($this->connections->getChildByType('created')->contains(
             fn ($connection) => $connection->parent && $connection->parent->type_id === 'person'
         ) && $this->connections->getParentByType('features')->contains(

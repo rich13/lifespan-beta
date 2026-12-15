@@ -42,6 +42,8 @@ class SpanShowCardCatalogueTest extends TestCase
         $this->assertTrue($byId['programme-episodes']['in_lab']);
         $this->assertSame('shared', $byId['plaque-featured']['status']);
         $this->assertTrue($byId['plaque-featured']['in_lab']);
+        $this->assertSame('shared', $byId['film-people']['status']);
+        $this->assertTrue($byId['film-people']['in_lab']);
         $this->assertSame('shared', $byId['related-films']['status']);
         $this->assertTrue($byId['related-films']['in_lab']);
         $this->assertSame('shared', $byId['related-connections']['status']);
@@ -159,6 +161,8 @@ class SpanShowCardCatalogueTest extends TestCase
         $this->assertFalse($byId['employee']['on_this_span']);
         $this->assertFalse($byId['programme-episodes']['on_this_span']);
         $this->assertFalse($byId['plaque-featured']['on_this_span']);
+        $this->assertFalse($byId['film-people']['on_this_span']);
+        $this->assertFalse($byId['film-people']['in_lab']);
     }
 
     public function test_programme_and_plaque_spans_are_eligible_in_lab(): void
@@ -202,6 +206,8 @@ class SpanShowCardCatalogueTest extends TestCase
             $film,
             new SpanShowContext(new PrecomputedSpanConnections(collect(), collect()))
         ))->keyBy('id');
+        $this->assertTrue($filmRows['film-people']['on_this_span']);
+        $this->assertTrue($filmRows['film-people']['in_lab']);
         $this->assertTrue($filmRows['related-films']['on_this_span']);
         $this->assertTrue($filmRows['related-films']['in_lab']);
 

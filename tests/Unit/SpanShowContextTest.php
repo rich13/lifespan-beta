@@ -104,7 +104,7 @@ class SpanShowContextTest extends TestCase
         ));
         $byFact = collect($context->factInventory())->keyBy('fact');
 
-        $this->assertSame(['story', 'programme-episodes', 'plaque-featured'], $byFact['connections']['used_by']);
+        $this->assertSame(['story', 'programme-episodes', 'plaque-featured', 'film-people'], $byFact['connections']['used_by']);
     }
 
     public function test_fact_inventory_marks_related_films_and_temporal_relations(): void
@@ -133,7 +133,7 @@ class SpanShowContextTest extends TestCase
         ));
         $byFact = collect($context->factInventory())->keyBy('fact');
 
-        $this->assertSame(['story', 'plaque-featured', 'related-films', 'temporal-relations'], $byFact['connections']['used_by']);
+        $this->assertSame(['story', 'plaque-featured', 'film-people', 'related-films', 'temporal-relations'], $byFact['connections']['used_by']);
     }
 
     public function test_fact_inventory_marks_timeline_seed_shared_when_compare_uses_it(): void

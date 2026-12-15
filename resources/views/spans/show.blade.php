@@ -298,6 +298,11 @@
                         </div>
                     @endif
                 @endif
+
+                <!-- People in this film (inverse of the person films card) -->
+                @if($span->type_id === 'thing' && isset($span->metadata['subtype']) && $span->metadata['subtype'] === 'film')
+                    <x-spans.cards.film-people-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+                @endif
             </div>
 
             <div class="col-md-4">
