@@ -314,7 +314,6 @@ $(document).ready(function() {
             console.log('Mobile search results:', response);
             // Handle both array response and object with spans property
             const results = Array.isArray(response) ? response : (response.spans || []);
-            searchResults = results;
             displayResults(results);
         })
         .fail(function(xhr) {
@@ -328,6 +327,8 @@ $(document).ready(function() {
     function displayResults(results) {
         const dropdown = $('#mobile-global-search-dropdown');
         dropdown.empty();
+        // Keyboard selection uses this list, so it must follow the grouped display order.
+        searchResults = [];
 
         if (results.length === 0) {
             dropdown.append('<div class="dropdown-item text-muted">No results found</div>');
@@ -344,8 +345,6 @@ $(document).ready(function() {
                 groupedResults[result.type_id].results.push(result);
             });
 
-            let globalIndex = 0;
-            
             // Sort type keys to prioritize 'person' first, then alphabetically
             const sortedTypeKeys = Object.keys(groupedResults).sort((a, b) => {
                 if (a === 'person') return -1;
@@ -379,7 +378,8 @@ $(document).ready(function() {
                 
                 // Add results for this type
                 group.results.forEach(result => {
-                    const index = globalIndex++;
+                    const index = searchResults.length;
+                    searchResults.push(result);
                     
                     // Format subtype display if present (without repeating the type)
                     let subtypeDisplay = '';
