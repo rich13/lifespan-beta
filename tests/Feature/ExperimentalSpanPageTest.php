@@ -307,8 +307,7 @@ class ExperimentalSpanPageTest extends TestCase
             'type_id' => 'person',
             'access_level' => 'public',
             'name' => 'Ada Lovelace',
-            'start_year' => 1815,
-            'end_year' => 1852,
+            'start_year' => 1980,
             'metadata' => ['subtype' => 'public_figure'],
         ]);
         $school = Span::factory()->create([
@@ -316,7 +315,7 @@ class ExperimentalSpanPageTest extends TestCase
             'access_level' => 'public',
             'name' => 'University of London',
         ]);
-        Connection::factory()->create([
+        $education = Connection::factory()->create([
             'parent_id' => $person->id,
             'child_id' => $school->id,
             'type_id' => 'education',
@@ -335,6 +334,14 @@ class ExperimentalSpanPageTest extends TestCase
         $response->assertOk();
         $response->assertSee('Education');
         $response->assertSee('University of London');
+        $educationCardHtml = $this->elementHtml($response->getContent(), 'data-education-card');
+        $this->assertStringContainsString('2000 – 2010', $educationCardHtml);
+        $this->assertStringNotContainsString('2000-01-01', $educationCardHtml);
+        $expectedAge = $person->fresh()->ageDuringLabel($education->connectionSpan);
+        $this->assertNotNull($expectedAge);
+        $this->assertStringContainsString($expectedAge, $educationCardHtml);
+        $this->assertStringContainsString(route('spans.show', $education->connectionSpan), $educationCardHtml);
+        $this->assertStringNotContainsString(route('spans.show', $school), $educationCardHtml);
         $this->assertSame(
             0,
             $educationFallbackQueries,
@@ -404,6 +411,8 @@ class ExperimentalSpanPageTest extends TestCase
         ]);
 
         $hasRoleSpanIds = [];
+        $jobs = [];
+        $sampleRole = null;
         foreach ([
             ['role' => 'Manager', 'organisation' => 'Acme Corp'],
             ['role' => 'Director', 'organisation' => 'Globex'],
@@ -423,12 +432,25 @@ class ExperimentalSpanPageTest extends TestCase
                 'child_id' => $role->id,
                 'type_id' => 'has_role',
             ]);
+            $sampleRole = $hasRole;
+            $hasRole->connectionSpan->update([
+                'name' => "{$person->name} has role {$job['role']}",
+            ]);
             $hasRoleSpanIds[] = (string) $hasRole->connection_span_id;
-            Connection::factory()->create([
+            $atOrganisation = Connection::factory()->create([
                 'parent_id' => $hasRole->connection_span_id,
                 'child_id' => $organisation->id,
                 'type_id' => 'at_organisation',
             ]);
+            $atOrganisation->connectionSpan->update([
+                'name' => "{$person->name} has role {$job['role']} at {$job['organisation']}",
+            ]);
+            $jobs[] = [
+                'role' => $role,
+                'organisation' => $organisation,
+                'roleConnection' => $hasRole->connectionSpan,
+                'organisationConnection' => $atOrganisation->connectionSpan,
+            ];
         }
 
         $perRoleNestedQueries = 0;
@@ -457,6 +479,22 @@ class ExperimentalSpanPageTest extends TestCase
         $response->assertSee('Manager');
         $response->assertSee('Director');
         $response->assertSee('story, education, timeline, employment');
+
+        $cardHtml = $this->elementHtml($response->getContent(), 'data-employment-card');
+        $this->assertStringNotContainsString('has role', $cardHtml);
+        $this->assertStringContainsString('2000 – 2010', $cardHtml);
+        $this->assertStringNotContainsString('2000-01-01', $cardHtml);
+        $expectedAge = $person->fresh()->ageDuringLabel($sampleRole->connectionSpan);
+        $this->assertNotNull($expectedAge);
+        $this->assertStringContainsString($expectedAge, $cardHtml);
+        foreach ($jobs as $job) {
+            $this->assertStringContainsString(route('spans.show', $job['roleConnection']), $cardHtml);
+            $this->assertStringContainsString(route('spans.show', $job['organisationConnection']), $cardHtml);
+            $this->assertStringNotContainsString(route('spans.show', $job['role']), $cardHtml);
+            $this->assertStringNotContainsString(route('spans.show', $job['organisation']), $cardHtml);
+            $this->assertStringContainsString($job['role']->name, $cardHtml);
+            $this->assertStringContainsString($job['organisation']->name, $cardHtml);
+        }
         $this->assertSame(
             0,
             $perRoleNestedQueries,
@@ -1281,5 +1319,18 @@ class ExperimentalSpanPageTest extends TestCase
 
         $request = \Illuminate\Http\Request::create('/_/spans/ada-lovelace');
         $this->assertTrue($request->is('_/spans*'));
+    }
+    private function elementHtml(string $html, string $attribute): string
+    {
+        $dom = new \DOMDocument;
+        $previous = libxml_use_internal_errors(true);
+        $dom->loadHTML($html);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        $node = (new \DOMXPath($dom))->query('//*[@'.$attribute.']')->item(0);
+        $this->assertNotNull($node, "Missing element with {$attribute}");
+
+        return $dom->saveHTML($node) ?: '';
     }
 }
