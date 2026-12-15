@@ -38,7 +38,7 @@ if ($user) {
                     <i class="bi bi-clock-history me-1"></i>
                     <span class="d-none d-sm-inline">{{ date('M j Y', strtotime($timeTravelDate)) }}</span>
                 </button>
-                <a href="{{ route('time-travel.toggle') }}" 
+                <a href="{{ route('time-travel.toggle', ['return' => request()->getRequestUri()]) }}" 
                    class="btn btn-sm btn-outline-dark"
                    title="Exit Time Travel">
                     <i class="bi bi-x"></i>

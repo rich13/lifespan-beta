@@ -14,20 +14,13 @@
         $personalSpan->start_day ?? 1
     );
     
-    // Check if we're in time travel mode and the date is before birth
-    $isBeforeBirth = $today->lt($birthDate);
-    
-    if ($isBeforeBirth) {
-        // Calculate time before birth
-        $timeBeforeBirth = $today->diff($birthDate);
-        $ageText = "viewing a time {$timeBeforeBirth->y} years, {$timeBeforeBirth->m} months, and {$timeBeforeBirth->d} days before you were born";
-        // Create a dummy age object for compatibility with existing code
-        $age = (object)['y' => 0, 'm' => 0, 'd' => 0];
-    } else {
-        // Calculate normal age
-        $age = $birthDate->diff($today);
-        $ageText = "{$age->y} years, {$age->m} months, and {$age->d} days old";
-    }
+    // Always the signed-in user's age today. Time travel changes who we compare, not how old you are.
+    $realNow = \Carbon\Carbon::now();
+    $isTimeTravel = !$today->isSameDay($realNow);
+    $age = $birthDate->diff($realNow);
+    $ageText = "{$age->y} years, {$age->m} months, and {$age->d} days old";
+    $isBeforeBirth = false;
+    $travelAgeWindowYears = 15;
     
     // Initialize story generator for later use
     $storyGenerator = app(\App\Services\ConfigurableStoryGeneratorService::class);
@@ -41,21 +34,22 @@
         ->whereNotNull('start_month')
         ->whereNotNull('start_day');
     
-    if ($isBeforeBirth) {
-        // When in time travel mode before birth, show people who were alive on that date
-        // and were born before the current time travel date
-        $query->where('start_year', '<=', $today->year);
-        
-        // Also filter out people who died before the time travel date
-        $query->where(function($q) use ($today) {
-            $q->whereNull('end_year') // Still alive
-              ->orWhere('end_year', '>=', $today->year); // Or died after the time travel date
-        });
+    if ($isTimeTravel) {
+        // People born so that "your age" lands near the travelled-to date.
+        // Includes people who are dead now, as long as they reached that age.
+        $ageAnchor = $today->copy()->subYears($age->y)->subMonths($age->m)->subDays($age->d);
+        $query->whereBetween('start_year', [
+            $ageAnchor->year - $travelAgeWindowYears,
+            $ageAnchor->year + $travelAgeWindowYears,
+        ]);
     } else {
         // Normal mode: only people older than the user
         $query->where('start_year', '<', $personalSpan->start_year);
     }
-    
+
+    if ($isTimeTravel) {
+        $randomSpans = (clone $query)->inRandomOrder()->limit(80)->get();
+    } else {
     // Get a larger pool of candidates from different time periods to ensure variety
     // Instead of pure random, we'll sample from different historical periods
     $candidatesByPeriod = [];
@@ -101,9 +95,12 @@
     
     // Shuffle to mix periods
     $randomSpans = $randomSpans->shuffle();
-    
+    }
+
     $randomComparisons = [];
-    $connectionThreshold = 5; // Start with requiring 5+ connections
+    // Time travel still prefers well-connected people via later weighting, but
+    // does not require them, so a thin historical cohort can still appear.
+    $connectionThreshold = $isTimeTravel ? 0 : 5;
     
     // First pass: collect all valid candidates
     $validCandidates = [];
@@ -114,15 +111,20 @@
             $randomSpan->start_day ?? 1
         );
         
-        if ($isBeforeBirth) {
-            // In time travel mode before birth, just use the current time travel date
-            $randomAgeDate = $today;
+        // Date when this person was the signed-in user's age.
+        $randomAgeDate = $randomBirthDate->copy()->addYears($age->y)
+            ->addMonths($age->m)
+            ->addDays($age->d);
+
+        if ($isTimeTravel && $randomAgeDate->diffInDays($today) > ($travelAgeWindowYears * 366)) {
+            continue;
+        }
+
+        if ($isTimeTravel) {
+            if (!$randomSpan->wasAliveOn($randomAgeDate)) {
+                continue;
+            }
         } else {
-            // Calculate the date when this person was the user's current age
-            $randomAgeDate = $randomBirthDate->copy()->addYears($age->y)
-                ->addMonths($age->m)
-                ->addDays($age->d);
-            
             // Check if this person was already dead when they were the user's current age
             $wasDeadAtUserAge = false;
             if ($randomSpan->end_year && $randomSpan->end_month && $randomSpan->end_day) {
@@ -185,28 +187,37 @@
                 $randomSpan->start_month ?? 1,
                 $randomSpan->start_day ?? 1
             );
-            
+
             $randomAgeDate = $randomBirthDate->copy()->addYears($age->y)
                 ->addMonths($age->m)
                 ->addDays($age->d);
-            
-            // Check if this person was already dead when they were the user's current age
-            $wasDeadAtUserAge = false;
-            if ($randomSpan->end_year && $randomSpan->end_month && $randomSpan->end_day) {
-                $deathDate = \Carbon\Carbon::createFromDate(
-                    $randomSpan->end_year,
-                    $randomSpan->end_month,
-                    $randomSpan->end_day
-                );
-                
-                if ($deathDate->lt($randomAgeDate)) {
-                    $wasDeadAtUserAge = true;
-                }
-            }
-            
-            // Skip if they were dead at the user's age
-            if ($wasDeadAtUserAge) {
+
+            if ($isTimeTravel && $randomAgeDate->diffInDays($today) > ($travelAgeWindowYears * 366)) {
                 continue;
+            }
+
+            if ($isTimeTravel) {
+                if (!$randomSpan->wasAliveOn($randomAgeDate)) {
+                    continue;
+                }
+            } else {
+                // Check if this person was already dead when they were the user's current age
+                $wasDeadAtUserAge = false;
+                if ($randomSpan->end_year && $randomSpan->end_month && $randomSpan->end_day) {
+                    $deathDate = \Carbon\Carbon::createFromDate(
+                        $randomSpan->end_year,
+                        $randomSpan->end_month,
+                        $randomSpan->end_day
+                    );
+
+                    if ($deathDate->lt($randomAgeDate)) {
+                        $wasDeadAtUserAge = true;
+                    }
+                }
+
+                if ($wasDeadAtUserAge) {
+                    continue;
+                }
             }
             
             // Check if this person has enough connections that will be visible at the target date
@@ -466,16 +477,7 @@
         $photoUrl = null;
         $photoConnection = $photoConnections->get($comparison['span']->id);
         if ($photoConnection && $photoConnection->parent) {
-            $metadata = $photoConnection->parent->metadata ?? [];
-            $photoUrl = $metadata['thumbnail_url'] 
-                ?? $metadata['medium_url'] 
-                ?? $metadata['large_url'] 
-                ?? null;
-            
-            // If we have a filename but no URL, use proxy route
-            if (!$photoUrl && isset($metadata['filename']) && $metadata['filename']) {
-                $photoUrl = route('images.proxy', ['spanId' => $photoConnection->parent->id, 'size' => 'thumbnail']);
-            }
+            $photoUrl = \App\Support\StoredImageUrl::forSpan($photoConnection->parent, 'thumbnail');
         }
         
         $enhancedComparisons[] = [
@@ -493,6 +495,9 @@
             <i class="bi bi-arrow-left-right text-primary me-2"></i>
             <a href="{{ route('explore.at-your-age') }}" class="text-decoration-none">At Your Age</a>
         </h3>
+        @if($isTimeTravel)
+            <div class="text-muted small mt-1">People who were your age around {{ $today->format('j F Y') }}</div>
+        @endif
     </div>
     <div class="card-body">
         
@@ -509,12 +514,11 @@
                         $isFutureDate = $comparison['date']->isFuture();
                     @endphp
                     
-                    @if($isBeforeBirth)
-                        <p class="text-muted small mb-2">
-                            <i class="bi bi-info-circle me-1"></i>
-                            <strong>{{ $comparison['span']->name }}</strong> was alive on {{ \App\Helpers\DateHelper::formatDate($comparisonDateObj->year, $comparisonDateObj->month, $comparisonDateObj->day) }}.
-                        </p>
-                    @elseif($isFutureDate)
+                    @php
+                        $ageHeading = $comparison['span']->name . ' was your age on ' . $comparison['date']->format('j F Y');
+                        $ageEventText = 'was your age on';
+                    @endphp
+                    @if($isFutureDate && !$isBeforeBirth)
                         <p class="text-muted small mb-2">
                             <i class="bi bi-info-circle me-1"></i>
                             <strong>{{ $comparison['span']->name }}</strong> will be your age in {{ $comparisonDateObj->year }}.
@@ -525,8 +529,8 @@
                             <div class="card mb-2">
                                 <div class="card-header py-2">
                                     <h6 class="mb-0 small">
-                                        <a href="{{ route('spans.at-date', ['span' => $comparison['span']->slug, 'date' => $comparison['date']->format('Y-m-d')]) }}" class="text-decoration-none">
-                                            {{ $comparison['span']->name }} was your age on {{ $comparison['date']->format('j F Y') }}
+                                        <a href="{{ route('spans.at-date', ['span' => $comparison['span']->slug ?: $comparison['span']->id, 'date' => $comparison['date']->format('Y-m-d')]) }}" class="text-decoration-none">
+                                            {{ $ageHeading }}
                                         </a>
                                     </h6>
                                 </div>
@@ -575,7 +579,7 @@
                                 :span="$comparison['span']" 
                                 eventType="custom"
                                 :eventDate="$comparison['date']->format('Y-m-d')"
-                                customEventText="was your age on" />
+                                customEventText="{{ $ageEventText }}" />
                                 </div>
                             </div>
                         @endif
@@ -585,7 +589,11 @@
             
         @else
             <p class="text-muted small mb-3">
-                No historical figures found with sufficient data who were alive at your current age.
+                @if($isTimeTravel)
+                    No people found who were your age around {{ $today->format('j F Y') }}.
+                @else
+                    No historical figures found with sufficient data who were alive at your current age.
+                @endif
             </p>
             <a href="{{ route('explore.at-your-age') }}" class="btn btn-primary btn-sm">
                 <i class="bi bi-arrow-right me-2"></i>

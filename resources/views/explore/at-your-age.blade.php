@@ -28,26 +28,16 @@
                     $isTimeTravelMode = $timeTravelDate->ne(\Carbon\Carbon::now());
                 @endphp
                 
-                @if($isBeforeBirth)
-                    <h1 class="display-4 mb-3">Before You Were Born ({{ $today->format('j F Y') }})...</h1>
-                @elseif($isTimeTravelMode)
-                    <h1 class="display-4 mb-3">Your Age on {{ $today->format('j F Y') }}...</h1>
+                @if($isTimeTravelMode)
+                    <h1 class="display-4 mb-3">At Your Age, around {{ $today->format('j F Y') }}</h1>
                 @else
                     <h1 class="display-4 mb-3">At Your Age...</h1>
                 @endif
                 
-                @if($isBeforeBirth)
-                    @php
-                        $timeBeforeBirth = $today->diff(\Carbon\Carbon::createFromDate($personalSpan->start_year, $personalSpan->start_month ?? 1, $personalSpan->start_day ?? 1));
-                    @endphp
+                @if($isTimeTravelMode)
                     <p class="lead text-muted">
-                        You are viewing a time {{ $timeBeforeBirth->y }} years, {{ $timeBeforeBirth->m }} months, and {{ $timeBeforeBirth->d }} days before you were born.
-                        Here's what others were doing on {{ $today->format('j F Y') }}...
-                    </p>
-                @elseif($isTimeTravelMode)
-                    <p class="lead text-muted">
-                        You were {{ $age->y }} years, {{ $age->m }} months, and {{ $age->d }} days old on {{ $today->format('j F Y') }}.
-                        Here's what others were doing when they were this age...
+                        You are {{ $age->y }} years, {{ $age->m }} months, and {{ $age->d }} days old.
+                        Here are people from around {{ $today->format('j F Y') }}, when they were your age...
                     </p>
                 @else
                     <p class="lead text-muted">
@@ -133,11 +123,7 @@
                                         <div class="card mb-3">
                                             <div class="card-header py-2">
                                                 <h6 class="mb-0">
-                                                    @if($isBeforeBirth)
-                                                        {{ $comparison['span']->name }} was alive on {{ $comparison['date']->format('j F Y') }}
-                                                    @else
-                                                        {{ $comparison['span']->name }} was your age on {{ $comparison['date']->format('j F Y') }}
-                                                    @endif
+                                                    {{ $comparison['span']->name }} was your age on {{ $comparison['date']->format('j F Y') }}
                                                 </h6>
                                             </div>
                                             <div class="card-body py-3">

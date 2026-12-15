@@ -29,6 +29,7 @@
                     
                     <form action="{{ route('time-travel.start') }}" method="POST" id="timeTravelForm">
                         @csrf
+                        <input type="hidden" name="return" value="{{ request()->headers->get('referer') ?: request()->getRequestUri() }}">
                         <div class="mb-3">
                             <label for="travel_date" class="form-label">Travel to Date</label>
                             <input type="date" 

@@ -2430,10 +2430,11 @@ class SpanController extends Controller
 
         // Check if span has an end date and if target date is after it
         if ($span->end_year) {
+            $expandedEnd = $span->getExpandedEndDate();
             $endDate = (object)[
-                'year' => $span->end_year,
-                'month' => $span->end_month ?? 1,
-                'day' => $span->end_day ?? 1,
+                'year' => $expandedEnd->year,
+                'month' => $expandedEnd->month,
+                'day' => $expandedEnd->day,
             ];
 
             if ($year > $endDate->year || 
@@ -2492,34 +2493,11 @@ class SpanController extends Controller
     }
 
     /**
-     * Global exit time travel mode - clear cookie and redirect to current page
+     * Global exit time travel mode - clear cookie and return to the current page.
      */
     public function exitTimeTravelGlobal(Request $request): \Illuminate\Http\RedirectResponse
     {
-        // Clear the global time travel cookie
-        $cookie = cookie('time_travel_date', null, -1); // Expire immediately
-
-        // Try to get the current URL path
-        $path = $request->path();
-        
-        // Check if we're on a span at-date page
-        if (preg_match('/^spans\/([^\/]+)\/at\/\d{4}-\d{2}-\d{2}$/', $path, $matches)) {
-            $spanIdentifier = $matches[1];
-            return redirect()->route('spans.show', ['subject' => $spanIdentifier])->withCookie($cookie);
-        }
-        
-        // Check if we're on a date exploration page
-        if (preg_match('/^date\/\d{4}(-\d{2}(-\d{2})?)?$/', $path)) {
-            return redirect('/' . $path)->withCookie($cookie);
-        }
-        
-        // Check if we're on an explore page
-        if (preg_match('/^explore\//', $path)) {
-            return redirect('/' . $path)->withCookie($cookie);
-        }
-        
-        // For spans index or any other page, redirect to homepage
-        return redirect()->route('home')->withCookie($cookie);
+        return $this->redirectLeavingTimeTravel($request);
     }
 
     /**
@@ -2527,48 +2505,156 @@ class SpanController extends Controller
      */
     public function toggleTimeTravel(Request $request): \Illuminate\Http\RedirectResponse
     {
-        $timeTravelDate = $request->cookie('time_travel_date');
-        
-        if ($timeTravelDate) {
-            // Time travel is active, exit it
-            $cookie = cookie('time_travel_date', null, -1); // Expire immediately
-            
-            // Try to get the span from the referrer URL
-            $referrer = $request->headers->get('referer');
-            if ($referrer) {
-                $path = parse_url($referrer, PHP_URL_PATH);
-                
-                // Check if we're on a span page
-                if ($path && preg_match('/^\/spans\/([^\/]+)(?:\/at\/\d{4}-\d{2}-\d{2})?$/', $path, $matches)) {
-                    $spanIdentifier = $matches[1];
-                    return redirect()->route('spans.show', ['subject' => $spanIdentifier])->withCookie($cookie);
-                }
-                
-                // Check if we're on the homepage
-                if ($path === '/') {
-                    return redirect()->route('home')->withCookie($cookie);
-                }
-                
-                // Check if we're on the spans index
-                if ($path === '/spans') {
-                    return redirect()->route('spans.index')->withCookie($cookie);
-                }
-                
-                // Check if we're on other pages (explore, date exploration, etc.)
-                if ($path && preg_match('/^\/(explore|date)\//', $path)) {
-                    // Redirect to the same page without time travel
-                    return redirect($path)->withCookie($cookie);
-                }
-                
-                // For any other page, redirect to homepage
-                return redirect()->route('home')->withCookie($cookie);
-            }
-            
-            return redirect()->route('home')->withCookie($cookie);
-        } else {
-            // Time travel is inactive, redirect to modal
-            return redirect()->route('time-travel.modal');
+        if ($request->cookie('time_travel_date')) {
+            return $this->redirectLeavingTimeTravel($request);
         }
+
+        return redirect()->route('time-travel.modal');
+    }
+
+    /**
+     * Clear the time-travel cookie and return to the page the user was viewing.
+     * Dated time-travel URLs are rewritten to their present-day equivalent.
+     */
+    private function redirectLeavingTimeTravel(Request $request): \Illuminate\Http\RedirectResponse
+    {
+        $cookie = cookie('time_travel_date', null, -1);
+
+        return redirect()->to($this->pathAfterLeavingTimeTravel($request))->withCookie($cookie);
+    }
+
+    /**
+     * Prefer an explicit return path, then the referrer. Off-site targets fall back to home.
+     */
+    private function pathAfterLeavingTimeTravel(Request $request): string
+    {
+        $localPath = $this->currentLocalPage($request);
+        if ($localPath === null) {
+            return route('home');
+        }
+
+        $path = parse_url($localPath, PHP_URL_PATH);
+        if (! is_string($path)) {
+            return route('home');
+        }
+
+        return $this->withPath($localPath, $this->stripTimeTravelDateFromPath($path));
+    }
+
+    /**
+     * The page the user was on, ignoring time-travel control URLs.
+     */
+    private function currentLocalPage(Request $request): ?string
+    {
+        foreach ([$request->input('return'), $request->query('return'), $request->headers->get('referer')] as $candidate) {
+            $localPath = $this->safeLocalPath($candidate, $request->getHost());
+            if ($localPath === null) {
+                continue;
+            }
+
+            $path = parse_url($localPath, PHP_URL_PATH);
+            if (! is_string($path) || $this->isTimeTravelControlPath($path)) {
+                continue;
+            }
+
+            return $localPath;
+        }
+
+        return null;
+    }
+
+    /**
+     * Accept only same-host paths. Time-travel date segments are left intact.
+     */
+    private function safeLocalPath(mixed $candidate, string $requestHost): ?string
+    {
+        if (! is_string($candidate) || $candidate === '') {
+            return null;
+        }
+
+        $candidate = trim($candidate);
+        if (str_contains($candidate, "\n") || str_contains($candidate, "\r") || str_contains($candidate, '\\')) {
+            return null;
+        }
+
+        $path = $candidate;
+        $query = '';
+
+        if (preg_match('#^https?://#i', $candidate)) {
+            $parts = parse_url($candidate);
+            if ($parts === false) {
+                return null;
+            }
+
+            $host = $parts['host'] ?? null;
+            if (! is_string($host) || strcasecmp($host, $requestHost) !== 0) {
+                return null;
+            }
+
+            $path = $parts['path'] ?? '/';
+            if (isset($parts['query']) && $parts['query'] !== '') {
+                $query = '?'.$parts['query'];
+            }
+        } elseif (str_starts_with($candidate, '/')) {
+            if (str_starts_with($candidate, '//') || str_contains($candidate, '://')) {
+                return null;
+            }
+
+            $parts = parse_url($candidate);
+            if ($parts === false) {
+                return null;
+            }
+
+            $path = $parts['path'] ?? '/';
+            if (isset($parts['query']) && $parts['query'] !== '') {
+                $query = '?'.$parts['query'];
+            }
+        } else {
+            return null;
+        }
+
+        if (! str_starts_with($path, '/') || str_starts_with($path, '//')) {
+            return null;
+        }
+
+        return $path.$query;
+    }
+
+    private function withPath(string $localPath, string $path): string
+    {
+        $query = parse_url($localPath, PHP_URL_QUERY);
+
+        return $path.(is_string($query) && $query !== '' ? '?'.$query : '');
+    }
+
+    /**
+     * Turn a time-travel URL into the same page in the present.
+     */
+    private function stripTimeTravelDateFromPath(string $path): string
+    {
+        // Canonical: /spans/@1950-06-15/slug/... -> /spans/slug/...
+        if (preg_match('#^/spans/@-?\d+(?:-\d{2}){0,2}(/.*)?$#', $path, $matches)) {
+            $rest = $matches[1] ?? '';
+
+            return $rest === '' ? '/spans' : '/spans'.$rest;
+        }
+
+        // Legacy: /spans/{slug}/at/1950-06-15 -> /spans/{slug}
+        if (preg_match('#^/spans/([^/]+)/at/-?\d+(?:-\d{2}){1,2}$#', $path, $matches)) {
+            return '/spans/'.$matches[1];
+        }
+
+        // Photos: /photos/{slug}/at/1950-06-15 -> /photos/{slug}
+        if (preg_match('#^/photos/([^/]+)/at/-?\d+(?:-\d{2}){1,2}$#', $path, $matches)) {
+            return '/photos/'.$matches[1];
+        }
+
+        return $path;
+    }
+
+    private function isTimeTravelControlPath(string $path): bool
+    {
+        return (bool) preg_match('#^/spans/time-travel/(toggle|exit|modal)$#', $path);
     }
 
     /**
@@ -2602,23 +2688,55 @@ class SpanController extends Controller
         // Format the date as YYYY-MM-DD
         $date = sprintf('%04d-%02d-%02d', $year, $month, $day);
         
-        // Set the global time travel cookie
+        // Set the global time travel cookie and stay on the page the user was viewing.
         $cookie = cookie('time_travel_date', $date, 60 * 24 * 30); // 30 days
-        
-        // Try to determine the current span from the referrer URL
-        $referrer = $request->headers->get('referer');
-        if ($referrer) {
-            $path = parse_url($referrer, PHP_URL_PATH);
-            if ($path && preg_match('/^\/spans\/([^\/]+)(?:\/at\/\d{4}-\d{2}-\d{2})?$/', $path, $matches)) {
-                $spanIdentifier = $matches[1];
-                return redirect()->route('spans.at-date', ['span' => $spanIdentifier, 'date' => $date])
-                    ->withCookie($cookie);
-            }
-        }
-        
-        // Fallback to date exploration page if we can't determine the current span
-        return redirect()->route('date.explore', ['date' => $date])
+
+        return redirect()->to($this->pathAfterStartingTimeTravel($request, $date))
             ->withCookie($cookie);
+    }
+
+    /**
+     * Stay on the current page. A date already embedded in that URL is replaced.
+     */
+    private function pathAfterStartingTimeTravel(Request $request, string $date): string
+    {
+        $localPath = $this->currentLocalPage($request);
+        if ($localPath === null) {
+            return route('home');
+        }
+
+        $path = parse_url($localPath, PHP_URL_PATH);
+        if (! is_string($path)) {
+            return route('home');
+        }
+
+        return $this->withPath($localPath, $this->applyTimeTravelDateToPath($path, $date));
+    }
+
+    /**
+     * Point an existing time-travel URL at the newly chosen date.
+     */
+    private function applyTimeTravelDateToPath(string $path, string $date): string
+    {
+        if (preg_match('#^/spans/@-?\d+(?:-\d{2}){0,2}(/.*)?$#', $path, $matches)) {
+            $rest = $matches[1] ?? '';
+
+            return '/spans/@'.$date.$rest;
+        }
+
+        if (preg_match('#^/spans/([^/]+)/at/-?\d+(?:-\d{2}){1,2}$#', $path, $matches)) {
+            return '/spans/@'.$date.'/'.$matches[1];
+        }
+
+        if (preg_match('#^/photos/([^/]+)/at/-?\d+(?:-\d{2}){1,2}$#', $path, $matches)) {
+            return '/photos/'.$matches[1].'/at/'.$date;
+        }
+
+        if (preg_match('#^/date/-?\d+(?:-\d{2}){0,2}$#', $path)) {
+            return '/date/'.$date;
+        }
+
+        return $path;
     }
 
     /**
@@ -3460,22 +3578,13 @@ class SpanController extends Controller
                         if ($member->type_id !== 'person' || $member->start_year === null) {
                             continue;
                         }
-                        $birthDate = \Carbon\Carbon::create(
-                            $member->start_year,
-                            $member->start_month ?? 1,
-                            $member->start_day ?? 1
-                        )->startOfDay();
-                        if ($targetDate->lt($birthDate)) {
+                        $birthDate = $member->getExpandedStartDate()?->startOfDay();
+                        if (!$birthDate || $targetDate->lt($birthDate)) {
                             continue;
                         }
-                        $endDate = null;
-                        if ($member->end_year !== null) {
-                            $endDate = \Carbon\Carbon::create(
-                                $member->end_year,
-                                $member->end_month ?? 12,
-                                $member->end_day ?? 31
-                            )->startOfDay();
-                        }
+                        $endDate = $member->end_year !== null
+                            ? $member->getExpandedEndDate()?->startOfDay()
+                            : null;
                         if ($endDate !== null && !$targetDate->lte($endDate)) {
                             continue;
                         }
@@ -5084,17 +5193,12 @@ class SpanController extends Controller
             $personalSpan->start_day ?? 1
         );
         
-        // Check if we're in time travel mode and the date is before birth
-        $isBeforeBirth = $today->lt($birthDate);
-        
-        if ($isBeforeBirth) {
-            // Calculate time before birth
-            $timeBeforeBirth = $today->diff($birthDate);
-            $age = (object)['y' => 0, 'm' => 0, 'd' => 0]; // Dummy age for compatibility
-        } else {
-            // Calculate normal age
-            $age = $birthDate->diff($today);
-        }
+        // Always the signed-in user's age today. Time travel changes who we compare.
+        $realNow = \Carbon\Carbon::now();
+        $isTimeTravel = !$today->isSameDay($realNow);
+        $age = $birthDate->diff($realNow);
+        $isBeforeBirth = false;
+        $travelAgeWindowYears = 15;
 
         // Get random person spans that the user can see (excluding the user themselves)
         $query = Span::where('type_id', 'person')
@@ -5105,16 +5209,12 @@ class SpanController extends Controller
             ->whereNotNull('start_month')
             ->whereNotNull('start_day');
         
-        if ($isBeforeBirth) {
-            // When in time travel mode before birth, show people who were alive on that date
-            // and were born before the current time travel date
-            $query->where('start_year', '<=', $today->year);
-            
-            // Also filter out people who died before the time travel date
-            $query->where(function($q) use ($today) {
-                $q->whereNull('end_year') // Still alive
-                  ->orWhere('end_year', '>=', $today->year); // Or died after the time travel date
-            });
+        if ($isTimeTravel) {
+            $ageAnchor = $today->copy()->subYears($age->y)->subMonths($age->m)->subDays($age->d);
+            $query->whereBetween('start_year', [
+                $ageAnchor->year - $travelAgeWindowYears,
+                $ageAnchor->year + $travelAgeWindowYears,
+            ]);
         } else {
             // Normal mode: only people older than the user
             $query->where('start_year', '<', $personalSpan->start_year);
@@ -5125,7 +5225,7 @@ class SpanController extends Controller
             ->get();
         
         $randomComparisons = [];
-        $connectionThreshold = 5; // Start with requiring 5+ connections
+        $connectionThreshold = $isTimeTravel ? 0 : 5;
         
         foreach ($randomSpans as $randomSpan) {
             $randomBirthDate = \Carbon\Carbon::createFromDate(
@@ -5134,15 +5234,19 @@ class SpanController extends Controller
                 $randomSpan->start_day ?? 1
             );
             
-            if ($isBeforeBirth) {
-                // In time travel mode before birth, just use the current time travel date
-                $randomAgeDate = $today;
+            $randomAgeDate = $randomBirthDate->copy()->addYears($age->y)
+                ->addMonths($age->m)
+                ->addDays($age->d);
+
+            if ($isTimeTravel && $randomAgeDate->diffInDays($today) > ($travelAgeWindowYears * 366)) {
+                continue;
+            }
+
+            if ($isTimeTravel) {
+                if (!$randomSpan->wasAliveOn($randomAgeDate)) {
+                    continue;
+                }
             } else {
-                // Calculate the date when this person was the user's current age
-                $randomAgeDate = $randomBirthDate->copy()->addYears($age->y)
-                    ->addMonths($age->m)
-                    ->addDays($age->d);
-                
                 // Check if this person was already dead when they were the user's current age
                 $wasDeadAtUserAge = false;
                 if ($randomSpan->end_year && $randomSpan->end_month && $randomSpan->end_day) {
@@ -5152,13 +5256,11 @@ class SpanController extends Controller
                         $randomSpan->end_day
                     );
                     
-                    // If they died before reaching the user's current age, exclude them
                     if ($deathDate->lt($randomAgeDate)) {
                         $wasDeadAtUserAge = true;
                     }
                 }
                 
-                // Skip if they were dead at the user's age
                 if ($wasDeadAtUserAge) {
                     continue;
                 }
@@ -5209,28 +5311,36 @@ class SpanController extends Controller
                     $randomSpan->start_month ?? 1,
                     $randomSpan->start_day ?? 1
                 );
-                
+
                 $randomAgeDate = $randomBirthDate->copy()->addYears($age->y)
                     ->addMonths($age->m)
                     ->addDays($age->d);
-                
-                // Check if this person was already dead when they were the user's current age
-                $wasDeadAtUserAge = false;
-                if ($randomSpan->end_year && $randomSpan->end_month && $randomSpan->end_day) {
-                    $deathDate = \Carbon\Carbon::createFromDate(
-                        $randomSpan->end_year,
-                        $randomSpan->end_month,
-                        $randomSpan->end_day
-                    );
-                    
-                    if ($deathDate->lt($randomAgeDate)) {
-                        $wasDeadAtUserAge = true;
-                    }
-                }
-                
-                // Skip if they were dead at the user's age
-                if ($wasDeadAtUserAge) {
+
+                if ($isTimeTravel && $randomAgeDate->diffInDays($today) > ($travelAgeWindowYears * 366)) {
                     continue;
+                }
+
+                if ($isTimeTravel) {
+                    if (!$randomSpan->wasAliveOn($randomAgeDate)) {
+                        continue;
+                    }
+                } else {
+                    $wasDeadAtUserAge = false;
+                    if ($randomSpan->end_year && $randomSpan->end_month && $randomSpan->end_day) {
+                        $deathDate = \Carbon\Carbon::createFromDate(
+                            $randomSpan->end_year,
+                            $randomSpan->end_month,
+                            $randomSpan->end_day
+                        );
+
+                        if ($deathDate->lt($randomAgeDate)) {
+                            $wasDeadAtUserAge = true;
+                        }
+                    }
+
+                    if ($wasDeadAtUserAge) {
+                        continue;
+                    }
                 }
                 
                 // Check if this person has enough connections that will be visible at the target date

@@ -84,6 +84,7 @@
                 
                 <form id="timeTravelForm" action="{{ route('time-travel.start') }}" method="POST">
                     @csrf
+                    <input type="hidden" name="return" value="{{ request()->getRequestUri() }}">
                     <div class="mb-3">
                         <label class="form-label">Travel to Date</label>
                         @php

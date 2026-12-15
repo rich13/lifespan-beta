@@ -71,7 +71,7 @@
                         <strong>Active:</strong> {{ date('j F Y', strtotime($timeTravelDate)) }}
                         <br><small>Tap to change date</small>
                     </button>
-                    <a href="{{ route('time-travel.toggle') }}" class="btn btn-sm btn-outline-warning">
+                    <a href="{{ route('time-travel.toggle', ['return' => request()->getRequestUri()]) }}" class="btn btn-sm btn-outline-warning">
                         <i class="bi bi-x me-1"></i> Exit Time Travel
                     </a>
                 @else
