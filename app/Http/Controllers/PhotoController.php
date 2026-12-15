@@ -117,6 +117,13 @@ class PhotoController extends Controller
             $query->where('state', $request->state);
         }
 
+        // Apply taken-date filter
+        if ($request->input('dated') === 'with') {
+            $query->whereNotNull('start_year');
+        } elseif ($request->input('dated') === 'without') {
+            $query->whereNull('start_year');
+        }
+
         // Apply "of" filter (photos featuring a specific span – connection type "features" only)
         if ($request->filled('features')) {
             $featuresSpanId = $request->features;

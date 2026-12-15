@@ -52,6 +52,14 @@
             <input type="radio" class="btn-check photos-filter-radio" name="access_level" id="access_level_private" value="private" {{ request('access_level') === 'private' ? 'checked' : '' }} autocomplete="off">
             <label class="btn btn-outline-secondary" for="access_level_private">Private</label>
         </div>
+        <div class="btn-group btn-group-sm photos-filter-btn-group" role="group" aria-label="Filter by date">
+            <input type="radio" class="btn-check photos-filter-radio" name="dated" id="dated_all" value="" {{ ! in_array(request('dated'), ['with', 'without'], true) ? 'checked' : '' }} autocomplete="off">
+            <label class="btn btn-outline-secondary" for="dated_all">All</label>
+            <input type="radio" class="btn-check photos-filter-radio" name="dated" id="dated_with" value="with" {{ request('dated') === 'with' ? 'checked' : '' }} autocomplete="off">
+            <label class="btn btn-outline-secondary" for="dated_with">Dated</label>
+            <input type="radio" class="btn-check photos-filter-radio" name="dated" id="dated_without" value="without" {{ request('dated') === 'without' ? 'checked' : '' }} autocomplete="off">
+            <label class="btn btn-outline-secondary" for="dated_without">Undated</label>
+        </div>
         @if($filterOfSpan)
             <a href="{{ \App\Helpers\RouteHelper::photosIndexUrl(null, $filterInSpan, request()->except(['features', 'location'])) }}" class="btn btn-sm btn-outline-info text-nowrap">
                 <i class="bi bi-x-circle me-1"></i>Clear “of {{ Str::limit($filterOfSpan->name, 12) }}”
@@ -116,7 +124,7 @@
                     <i class="bi bi-images fs-1 text-muted mb-3"></i>
                     <h4 class="text-muted">No photos found</h4>
                     <p class="text-muted">
-                        @if(request()->hasAny(['search', 'access_level', 'state', 'photos_filter', 'features', 'location', 'from_date', 'to_date']))
+                        @if(request()->hasAny(['search', 'access_level', 'state', 'dated', 'photos_filter', 'features', 'location', 'from_date', 'to_date']))
                             Try adjusting your filters or 
                             <a href="{{ route('photos.index') }}">clear all filters</a>.
                         @else
