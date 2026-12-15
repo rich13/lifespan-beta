@@ -123,4 +123,188 @@ class AiYamlCreatorServiceTest extends TestCase
         $fixed = $method->invoke($service, $yamlWithQuotes);
         $this->assertEquals($yamlWithQuotes, $fixed);
     }
+
+    public function test_schema_catalogue_lists_live_span_types_and_rejects_invented_work_types(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+
+        $catalogue = (new AiYamlCreatorService())->schemaCatalogueForPrompt();
+
+        $this->assertStringContainsString('person', $catalogue);
+        $this->assertStringContainsString('thing', $catalogue);
+        $this->assertStringContainsString('creative_work', $catalogue);
+        $this->assertStringContainsString('span type `thing`', $catalogue);
+    }
+
+    public function test_structural_validation_reports_invented_span_type(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+
+        $yaml = <<<'YAML'
+name: Test Person
+type: person
+state: placeholder
+connections:
+  residence:
+    - name: Edinburgh
+      type: creative_work
+YAML;
+
+        $error = (new AiYamlCreatorService())->structuralValidationError($yaml);
+
+        $this->assertNotNull($error);
+        $this->assertStringContainsString('creative_work', $error);
+    }
+
+    public function test_improve_yaml_retries_once_with_the_validation_error(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        Cache::flush();
+
+        $invalid = <<<'YAML'
+name: Test Person
+type: person
+state: placeholder
+connections:
+  residence:
+    - name: Edinburgh
+      type: creative_work
+YAML;
+
+        $valid = <<<'YAML'
+name: Test Person
+type: person
+state: placeholder
+connections:
+  residence:
+    - name: Edinburgh
+      type: place
+YAML;
+
+        $service = new class($invalid, $valid) extends AiYamlCreatorService {
+            /** @var list<string|null> */
+            public array $validationErrors = [];
+
+            public function __construct(
+                private string $invalidYaml,
+                private string $validYaml
+            ) {
+                parent::__construct();
+            }
+
+            protected function requestYamlImprovement(
+                string $name,
+                string $existingYaml,
+                string $spanType,
+                ?string $disambiguation,
+                ?string $validationError
+            ): array {
+                $this->validationErrors[] = $validationError;
+
+                return [
+                    'success' => true,
+                    'yaml' => $validationError === null ? $this->invalidYaml : $this->validYaml,
+                    'usage' => [
+                        'prompt_tokens' => 10,
+                        'completion_tokens' => 5,
+                        'total_tokens' => 15,
+                    ],
+                ];
+            }
+        };
+
+        $result = $service->improveYaml('Test Person', "name: Test Person\ntype: person\nstate: placeholder\n", 'person');
+
+        $this->assertTrue($result['success']);
+        $this->assertStringContainsString('type: place', $result['yaml']);
+        $this->assertCount(2, $service->validationErrors);
+        $this->assertNull($service->validationErrors[0]);
+        $this->assertStringContainsString('creative_work', (string) $service->validationErrors[1]);
+        $this->assertSame(20, $result['usage']['prompt_tokens']);
+    }
+
+    public function test_improve_yaml_returns_the_validator_error_when_the_retry_still_fails(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        Cache::flush();
+
+        $invalid = <<<'YAML'
+name: Test Person
+type: person
+state: placeholder
+connections:
+  residence:
+    - name: Edinburgh
+      type: creative_work
+YAML;
+
+        $service = new class($invalid) extends AiYamlCreatorService {
+            public int $calls = 0;
+
+            public function __construct(private string $invalidYaml)
+            {
+                parent::__construct();
+            }
+
+            protected function requestYamlImprovement(
+                string $name,
+                string $existingYaml,
+                string $spanType,
+                ?string $disambiguation,
+                ?string $validationError
+            ): array {
+                $this->calls++;
+
+                return [
+                    'success' => true,
+                    'yaml' => $this->invalidYaml,
+                    'usage' => [
+                        'prompt_tokens' => 1,
+                        'completion_tokens' => 1,
+                        'total_tokens' => 2,
+                    ],
+                ];
+            }
+        };
+
+        $result = $service->improveYaml('Retry Person', "name: Retry Person\ntype: person\nstate: placeholder\n", 'person');
+
+        $this->assertFalse($result['success']);
+        $this->assertStringContainsString('Failed to validate AI improvement data:', $result['error']);
+        $this->assertStringContainsString('creative_work', $result['error']);
+        $this->assertSame(2, $service->calls);
+    }
+
+    public function test_parse_identification_reads_json_and_drops_unsupported_types(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        $service = new AiYamlCreatorService();
+
+        $raw = <<<'JSON'
+```json
+{
+  "suggestion": {
+    "name": "Ada Lovelace",
+    "type": "person",
+    "summary": "Mathematician",
+    "disambiguation": "the mathematician"
+  },
+  "alternatives": [
+    {"name": "Not a span", "type": "connection", "summary": "no", "disambiguation": ""},
+    {"name": "Analytical Engine", "type": "thing", "summary": "A machine", "disambiguation": "Babbage's engine"}
+  ]
+}
+```
+JSON;
+
+        $parsed = $service->parseIdentification($raw);
+
+        $this->assertTrue($parsed['success']);
+        $this->assertSame('Ada Lovelace', $parsed['suggestion']['name']);
+        $this->assertSame('person', $parsed['suggestion']['type']);
+        $this->assertSame('the mathematician', $parsed['suggestion']['disambiguation']);
+        $this->assertCount(1, $parsed['alternatives']);
+        $this->assertSame('Analytical Engine', $parsed['alternatives'][0]['name']);
+        $this->assertSame('thing', $parsed['alternatives'][0]['type']);
+    }
 } 

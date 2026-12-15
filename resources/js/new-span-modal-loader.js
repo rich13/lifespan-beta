@@ -65,14 +65,4 @@ $(function () {
         return loadPromise;
     }
 
-    function showNewSpanModal() {
-        return ensureNewSpanModal().then(function () {
-            $('#newSpanModal').modal('show');
-        });
-    }
-
-    $(document).on('click', '#new-span-btn, #mobile-new-span-btn', function (e) {
-        e.preventDefault();
-        showNewSpanModal();
-    });
 });

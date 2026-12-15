@@ -41,6 +41,7 @@ class NewSpanModalDeferredLoadTest extends TestCase
         $auth->assertOk();
         $auth->assertDontSee('id="newSpanModal"', false);
         $auth->assertSee('id="new-span-btn"', false);
+        $auth->assertSee('href="' . route('spans.create') . '"', false);
         $auth->assertViewMissing('spanTypes');
     }
 

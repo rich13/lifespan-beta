@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Connection;
 use App\Models\Span;
 use App\Models\User;
 use Illuminate\Support\Facades\Log;
@@ -313,7 +314,11 @@ YAML;
         $this->assertContains('Oxford', $allEffectNames);
 
         // Targets that do not already exist should be listed as created
-        $existingTargetNames = Span::whereIn('name', ['Radiohead', 'Oxford'])->pluck('name')->all();
+        $existingTargetNames = Span::query()
+            ->whereIn('name', ['Radiohead', 'Oxford'])
+            ->viewableBy($user)
+            ->pluck('name')
+            ->all();
         $createdNames = collect($data['span_effects']['created'])->pluck('name')->all();
         foreach (['Radiohead', 'Oxford'] as $targetName) {
             if (in_array($targetName, $existingTargetNames, true)) {
@@ -722,6 +727,251 @@ YAML;
         ]);
     }
 
+    public function test_event_participation_is_previewed_and_imported_with_the_person_as_subject(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $event = Span::factory()->create([
+            'name' => "Peasants' Revolt",
+            'type_id' => 'event',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+            'metadata' => ['subtype' => 'historical'],
+        ]);
+
+        $yaml = <<<'YAML'
+name: "Peasants' Revolt"
+type: event
+start: '1381-05-30'
+end: '1381-11'
+description: 'Major uprising across England'
+metadata:
+  subtype: historical
+connections:
+  participation:
+    - name: 'Jack Straw'
+      type: person
+      start: '1381'
+      end: '1381'
+  located:
+    - name: 'England'
+      type: place
+      start: '1381'
+YAML;
+
+        $preview = $this->postJson("/spans/{$event->id}/improve/preview", [
+            'ai_yaml' => $yaml,
+        ]);
+
+        $preview->assertStatus(200);
+        $data = $preview->json();
+        $jack = collect($data['span_effects']['updated'] ?? [])
+            ->merge($data['span_effects']['created'] ?? [])
+            ->firstWhere('name', 'Jack Straw');
+
+        $this->assertNotNull($jack);
+        $this->assertSame('Jack Straw', $jack['card']['subject']['name'] ?? null);
+        $this->assertSame('person', $jack['card']['subject']['type'] ?? null);
+        $this->assertSame('participated in', $jack['card']['predicate']['label'] ?? null);
+        $this->assertSame('participation', $jack['card']['predicate']['type_id'] ?? null);
+        $this->assertSame("Peasants' Revolt", $jack['card']['object']['name'] ?? null);
+        $this->assertSame($event->id, $jack['card']['object']['id'] ?? null);
+
+        $apply = $this->postJson("/spans/{$event->id}/improve", [
+            'ai_yaml' => $yaml,
+        ]);
+        $apply->assertStatus(200)->assertJson(['success' => true]);
+
+        $jackSpan = Span::where('name', 'Jack Straw')->where('type_id', 'person')->first();
+        $england = Span::where('name', 'England')->where('type_id', 'place')->first();
+        $this->assertNotNull($jackSpan);
+        $this->assertNotNull($england);
+
+        $this->assertDatabaseHas('connections', [
+            'parent_id' => $jackSpan->id,
+            'child_id' => $event->id,
+            'type_id' => 'participation',
+        ]);
+        $this->assertDatabaseMissing('connections', [
+            'parent_id' => $event->id,
+            'child_id' => $jackSpan->id,
+            'type_id' => 'participation',
+        ]);
+        $this->assertDatabaseHas('connections', [
+            'parent_id' => $event->id,
+            'child_id' => $england->id,
+            'type_id' => 'located',
+        ]);
+    }
+
+    public function test_person_participation_keeps_the_person_as_subject(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $person = Span::factory()->create([
+            'name' => 'Jack Straw',
+            'type_id' => 'person',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+            'metadata' => ['subtype' => 'public_figure'],
+        ]);
+
+        $yaml = <<<'YAML'
+name: 'Jack Straw'
+type: person
+start: '1381'
+metadata:
+  subtype: public_figure
+connections:
+  participation:
+    - name: "Peasants' Revolt"
+      type: event
+      start: '1381'
+      end: '1381'
+YAML;
+
+        $response = $this->postJson("/spans/{$person->id}/improve", [
+            'ai_yaml' => $yaml,
+        ]);
+        $response->assertStatus(200)->assertJson(['success' => true]);
+
+        $event = Span::where('name', "Peasants' Revolt")->where('type_id', 'event')->first();
+        $this->assertNotNull($event);
+        $this->assertDatabaseHas('connections', [
+            'parent_id' => $person->id,
+            'child_id' => $event->id,
+            'type_id' => 'participation',
+        ]);
+    }
+
+    public function test_thing_creator_is_imported_as_the_subject_of_created(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $film = Span::factory()->create([
+            'name' => 'Dr Strangelove',
+            'type_id' => 'thing',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+            'metadata' => ['subtype' => 'film', 'creator' => 'Stanley Kubrick'],
+        ]);
+
+        $yaml = <<<'YAML'
+name: 'Dr Strangelove'
+type: thing
+start: '1964'
+metadata:
+  subtype: film
+  creator: 'Stanley Kubrick'
+connections:
+  created:
+    - name: 'Stanley Kubrick'
+      type: person
+      start: '1963'
+      end: '1964'
+YAML;
+
+        $preview = $this->postJson("/spans/{$film->id}/improve/preview", [
+            'ai_yaml' => $yaml,
+        ]);
+        $preview->assertStatus(200);
+        $kubrick = collect($preview->json('span_effects.created') ?? [])
+            ->firstWhere('name', 'Stanley Kubrick');
+        $this->assertNotNull($kubrick);
+        $this->assertSame('Stanley Kubrick', $kubrick['card']['subject']['name'] ?? null);
+        $this->assertSame('created', $kubrick['card']['predicate']['label'] ?? null);
+        $this->assertSame('Dr Strangelove', $kubrick['card']['object']['name'] ?? null);
+
+        $apply = $this->postJson("/spans/{$film->id}/improve", [
+            'ai_yaml' => $yaml,
+        ]);
+        $apply->assertStatus(200)->assertJson(['success' => true]);
+
+        $person = Span::where('name', 'Stanley Kubrick')->where('type_id', 'person')->first();
+        $this->assertNotNull($person);
+        $this->assertDatabaseHas('connections', [
+            'parent_id' => $person->id,
+            'child_id' => $film->id,
+            'type_id' => 'created',
+        ]);
+    }
+
+    public function test_reimport_corrects_a_reversed_participation_connection(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $event = Span::factory()->create([
+            'name' => "Peasants' Revolt",
+            'type_id' => 'event',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+            'metadata' => ['subtype' => 'historical'],
+        ]);
+        $person = Span::factory()->create([
+            'name' => 'Jack Straw',
+            'type_id' => 'person',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+        ]);
+        $connectionSpan = Span::factory()->create([
+            'name' => "Peasants' Revolt participated in Jack Straw",
+            'type_id' => 'connection',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+        ]);
+        $connection = Connection::create([
+            'parent_id' => $event->id,
+            'child_id' => $person->id,
+            'type_id' => 'participation',
+            'connection_span_id' => $connectionSpan->id,
+        ]);
+
+        $yaml = <<<'YAML'
+name: "Peasants' Revolt"
+type: event
+start: '1381'
+metadata:
+  subtype: historical
+connections:
+  participation:
+    - name: 'Jack Straw'
+      type: person
+      start: '1381'
+      end: '1381'
+YAML;
+
+        $response = $this->postJson("/spans/{$event->id}/improve", [
+            'ai_yaml' => $yaml,
+        ]);
+        $response->assertStatus(200)->assertJson(['success' => true]);
+
+        $connection->refresh();
+        $connectionSpan->refresh();
+        $this->assertSame($person->id, $connection->parent_id);
+        $this->assertSame($event->id, $connection->child_id);
+        $this->assertSame("Jack Straw participated in Peasants' Revolt", $connectionSpan->name);
+        $this->assertSame(1, Connection::query()
+            ->where('type_id', 'participation')
+            ->where('parent_id', $person->id)
+            ->where('child_id', $event->id)
+            ->count());
+        $this->assertSame(0, Connection::query()
+            ->where('type_id', 'participation')
+            ->where('parent_id', $event->id)
+            ->where('child_id', $person->id)
+            ->count());
+    }
+
     /**
      * Test that the supportsAiImprovement method correctly identifies supported span types
      */
@@ -797,5 +1047,139 @@ YAML;
         $this->actingAs($otherUser);
 
         $this->get(route('spans.improve', $span))->assertStatus(403);
+    }
+
+    public function test_preview_orients_band_members_with_the_person_as_subject(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $band = Span::factory()->create([
+            'name' => 'Harbour Band Member Direction',
+            'type_id' => 'band',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+        ]);
+
+        $improvedYaml = <<<'YAML'
+name: 'Harbour Band Member Direction'
+type: band
+start: '1971'
+connections:
+  membership:
+    - name: 'Harbour Band Person'
+      type: person
+      start: '1971'
+YAML;
+
+        $response = $this->postJson("/spans/{$band->id}/improve/preview", [
+            'ai_yaml' => $improvedYaml,
+        ]);
+
+        $response->assertStatus(200);
+        $member = collect($response->json('span_effects.created'))
+            ->firstWhere('name', 'Harbour Band Person');
+        $this->assertNotNull($member);
+        $this->assertSame('Harbour Band Person', $member['card']['subject']['name'] ?? null);
+        $this->assertSame('person', $member['card']['subject']['type'] ?? null);
+        $this->assertSame('Harbour Band Member Direction', $member['card']['object']['name'] ?? null);
+        $this->assertSame('band', $member['card']['object']['type'] ?? null);
+        $this->assertSame('was member of', $member['card']['predicate']['label'] ?? null);
+    }
+
+    public function test_preview_orients_members_when_a_person_record_is_corrected_to_a_band(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $band = Span::factory()->create([
+            'name' => 'Misfiled Band Member Direction',
+            'type_id' => 'person',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+        ]);
+
+        $improvedYaml = <<<'YAML'
+name: 'Misfiled Band Member Direction'
+type: band
+start: '1971'
+connections:
+  membership:
+    - name: 'Misfiled Band Person'
+      type: person
+      start: '1971'
+YAML;
+
+        $response = $this->postJson("/spans/{$band->id}/improve/preview", [
+            'ai_yaml' => $improvedYaml,
+        ]);
+
+        $response->assertStatus(200);
+        $subject = collect($response->json('span_effects.updated'))->firstWhere('role', 'subject');
+        $this->assertSame('band', $subject['card']['span']['type'] ?? null);
+        $member = collect($response->json('span_effects.created'))
+            ->firstWhere('name', 'Misfiled Band Person');
+        $this->assertNotNull($member);
+        $this->assertSame('Misfiled Band Person', $member['card']['subject']['name'] ?? null);
+        $this->assertSame('person', $member['card']['subject']['type'] ?? null);
+        $this->assertSame('Misfiled Band Member Direction', $member['card']['object']['name'] ?? null);
+        $this->assertSame('band', $member['card']['object']['type'] ?? null);
+        $this->assertSame('was member of', $member['card']['predicate']['label'] ?? null);
+    }
+
+    public function test_applying_a_band_correction_stores_the_person_as_the_member(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $band = Span::factory()->create([
+            'name' => 'Applied Band Member Direction',
+            'type_id' => 'person',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+            'start_year' => null,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+        ]);
+
+        $improvedYaml = <<<'YAML'
+name: 'Applied Band Member Direction'
+type: band
+start: '1971'
+connections:
+  membership:
+    - name: 'Applied Band Person'
+      type: person
+      start: '1971'
+YAML;
+
+        $response = $this->postJson("/spans/{$band->id}/improve", [
+            'ai_yaml' => $improvedYaml,
+        ]);
+
+        $response->assertStatus(200);
+
+        $band->refresh();
+        $this->assertSame('band', $band->type_id);
+
+        $member = Span::where('name', 'Applied Band Person')->where('type_id', 'person')->first();
+        $this->assertNotNull($member);
+
+        $this->assertDatabaseHas('connections', [
+            'parent_id' => $member->id,
+            'child_id' => $band->id,
+            'type_id' => 'membership',
+        ]);
+        $this->assertDatabaseMissing('connections', [
+            'parent_id' => $band->id,
+            'child_id' => $member->id,
+            'type_id' => 'membership',
+        ]);
     }
 }

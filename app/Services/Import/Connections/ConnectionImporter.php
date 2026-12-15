@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\Span;
 use App\Models\Connection;
 use App\Models\ConnectionType;
+use App\Services\ConnectableSpanMatcher;
 use Illuminate\Support\Facades\Log;
 
 class ConnectionImporter
@@ -32,11 +33,12 @@ class ConnectionImporter
         ?array $dates = null,
         ?array $metadata = null
     ): Span {
-        // First try to find an existing span with this name and type (case insensitive)
-        $span = Span::where('name', 'ILIKE', $name)
-            ->where('type_id', $type)
-            ->first();
-            
+        $span = app(ConnectableSpanMatcher::class)->find(
+            $name,
+            $type,
+            auth()->user() ?? $this->user
+        );
+
         if (!$span) {
             // Create a new span if none exists
             $span = Span::create([

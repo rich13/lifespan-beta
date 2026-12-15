@@ -15,6 +15,16 @@ use Illuminate\Support\Facades\Auth;
 
 <script>
 $(document).ready(function() {
+    // The bundled loader used to open the New overlay. Capture the click first so
+    // the New links navigate to the create page even before assets are rebuilt.
+    document.addEventListener('click', function (event) {
+        const link = event.target.closest('#new-span-btn, #mobile-new-span-btn');
+        if (!link || !link.getAttribute('href')) {
+            return;
+        }
+        event.stopImmediatePropagation();
+    }, true);
+
     // Global keyboard shortcuts for action buttons
     $(document).on('keydown', function(e) {
         // Check for Cmd+K (Mac) or Ctrl+K (Windows/Linux) - New Span

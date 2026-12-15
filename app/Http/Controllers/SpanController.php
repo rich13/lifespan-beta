@@ -20,8 +20,10 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\DB;
 use App\Models\SpanType;
 use App\Models\ConnectionType;
+use App\Jobs\ImportMusicBrainzJob;
 use App\Services\YamlSpanService;
 use App\Services\AiYamlCreatorService;
+use App\Services\MusicBrainzImportService;
 use App\Services\ConfigurableStoryGeneratorService;
 use App\Services\RouteReservationService;
 use App\Services\YamlValidationService;
@@ -299,9 +301,203 @@ class SpanController extends Controller
         $this->authorize('create', Span::class);
         
         $user = Auth::user();
-        $spanTypes = DB::table('span_types')->get();
-        
-        return view('spans.create', compact('user', 'spanTypes'));
+        $spanTypes = DB::table('span_types')->orderBy('name')->get();
+        $aiSpanTypes = ['person', 'organisation', 'place', 'event', 'thing', 'band'];
+
+        return view('spans.create', compact('user', 'spanTypes', 'aiSpanTypes'));
+    }
+
+    /**
+     * Preview spans that would be created from AI YAML. Nothing is saved.
+     */
+    public function previewCreation(Request $request)
+    {
+        $this->authorize('create', Span::class);
+
+        $validated = $request->validate([
+            'ai_yaml' => 'required|string',
+        ]);
+
+        $yamlService = app(YamlSpanService::class);
+        $validationResult = $yamlService->yamlToSpanDataForPreview($validated['ai_yaml']);
+
+        if (!$validationResult['success']) {
+            $errorMessage = 'Failed to validate AI data';
+            if (!empty($validationResult['errors'])) {
+                $errorMessage .= ': ' . implode(', ', $validationResult['errors']);
+            }
+
+            return response()->json([
+                'success' => false,
+                'error' => $errorMessage,
+            ], 422);
+        }
+
+        $data = $validationResult['data'];
+        $existing = null;
+        if (!empty($data['name']) && !empty($data['type'])) {
+            $existingSpan = $yamlService->findExistingSpan($data['name'], $data['type']);
+            if ($existingSpan) {
+                $existing = [
+                    'id' => $existingSpan->id,
+                    'name' => $existingSpan->name,
+                    'type' => $existingSpan->type_id,
+                    'url' => route('spans.show', $existingSpan),
+                    'improve_url' => AiYamlCreatorService::supportsAiImprovement($existingSpan->type_id)
+                        ? route('spans.improve', $existingSpan)
+                        : null,
+                ];
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'span_effects' => $yamlService->summariseCreationEffects($data),
+            'parsed' => [
+                'name' => $data['name'] ?? null,
+                'type' => $data['type'] ?? null,
+                'state' => $data['state'] ?? 'placeholder',
+                'start' => $data['start'] ?? null,
+                'end' => $data['end'] ?? null,
+            ],
+            'existing_span' => $existing,
+            'import_discography' => app(MusicBrainzImportService::class)->researchIndicatesMusicArtist($data),
+        ]);
+    }
+
+    /**
+     * Say which suggested names already exist as spans the user can see.
+     * Nothing is saved.
+     */
+    public function existingForCreation(Request $request)
+    {
+        $this->authorize('create', Span::class);
+
+        $validated = $request->validate([
+            'candidates' => 'required|array|min:1|max:20',
+            'candidates.*.name' => 'required|string|max:255',
+            'candidates.*.type' => 'nullable|string|max:64',
+        ]);
+
+        $user = Auth::user();
+        $names = collect($validated['candidates'])
+            ->map(fn (array $candidate) => trim($candidate['name']))
+            ->filter()
+            ->unique(fn (string $name) => mb_strtolower($name))
+            ->values();
+
+        $spans = $names->isEmpty()
+            ? collect()
+            : Span::query()
+            ->viewableBy($user)
+            ->where(function ($query) use ($names) {
+                foreach ($names as $name) {
+                    $query->orWhere('name', 'ilike', $this->escapeLike($name));
+                }
+            })
+            ->get();
+
+        $matches = [];
+        foreach ($validated['candidates'] as $candidate) {
+            $name = trim($candidate['name']);
+            $type = trim((string) ($candidate['type'] ?? ''));
+            $named = $spans->filter(function (Span $span) use ($name) {
+                return mb_strtolower($span->name) === mb_strtolower($name);
+            })->sortBy(function (Span $span) use ($type) {
+                if ($type !== '' && $span->type_id === $type) {
+                    return 0;
+                }
+                if (AiYamlCreatorService::supportsAiImprovement($span->type_id)) {
+                    return 1;
+                }
+
+                return 2;
+            });
+            $span = $named->first();
+
+            if (!$span) {
+                $matches[] = [
+                    'name' => $name,
+                    'type' => $type !== '' ? $type : null,
+                    'exists' => false,
+                ];
+                continue;
+            }
+
+            $canImprove = $user->can('update', $span)
+                && AiYamlCreatorService::supportsAiImprovement($span->type_id);
+
+            $matches[] = [
+                'name' => $name,
+                'type' => $type !== '' ? $type : null,
+                'exists' => true,
+                'span' => [
+                    'id' => $span->id,
+                    'name' => $span->name,
+                    'type' => $span->type_id,
+                    'url' => route('spans.show', $span),
+                    'improve_url' => $canImprove ? route('spans.improve', $span) : null,
+                ],
+            ];
+        }
+
+        return response()->json([
+            'matches' => $matches,
+        ]);
+    }
+
+    /**
+     * Look up a musician on MusicBrainz while research is running. Nothing is saved.
+     */
+    public function musicbrainzForCreation(Request $request)
+    {
+        $this->authorize('create', Span::class);
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'type' => 'required|string|in:person,band',
+        ]);
+
+        try {
+            $probe = new Span([
+                'name' => $validated['name'],
+                'type_id' => $validated['type'],
+            ]);
+            $decision = app(MusicBrainzImportService::class)->resolveArtistMatch($probe);
+        } catch (\Throwable $e) {
+            Log::warning('MusicBrainz lookup during span creation failed', [
+                'name' => $validated['name'],
+                'type' => $validated['type'],
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'matched' => false,
+            ]);
+        }
+
+        if (($decision['status'] ?? '') !== 'matched' || empty($decision['artist']['id'])) {
+            return response()->json([
+                'matched' => false,
+                'status' => $decision['status'] ?? 'unmatched',
+            ]);
+        }
+
+        $artist = $decision['artist'];
+
+        return response()->json([
+            'matched' => true,
+            'artist' => [
+                'id' => $artist['id'],
+                'name' => $artist['name'] ?? $validated['name'],
+                'disambiguation' => $artist['disambiguation'] ?? null,
+            ],
+        ]);
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
     }
 
     /**
@@ -720,27 +916,14 @@ class SpanController extends Controller
                         'message' => 'A span with this name and type already exists. Confirm to merge AI data.'
                     ]);
                 } else {
-                    // Apply the merge
-                    $applyResult = $yamlService->applyMergedYamlToSpan($existingSpan, $mergedData);
-                    if ($applyResult['success']) {
-                        // Clear AI cache for this person so future generations include the new data
-                        $this->clearAiCacheForPerson($validated['name']);
-                        
-                        // Explicitly clear timeline caches for the updated span
-                        $existingSpan->clearTimelineCaches();
-                        
-                        return response()->json([
-                            'success' => true,
-                            'span_id' => $existingSpan->id,
-                            'span' => $existingSpan,
-                            'message' => 'Existing span updated with AI data.'
-                        ]);
-                    } else {
-                        return response()->json([
-                            'success' => false,
-                            'error' => $applyResult['message']
-                        ], 500);
-                    }
+                    return $this->finishAiYamlStore(
+                        $request,
+                        $existingSpan,
+                        $yamlService,
+                        $mergedData,
+                        true,
+                        $validated['name']
+                    );
                 }
             }
 
@@ -755,24 +938,14 @@ class SpanController extends Controller
             ]);
             $span->save();
 
-            $result = $yamlService->applyYamlToSpan($span, $validationResult['data']);
-            if (!$result['success']) {
-                $span->delete();
-                return response()->json([
-                    'success' => false,
-                    'error' => 'Failed to apply AI data: ' . $result['message']
-                ], 422);
-            }
-
-            // Clear timeline caches for the new span
-            $span->clearTimelineCaches();
-
-            return response()->json([
-                'success' => true,
-                'span_id' => $span->id,
-                'span' => $span,
-                'message' => 'New span created with AI data.'
-            ]);
+            return $this->finishAiYamlStore(
+                $request,
+                $span,
+                $yamlService,
+                $validationResult['data'],
+                false,
+                $validated['name']
+            );
 
         } catch (\Exception $e) {
             Log::error('Failed to create span with AI YAML', [
@@ -786,6 +959,133 @@ class SpanController extends Controller
                 'error' => 'Failed to create span: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Apply AI YAML to a span, optionally streaming a line of progress for each preview item.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function finishAiYamlStore(
+        Request $request,
+        Span $span,
+        \App\Services\YamlSpanService $yamlService,
+        array $data,
+        bool $merging,
+        string $name
+    ) {
+        $apply = function (?callable $onProgress) use ($request, $span, $yamlService, $data, $merging, $name) {
+            $result = $merging
+                ? $yamlService->applyMergedYamlToSpan($span, $data, $onProgress)
+                : $yamlService->applyYamlToSpan($span, $data, $onProgress);
+
+            if (!$result['success']) {
+                if (!$merging) {
+                    $span->delete();
+                }
+
+                return [
+                    'success' => false,
+                    'error' => $merging
+                        ? ($result['message'] ?? 'Failed to update the span.')
+                        : 'Failed to apply AI data: ' . ($result['message'] ?? 'unknown error'),
+                    'status' => $merging ? 500 : 422,
+                ];
+            }
+
+            if ($merging) {
+                $this->clearAiCacheForPerson($name);
+            }
+            $span->clearTimelineCaches();
+            $this->queueMusicBrainzDiscography($request, $span);
+
+            return [
+                'success' => true,
+                'span_id' => $span->id,
+                'span' => $span,
+                'message' => $merging
+                    ? 'Existing span updated with AI data.'
+                    : 'New span created with AI data.',
+            ];
+        };
+
+        if (!$request->boolean('stream')) {
+            $payload = $apply(null);
+            $status = $payload['status'] ?? 200;
+            unset($payload['status']);
+
+            return response()->json($payload, $status);
+        }
+
+        if (class_exists(\Barryvdh\Debugbar\Facades\Debugbar::class)) {
+            \Barryvdh\Debugbar\Facades\Debugbar::disable();
+        }
+
+        return response()->stream(function () use ($apply, $name) {
+            $send = function (array $payload): void {
+                echo json_encode($payload, JSON_UNESCAPED_UNICODE) . "\n";
+                if (!app()->runningUnitTests() && ob_get_level() > 0) {
+                    ob_flush();
+                }
+                flush();
+            };
+
+            $send(['event' => 'start']);
+
+            try {
+                $payload = $apply(function (array $item) use ($send) {
+                    $send($item);
+                });
+                if (!$payload['success']) {
+                    $send([
+                        'event' => 'error',
+                        'message' => $payload['error'] ?? 'Failed to create the span.',
+                    ]);
+                    return;
+                }
+                $send([
+                    'event' => 'complete',
+                    'span_id' => $payload['span_id'],
+                ]);
+            } catch (\Throwable $e) {
+                Log::error('Failed to create span with AI YAML', [
+                    'error' => $e->getMessage(),
+                    'name' => $name,
+                ]);
+                $send([
+                    'event' => 'error',
+                    'message' => 'Failed to create span: ' . $e->getMessage(),
+                ]);
+            }
+        }, 200, [
+            'Content-Type' => 'application/x-ndjson; charset=UTF-8',
+            'Cache-Control' => 'no-cache, no-store',
+            'X-Accel-Buffering' => 'no',
+        ]);
+    }
+
+    private function queueMusicBrainzDiscography(Request $request, Span $span): void
+    {
+        if (!in_array($span->type_id, ['person', 'band'], true)) {
+            return;
+        }
+
+        $mbid = trim((string) $request->input('musicbrainz_id', ''));
+        if (!Str::isUuid($mbid)) {
+            return;
+        }
+
+        $user = $request->user();
+        if (!$user) {
+            return;
+        }
+
+        app(MusicBrainzImportService::class)->stampMusicBrainzMatch($span, [
+            'id' => $mbid,
+            'name' => $span->name,
+        ]);
+        ImportMusicBrainzJob::releaseUniquenessFor($user->id);
+        ImportMusicBrainzJob::dispatch($user->id, $span->id)->afterResponse();
     }
 
     /**

@@ -330,6 +330,9 @@ Route::middleware('web')->group(function () {
 
             Route::get('/shared-with-me', [SpanController::class, 'sharedWithMe'])->name('spans.shared-with-me');
             Route::get('/create', [SpanController::class, 'create'])->name('spans.create');
+            Route::post('/create/preview', [SpanController::class, 'previewCreation'])->name('spans.create.preview')->middleware('timeout.prevention');
+            Route::post('/create/existing', [SpanController::class, 'existingForCreation'])->name('spans.create.existing');
+            Route::post('/create/musicbrainz', [SpanController::class, 'musicbrainzForCreation'])->name('spans.create.musicbrainz');
             Route::post('/', [SpanController::class, 'store'])->name('spans.store');
             Route::get('/{span}/edit', [SpanController::class, 'edit'])->name('spans.edit');
             Route::post('/{span}/connection/swap-family-ends', [SpanController::class, 'swapFamilyConnectionEnds'])
@@ -1188,6 +1191,7 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
         
         // AI YAML Generator for authenticated users (for modal use)
         Route::post('/ai-yaml-generator/generate', [\App\Http\Controllers\AiYamlController::class, 'generateYaml'])->name('ai-yaml-generator.generate');
+        Route::post('/ai-yaml-generator/identify', [\App\Http\Controllers\AiYamlController::class, 'identifySpan'])->name('ai-yaml-generator.identify');
         Route::post('/ai-yaml-generator/improve', [\App\Http\Controllers\AiYamlController::class, 'improveYaml'])->name('ai-yaml-generator.improve');
 
         // Groups timeline routes (public-facing, not in settings)

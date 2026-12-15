@@ -915,7 +915,7 @@ class YamlSpanService
     /**
      * Apply validated YAML data to a span (writes to database)
      */
-    public function applyYamlToSpan(Span $span, array $validatedData): array
+    public function applyYamlToSpan(Span $span, array $validatedData, ?callable $onProgress = null): array
     {
         try {
             DB::beginTransaction();
@@ -939,9 +939,17 @@ class YamlSpanService
                 'access_level' => $validatedData['access_level'] ?? $span->access_level,
             ]);
 
+            $this->reportCreationProgress(
+                $onProgress,
+                'done',
+                'subject',
+                (string) $span->name,
+                (string) $span->type_id
+            );
+
             // Handle connections if present
             if (isset($validatedData['connections'])) {
-                $this->updateConnections($span, $validatedData['connections']);
+                $this->updateConnections($span, $validatedData['connections'], $onProgress);
             }
             
             DB::commit();
@@ -1300,16 +1308,59 @@ class YamlSpanService
                         $connectionList = $data['connections'][$connectionType];
                     }
 
-                    foreach ($connectionList as &$connection) {
-                        if (is_array($connection)) {
-                            $this->normalizeDiscreteDateFieldsToYaml($connection);
+                    $kept = [];
+                    foreach ($connectionList as $connection) {
+                        if (!is_array($connection)) {
+                            $kept[] = $connection;
+                            continue;
+                        }
+                        $this->normalizeDiscreteDateFieldsToYaml($connection);
+                        if ($this->keepConnectionAfterSubtypeNormalisation($connection)) {
+                            $kept[] = $connection;
                         }
                     }
-                    unset($connection);
+                    $connectionList = $kept;
+                    $data['connections'][$connectionType] = $kept;
                 }
             }
             unset($connectionList);
         }
+    }
+
+    /**
+     * A connection cannot carry subtype. Musical works are omitted so MusicBrainz
+     * can import them. Any other subtype is stored on the connected span's metadata.
+     */
+    private function keepConnectionAfterSubtypeNormalisation(array &$connection): bool
+    {
+        if (!array_key_exists('subtype', $connection)) {
+            return true;
+        }
+
+        $subtype = $connection['subtype'];
+        unset($connection['subtype']);
+        if (!is_string($subtype)) {
+            return true;
+        }
+
+        $subtype = strtolower(trim($subtype));
+        if ($subtype === '') {
+            return true;
+        }
+
+        $musical = ['album', 'track', 'song', 'single', 'ep', 'recording', 'release', 'mixtape'];
+        if (in_array($subtype, $musical, true)) {
+            return false;
+        }
+
+        if (!isset($connection['metadata']) || !is_array($connection['metadata'])) {
+            $connection['metadata'] = [];
+        }
+        if (!isset($connection['metadata']['subtype']) || $connection['metadata']['subtype'] === '') {
+            $connection['metadata']['subtype'] = $subtype;
+        }
+
+        return true;
     }
 
     /**
@@ -1596,7 +1647,7 @@ class YamlSpanService
     /**
      * Update connections for a span
      */
-    public function updateConnections(Span $span, array $connectionsData): void
+    public function updateConnections(Span $span, array $connectionsData, ?callable $onProgress = null): void
     {
         $connectionImporter = new ConnectionImporter($span->owner);
         
@@ -1609,6 +1660,8 @@ class YamlSpanService
                 if (!is_array($connectionData) || !isset($connectionData['name'], $connectionData['type'])) {
                     continue;
                 }
+
+                $actualConnectionType = (string) $connectionType;
                 
                 try {
                     // Handle incoming connections
@@ -1637,12 +1690,25 @@ class YamlSpanService
                     if (isset($connectionData['connection_id'])) {
                         $existingConnection = Connection::find($connectionData['connection_id']);
                         if ($existingConnection) {
+                            // A previous import may have stored the subject and object
+                            // the wrong way round. Correct that before updating dates.
+                            $this->orientStoredConnection($existingConnection);
+
                             // Update existing connection
                             $this->updateExistingConnection($existingConnection, $dates, $metadata, $span->owner_id);
+
+                            $this->reportCreationProgress(
+                                $onProgress,
+                                'done',
+                                'connection_target',
+                                (string) $connectionData['name'],
+                                (string) $connectionData['type'],
+                                $actualConnectionType
+                            );
                             
                             // Process nested connections for existing connection
                             if (isset($connectionData['nested_connections'])) {
-                                $this->processNestedConnections($existingConnection, $connectionData['nested_connections'], $connectionImporter);
+                                $this->processNestedConnections($existingConnection, $connectionData['nested_connections'], $connectionImporter, $onProgress);
                             }
                             continue;
                         }
@@ -1730,10 +1796,19 @@ class YamlSpanService
                         $dates,
                         $metadata
                     );
+
+                    $this->reportCreationProgress(
+                        $onProgress,
+                        'done',
+                        'connection_target',
+                        (string) $connectedSpan->name,
+                        (string) $connectedSpan->type_id,
+                        $actualConnectionType
+                    );
                     
                     // Process nested connections if present
                     if (isset($connectionData['nested_connections'])) {
-                        $this->processNestedConnections($newConnection, $connectionData['nested_connections'], $connectionImporter);
+                        $this->processNestedConnections($newConnection, $connectionData['nested_connections'], $connectionImporter, $onProgress);
                     }
                     
                     Log::info('YAML connection processed', [
@@ -1751,6 +1826,29 @@ class YamlSpanService
                         'connection_data' => $connectionData,
                         'error' => $e->getMessage()
                     ]);
+                    $this->reportCreationProgress(
+                        $onProgress,
+                        'failed',
+                        'connection_target',
+                        (string) ($connectionData['name'] ?? ''),
+                        (string) ($connectionData['type'] ?? ''),
+                        $actualConnectionType ?? $connectionType,
+                        $e->getMessage()
+                    );
+                    foreach ($connectionData['nested_connections'] ?? [] as $nested) {
+                        if (!is_array($nested) || empty($nested['target_name'])) {
+                            continue;
+                        }
+                        $this->reportCreationProgress(
+                            $onProgress,
+                            'failed',
+                            'connection_target',
+                            (string) $nested['target_name'],
+                            (string) ($nested['target_type'] ?? ''),
+                            isset($nested['type']) ? (string) $nested['type'] : null,
+                            $e->getMessage()
+                        );
+                    }
                     // Continue processing other connections instead of failing completely
                 }
             }
@@ -1760,7 +1858,7 @@ class YamlSpanService
     /**
      * Process nested connections for a given connection
      */
-    private function processNestedConnections(Connection $connection, array $nestedConnections, ConnectionImporter $connectionImporter): void
+    private function processNestedConnections(Connection $connection, array $nestedConnections, ConnectionImporter $connectionImporter, ?callable $onProgress = null): void
     {
         $connectionSpan = $connection->connectionSpan;
         if (!$connectionSpan) {
@@ -1826,6 +1924,15 @@ class YamlSpanService
                     null, // No dates for nested connections by default
                     []
                 );
+
+                $this->reportCreationProgress(
+                    $onProgress,
+                    'done',
+                    'connection_target',
+                    (string) $targetSpan->name,
+                    (string) $targetSpan->type_id,
+                    (string) $nestedConnectionData['type']
+                );
                 
                 Log::info('Nested connection created', [
                     'parent_connection_id' => $connection->id,
@@ -1840,6 +1947,15 @@ class YamlSpanService
                     'nested_data' => $nestedConnectionData,
                     'error' => $e->getMessage()
                 ]);
+                $this->reportCreationProgress(
+                    $onProgress,
+                    'failed',
+                    'connection_target',
+                    (string) ($nestedConnectionData['target_name'] ?? ''),
+                    (string) ($nestedConnectionData['target_type'] ?? ''),
+                    isset($nestedConnectionData['type']) ? (string) $nestedConnectionData['type'] : null,
+                    $e->getMessage()
+                );
                 // Continue processing other nested connections
             }
         }
@@ -1889,6 +2005,39 @@ class YamlSpanService
     }
     
     /**
+     * Tell the create page which preview item has just been saved.
+     */
+    private function reportCreationProgress(
+        ?callable $onProgress,
+        string $status,
+        string $role,
+        string $name,
+        string $type,
+        ?string $connectionType = null,
+        ?string $message = null
+    ): void {
+        if ($onProgress === null || $name === '' || $type === '') {
+            return;
+        }
+
+        $onProgress([
+            'event' => 'item',
+            'status' => $status,
+            'role' => $role,
+            'name' => $name,
+            'type' => $type,
+            'connection_type' => $connectionType,
+            'key' => $this->creationProgressKey($role, $name, $type, $connectionType),
+            'message' => $message,
+        ]);
+    }
+
+    public function creationProgressKey(string $role, string $name, string $type, ?string $connectionType = null): string
+    {
+        return mb_strtolower(trim($role) . '|' . trim($name) . '|' . trim($type) . '|' . trim((string) $connectionType));
+    }
+
+    /**
      * Map YAML connection types to database connection types
      */
     private function mapConnectionType(string $yamlConnectionType): string
@@ -1901,7 +2050,11 @@ class YamlSpanService
     }
     
     /**
-     * Determine parent/child relationship based on connection type and context
+     * Determine parent/child relationship based on connection type and context.
+     *
+     * Allowed subject/object types win when only one direction is valid. An event
+     * YAML that lists people under participation is stored as
+     * "{person} participated in {event}", even though the group is not marked incoming.
      */
     private function determineConnectionDirection(Span $mainSpan, Span $connectedSpan, string $connectionType, string $yamlConnectionType, bool $isIncoming = false): array
     {
@@ -1913,15 +2066,126 @@ class YamlSpanService
                 return [$mainSpan, $connectedSpan]; // Parent -> Child
             }
         }
-        
-        // For incoming connections, the connected span is the parent and main span is the child
-        if ($isIncoming) {
-            return [$connectedSpan, $mainSpan]; // Connected span -> Main span
+
+        $incoming = $this->connectionIsIncoming(
+            $mainSpan->type_id,
+            $connectedSpan->type_id,
+            $connectionType,
+            $isIncoming
+        );
+
+        if ($incoming) {
+            return [$connectedSpan, $mainSpan];
         }
-        
-        // For outgoing connections, use the main span as parent by default
-        // This matches the YAML export structure where outgoing connections are listed
+
         return [$mainSpan, $connectedSpan];
+    }
+
+    /**
+     * Whether the span being edited is the object of this connection.
+     *
+     * When the schema allows only one direction, that direction is used.
+     * When both directions are allowed (or the type is unconstrained), the
+     * YAML key's _incoming suffix is kept.
+     */
+    private function connectionIsIncoming(
+        string $mainSpanType,
+        string $connectedSpanType,
+        string $connectionType,
+        bool $declaredIncoming
+    ): bool {
+        $type = ConnectionType::find($connectionType);
+        if (!$type) {
+            return $declaredIncoming;
+        }
+
+        $allowedParents = $type->getAllowedSubjectTypes();
+        $allowedChildren = $type->getAllowedObjectTypes();
+        if ($allowedParents === [] || $allowedChildren === []) {
+            return $declaredIncoming;
+        }
+
+        $forwardValid = in_array($mainSpanType, $allowedParents, true)
+            && in_array($connectedSpanType, $allowedChildren, true);
+        $inverseValid = in_array($connectedSpanType, $allowedParents, true)
+            && in_array($mainSpanType, $allowedChildren, true);
+
+        if ($inverseValid && !$forwardValid) {
+            return true;
+        }
+
+        if ($forwardValid && !$inverseValid) {
+            return false;
+        }
+
+        return $declaredIncoming;
+    }
+
+    /**
+     * Type the YAML is about to store. Connection direction uses this so a
+     * person record being corrected to a band is not still treated as a person.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function prospectiveSpanType(array $data, string $currentType): string
+    {
+        $type = $data['type'] ?? null;
+        if (is_string($type) && $type !== '') {
+            return $type;
+        }
+
+        return $currentType;
+    }
+
+    /**
+     * Swap a stored connection when its subject and object contradict the schema.
+     *
+     * @return bool True when the subject and object were swapped
+     */
+    public function orientStoredConnection(Connection $connection): bool
+    {
+        $connection->loadMissing(['parent', 'child', 'type', 'connectionSpan']);
+        $parent = $connection->parent;
+        $child = $connection->child;
+        $type = $connection->type;
+        if (!$parent || !$child || !$type) {
+            return false;
+        }
+
+        $allowedParents = $type->getAllowedSubjectTypes();
+        $allowedChildren = $type->getAllowedObjectTypes();
+        if ($allowedParents === [] || $allowedChildren === []) {
+            return false;
+        }
+
+        $currentValid = in_array($parent->type_id, $allowedParents, true)
+            && in_array($child->type_id, $allowedChildren, true);
+        $swappedValid = in_array($child->type_id, $allowedParents, true)
+            && in_array($parent->type_id, $allowedChildren, true);
+
+        if ($currentValid || !$swappedValid) {
+            return false;
+        }
+
+        $correctAlreadyExists = Connection::where('parent_id', $child->id)
+            ->where('child_id', $parent->id)
+            ->where('type_id', $connection->type_id)
+            ->where('id', '!=', $connection->id)
+            ->exists();
+        if ($correctAlreadyExists) {
+            return false;
+        }
+
+        $connection->parent_id = $child->id;
+        $connection->child_id = $parent->id;
+        $connection->save();
+
+        if ($connection->connectionSpan) {
+            $connection->connectionSpan->name = "{$child->name} {$type->forward_predicate} {$parent->name}";
+            $connection->connectionSpan->save();
+        }
+
+        return true;
     }
 
     /**
@@ -1992,17 +2256,18 @@ class YamlSpanService
         $created = [];
         $seenKeys = [];
 
+        $subjectType = $this->prospectiveSpanType($data, $subject->type_id);
         $subjectChanges = $this->summariseSubjectDiffChanges($diff);
         $updated[] = [
             'id' => $subject->id,
             'name' => $subject->name,
-            'type' => $subject->type_id,
-            'url' => route('spans.show', $subject),
+            'type' => $subjectType,
+            'url' => $this->spanShowUrl($subject),
             'action' => 'update',
             'role' => 'subject',
             'connection_type' => null,
             'changes' => $subjectChanges,
-            'card' => $this->buildSubjectEffectCard($subject),
+            'card' => $this->buildSubjectEffectCard($subject, $subjectType),
         ];
         $seenKeys[$subject->name . '|' . $subject->type_id] = true;
 
@@ -2035,7 +2300,8 @@ class YamlSpanService
                         $created,
                         $seenKeys,
                         $matchingCurrent,
-                        $subject
+                        $subject,
+                        $subjectType
                     );
 
                     $nestedConnections = $connection['nested_connections'] ?? [];
@@ -2064,7 +2330,8 @@ class YamlSpanService
                             $created,
                             $seenKeys,
                             null,
-                            $subject
+                            $subject,
+                            $subjectType
                         );
                     }
                 }
@@ -2075,6 +2342,175 @@ class YamlSpanService
             'updated' => array_values($updated),
             'created' => array_values($created),
         ];
+    }
+
+    /**
+     * Preview the spans a YAML document would create or link, without writing anything.
+     *
+     * @param array<string, mixed> $data Parsed YAML
+     * @return array{updated: array<int, array>, created: array<int, array>}
+     */
+    public function summariseCreationEffects(array $data): array
+    {
+        $name = trim((string) ($data['name'] ?? ''));
+        $type = trim((string) ($data['type'] ?? ''));
+        $state = $data['state'] ?? 'placeholder';
+        if (!in_array($state, ['draft', 'placeholder', 'complete'], true)) {
+            $state = 'placeholder';
+        }
+
+        $proposed = new Span([
+            'name' => $name,
+            'type_id' => $type,
+            'state' => $state,
+            'start_year' => $data['start_year'] ?? null,
+            'start_month' => $data['start_month'] ?? null,
+            'start_day' => $data['start_day'] ?? null,
+            'end_year' => $data['end_year'] ?? null,
+            'end_month' => $data['end_month'] ?? null,
+            'end_day' => $data['end_day'] ?? null,
+        ]);
+
+        $existing = ($name !== '' && $type !== '')
+            ? $this->findExistingSpan($name, $type)
+            : null;
+        $subjectForCards = $existing ?? $proposed;
+
+        $updated = [];
+        $created = [];
+        $seenKeys = [];
+
+        $subjectItem = [
+            'id' => $existing?->id,
+            'name' => $name,
+            'type' => $type,
+            'url' => $existing ? route('spans.show', $existing) : null,
+            'action' => $existing ? 'update' : 'create',
+            'role' => 'subject',
+            'connection_type' => null,
+            'changes' => $this->summariseProposedSubjectChanges($data, $existing !== null),
+            'card' => $this->buildSubjectEffectCard($subjectForCards),
+        ];
+
+        if ($existing) {
+            $updated[] = $subjectItem;
+        } else {
+            $created[] = $subjectItem;
+        }
+        $seenKeys[$name . '|' . $type] = true;
+
+        $currentConnections = [];
+        if ($existing) {
+            $currentConnections = $this->spanToArraySafe($existing)['connections'] ?? [];
+            if (!is_array($currentConnections)) {
+                $currentConnections = [];
+            }
+        }
+
+        $connections = $data['connections'] ?? [];
+        if (is_array($connections)) {
+            foreach ($connections as $connectionType => $connectionList) {
+                if (!is_array($connectionList)) {
+                    continue;
+                }
+
+                foreach ($connectionList as $connection) {
+                    if (!is_array($connection)) {
+                        continue;
+                    }
+
+                    $matchingCurrent = $this->findMatchingCurrentConnection(
+                        $connection,
+                        $currentConnections
+                    );
+
+                    $this->collectSpanEffectFromConnection(
+                        $connection,
+                        (string) $connectionType,
+                        $updated,
+                        $created,
+                        $seenKeys,
+                        $matchingCurrent,
+                        $subjectForCards
+                    );
+
+                    $nestedConnections = $connection['nested_connections'] ?? [];
+                    if (!is_array($nestedConnections)) {
+                        continue;
+                    }
+
+                    foreach ($nestedConnections as $nested) {
+                        if (!is_array($nested)) {
+                            continue;
+                        }
+
+                        $nestedAsConnection = [
+                            'name' => $nested['target_name'] ?? null,
+                            'type' => $nested['target_type'] ?? null,
+                            'id' => $nested['target_id'] ?? null,
+                            'start' => $nested['start'] ?? null,
+                            'end' => $nested['end'] ?? null,
+                            'metadata' => $nested['metadata'] ?? null,
+                        ];
+
+                        $this->collectSpanEffectFromConnection(
+                            $nestedAsConnection,
+                            (string) ($nested['type'] ?? $connectionType),
+                            $updated,
+                            $created,
+                            $seenKeys,
+                            null,
+                            $subjectForCards
+                        );
+                    }
+                }
+            }
+        }
+
+        return [
+            'updated' => array_values($updated),
+            'created' => array_values($created),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<int, string>
+     */
+    private function summariseProposedSubjectChanges(array $data, bool $merging): array
+    {
+        $changes = [
+            $merging
+                ? 'This span already exists and will be updated when you create'
+                : 'This span will be created',
+        ];
+
+        if (!empty($data['start'])) {
+            $changes[] = 'Start: ' . $data['start'];
+        }
+        if (!empty($data['end'])) {
+            $changes[] = 'End: ' . $data['end'];
+        }
+        if (!empty($data['description']) && is_string($data['description'])) {
+            $description = trim($data['description']);
+            if (strlen($description) > 160) {
+                $description = substr($description, 0, 157) . '...';
+            }
+            if ($description !== '') {
+                $changes[] = 'Description: ' . $description;
+            }
+        }
+
+        $metadata = $data['metadata'] ?? null;
+        if (is_array($metadata)) {
+            foreach ($metadata as $key => $value) {
+                if (is_scalar($value) && $value !== '') {
+                    $changes[] = $key . ': ' . $value;
+                }
+            }
+        }
+
+        return $changes;
     }
 
     /**
@@ -2091,7 +2527,8 @@ class YamlSpanService
         array &$created,
         array &$seenKeys,
         ?array $matchingCurrentConnection = null,
-        ?Span $subject = null
+        ?Span $subject = null,
+        ?string $subjectType = null
     ): void {
         $name = isset($connection['name']) ? trim((string) $connection['name']) : '';
         $type = isset($connection['type']) ? trim((string) $connection['type']) : '';
@@ -2106,12 +2543,15 @@ class YamlSpanService
         }
         $seenKeys[$key] = true;
 
+        [$storageType, $incoming] = $this->resolveEffectConnectionType($connectionType);
+        $effectType = $incoming ? $storageType . '_incoming' : $storageType;
+
         $existing = null;
         if (!empty($connection['id'])) {
             $existing = Span::find($connection['id']);
         }
         if (!$existing) {
-            $existing = Span::where('name', $name)->where('type_id', $type)->first();
+            $existing = app(ConnectableSpanMatcher::class)->find($name, $type, auth()->user());
         }
 
         $action = $existing
@@ -2119,19 +2559,26 @@ class YamlSpanService
             : 'create';
         $changes = $this->summariseConnectionTargetChanges(
             $connection,
-            $connectionType,
+            $storageType,
             !$existing,
             $matchingCurrentConnection
         );
+        if ($existing && mb_strtolower(trim($existing->name)) !== mb_strtolower(trim($name))) {
+            array_unshift(
+                $changes,
+                'Using the existing span ' . $existing->name . ' instead of creating ' . $name . '.'
+            );
+        }
         $card = $this->buildConnectionEffectCard(
             $subject,
             $connection,
-            $connectionType,
+            $effectType,
             $action,
             $existing,
             $name,
             $type,
-            $matchingCurrentConnection
+            $matchingCurrentConnection,
+            $subjectType
         );
 
         if ($existing) {
@@ -2142,7 +2589,7 @@ class YamlSpanService
                 'url' => route('spans.show', $existing),
                 'action' => $action,
                 'role' => 'connection_target',
-                'connection_type' => $connectionType,
+                'connection_type' => $storageType,
                 'changes' => $changes,
                 'card' => $card,
             ];
@@ -2156,27 +2603,60 @@ class YamlSpanService
             'url' => null,
             'action' => 'create',
             'role' => 'connection_target',
-            'connection_type' => $connectionType,
+            'connection_type' => $storageType,
             'changes' => $changes,
             'card' => $card,
         ];
     }
 
     /**
+     * YAML uses parents and children as groups. Both are stored as family connections.
+     *
+     * @return array{0: string, 1: bool} Storage connection type, and whether the span being edited is the object
+     */
+    private function resolveEffectConnectionType(string $connectionType): array
+    {
+        $incoming = str_ends_with($connectionType, '_incoming');
+        $yamlKey = $incoming
+            ? substr($connectionType, 0, -strlen('_incoming'))
+            : $connectionType;
+        $storageType = $this->mapConnectionType($yamlKey);
+
+        if ($yamlKey === 'parents') {
+            $incoming = true;
+        } elseif ($yamlKey === 'children') {
+            $incoming = false;
+        }
+
+        return [$storageType, $incoming];
+    }
+
+    private function spanShowUrl(?Span $span): ?string
+    {
+        if (!$span || !$span->exists) {
+            return null;
+        }
+
+        return route('spans.show', $span);
+    }
+
+    /**
      * @return array<string, mixed>
      */
-    private function buildSubjectEffectCard(Span $subject): array
+    private function buildSubjectEffectCard(Span $subject, ?string $subjectType = null): array
     {
+        $type = $this->prospectiveSpanType(['type' => $subjectType], $subject->type_id);
+
         return [
             'kind' => 'span',
             'action' => 'update',
             'span' => [
                 'id' => $subject->id,
                 'name' => $subject->name,
-                'type' => $subject->type_id,
+                'type' => $type,
                 'state' => $subject->state,
-                'url' => route('spans.show', $subject),
-                'icon' => BootstrapIconMap::suffix('span', $subject->type_id),
+                'url' => $this->spanShowUrl($subject),
+                'icon' => BootstrapIconMap::suffix('span', $type),
             ],
             'start' => $this->buildDateCardPartsFromComponents(
                 $subject->start_year,
@@ -2204,12 +2684,52 @@ class YamlSpanService
         ?Span $objectSpan,
         string $objectName,
         string $objectType,
-        ?array $matchingCurrentConnection
+        ?array $matchingCurrentConnection,
+        ?string $subjectType = null
     ): array {
-        $connectionTypeModel = ConnectionType::find($connectionType);
+        $declaredIncoming = str_ends_with($connectionType, '_incoming');
+        $baseType = $declaredIncoming
+            ? substr($connectionType, 0, -strlen('_incoming'))
+            : $connectionType;
+        $directionType = $this->prospectiveSpanType(
+            ['type' => $subjectType],
+            $subject->type_id
+        );
+        $connectionTypeModel = ConnectionType::find($baseType);
+        $incoming = $this->connectionIsIncoming(
+            $directionType,
+            $objectType,
+            $baseType,
+            $declaredIncoming
+        );
         $predicateLabel = $connectionTypeModel?->forward_predicate
-            ?? str_replace('_', ' ', $connectionType);
+            ?? str_replace('_', ' ', $baseType);
         $predicateSlug = str_replace(' ', '-', $predicateLabel);
+
+        $editedSpan = [
+            'id' => $subject->id,
+            'name' => $subject->name,
+            'type' => $directionType,
+            'state' => $subject->state,
+            'url' => $this->spanShowUrl($subject),
+        ];
+        $otherSpan = [
+            'id' => $objectSpan?->id,
+            'name' => $objectSpan?->name ?? $objectName,
+            'type' => $objectSpan?->type_id ?? $objectType,
+            'state' => $objectSpan?->state ?? 'placeholder',
+            'url' => $this->spanShowUrl($objectSpan),
+        ];
+
+        if ($incoming) {
+            $cardSubject = $otherSpan;
+            $cardObject = $editedSpan;
+            $predicateSubject = $objectSpan;
+        } else {
+            $cardSubject = $editedSpan;
+            $cardObject = $otherSpan;
+            $predicateSubject = $subject;
+        }
 
         $start = $this->buildDateCardParts($this->extractConnectionDateString($connection, 'start'));
         $end = $this->buildDateCardParts($this->extractConnectionDateString($connection, 'end'));
@@ -2253,33 +2773,23 @@ class YamlSpanService
         return [
             'kind' => 'connection',
             'action' => $action,
-            'subject' => [
-                'id' => $subject->id,
-                'name' => $subject->name,
-                'type' => $subject->type_id,
-                'state' => $subject->state,
-                'url' => route('spans.show', $subject),
-            ],
+            'subject' => $cardSubject,
             'predicate' => [
-                'type_id' => $connectionType,
+                'type_id' => $baseType,
                 'label' => $predicateLabel,
-                'icon' => BootstrapIconMap::suffix('connection', $connectionType),
-                'url' => route('spans.connections', [
-                    'subject' => $subject,
-                    'predicate' => $predicateSlug,
-                ]),
+                'icon' => BootstrapIconMap::suffix('connection', $baseType),
+                'url' => ($predicateSubject && $predicateSubject->exists)
+                    ? route('spans.connections', [
+                        'subject' => $predicateSubject,
+                        'predicate' => $predicateSlug,
+                    ])
+                    : null,
             ],
-            'object' => [
-                'id' => $objectSpan?->id,
-                'name' => $objectSpan?->name ?? $objectName,
-                'type' => $objectSpan?->type_id ?? $objectType,
-                'state' => $objectSpan?->state ?? 'placeholder',
-                'url' => $objectSpan ? route('spans.show', $objectSpan) : null,
-            ],
+            'object' => $cardObject,
             'start' => $start,
             'end' => $end,
             'has_dates' => $start !== null,
-            'date_preposition' => in_array($connectionType, [
+            'date_preposition' => in_array($baseType, [
                 'created', 'died', 'born', 'started', 'ended', 'released', 'published',
             ], true) ? 'on' : 'from',
             'notes' => $notes,
@@ -3806,10 +4316,14 @@ class YamlSpanService
         try {
             $mergedData = [];
             
-            // Keep existing basic fields (don't overwrite name/type)
+            // Keep the existing name. Apply the YAML type when it is present so a
+            // band filed as a person is corrected, and membership direction follows it.
             $mergedData['name'] = $existingSpan->name;
-            $mergedData['type_id'] = $existingSpan->type_id;
             $mergedData['slug'] = $existingSpan->slug;
+            $proposedType = $newData['type'] ?? $newData['type_id'] ?? null;
+            $mergedData['type_id'] = (is_string($proposedType) && $proposedType !== '')
+                ? $proposedType
+                : $existingSpan->type_id;
             
             // Normalize and validate date fields before merging
             $dateFields = ['start_year', 'start_month', 'start_day', 'end_year', 'end_month', 'end_day'];
@@ -4302,7 +4816,7 @@ class YamlSpanService
     /**
      * Apply merged YAML data to an existing span
      */
-    public function applyMergedYamlToSpan(Span $span, array $mergedData): array
+    public function applyMergedYamlToSpan(Span $span, array $mergedData, ?callable $onProgress = null): array
     {
         try {
             DB::beginTransaction();
@@ -4389,9 +4903,17 @@ class YamlSpanService
             // Update basic span fields
             $span->update($updateData);
 
+            $this->reportCreationProgress(
+                $onProgress,
+                'done',
+                'subject',
+                (string) ($updateData['name'] ?? $span->name),
+                (string) ($updateData['type_id'] ?? $span->type_id)
+            );
+
             // Handle connections if present
             if (isset($mergedData['connections'])) {
-                $this->updateConnections($span, $mergedData['connections']);
+                $this->updateConnections($span, $mergedData['connections'], $onProgress);
             }
             
             DB::commit();

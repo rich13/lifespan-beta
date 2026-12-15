@@ -67,9 +67,14 @@ class SpanViewTest extends TestCase
         
         $response->assertStatus(200);
         $response->assertViewIs('spans.create');
+        $response->assertSee('What do you want to create?', false);
+        $response->assertSee('id="create-span-page"', false);
+        $response->assertSee('id="identifying-existing"', false);
+        $response->assertSee('id="query-existing-notice"', false);
         $response->assertViewHasAll([
             'user',
-            'spanTypes'
+            'spanTypes',
+            'aiSpanTypes',
         ]);
         $this->assertEquals($user->id, $response->viewData('user')->id);
         $this->assertNotEmpty($response->viewData('spanTypes'));

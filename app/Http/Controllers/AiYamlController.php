@@ -323,6 +323,43 @@ class AiYamlController extends Controller
     }
 
     /**
+     * Identify what kind of span a query refers to. Nothing is saved.
+     */
+    public function identifySpan(Request $request)
+    {
+        $validated = $request->validate([
+            'query' => 'required|string|max:255',
+            'hint' => 'nullable|string|max:500',
+        ]);
+
+        try {
+            $result = $this->getAiService()->identifySpan(
+                $validated['query'],
+                $validated['hint'] ?? null
+            );
+
+            if (!$result['success']) {
+                return response()->json([
+                    'success' => false,
+                    'error' => $result['error'] ?? 'Failed to identify this span'
+                ], 422);
+            }
+
+            return response()->json($result);
+        } catch (\Exception $e) {
+            Log::error('Error identifying span', [
+                'error' => $e->getMessage(),
+                'query' => $validated['query'] ?? 'unknown',
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => 'An error occurred while identifying the span'
+            ], 500);
+        }
+    }
+
+    /**
      * Improve existing YAML for any span type using AI
      */
     public function improveYaml(Request $request)

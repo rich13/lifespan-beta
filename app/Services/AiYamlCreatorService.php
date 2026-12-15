@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\ConnectionType;
+use App\Models\SpanType;
 use Anthropic\Client;
 use Anthropic\Messages\TextBlock;
 use Illuminate\Support\Facades\Log;
@@ -87,19 +89,235 @@ class AiYamlCreatorService
     }
 
     /**
+     * Ask the model what kind of span a query refers to. Nothing is saved.
+     *
+     * @return array{success: bool, suggestion?: array<string, string>, alternatives?: array<int, array<string, string>>, error?: string, usage?: array<string, int>}
+     */
+    public function identifySpan(string $query, ?string $hint = null): array
+    {
+        $cacheKey = 'ai_identify_' . md5(mb_strtolower(trim($query)) . '|' . mb_strtolower(trim((string) $hint)));
+
+        if (Cache::has($cacheKey)) {
+            return Cache::get($cacheKey);
+        }
+
+        try {
+            $response = $this->anthropic->messages->create(
+                model: $this->model,
+                system: 'You identify what kind of span a short query refers to. Reply with JSON only.',
+                messages: [
+                    [
+                        'role' => 'user',
+                        'content' => $this->buildIdentifyPrompt($query, $hint)
+                    ]
+                ],
+                maxTokens: 1024
+            );
+
+            $parsed = $this->parseIdentification($this->extractTextFromResponse($response));
+            if (!$parsed['success']) {
+                return $parsed;
+            }
+
+            $parsed['usage'] = [
+                'prompt_tokens' => $response->usage->inputTokens,
+                'completion_tokens' => $response->usage->outputTokens,
+                'total_tokens' => $response->usage->inputTokens + $response->usage->outputTokens
+            ];
+            Cache::put($cacheKey, $parsed, now()->addHours(24));
+
+            return $parsed;
+        } catch (\Exception $e) {
+            Log::error('Anthropic API error during span identification', [
+                'error' => $e->getMessage(),
+                'query' => $query,
+                'hint' => $hint
+            ]);
+
+            return [
+                'success' => false,
+                'error' => 'Failed to identify span: ' . $e->getMessage()
+            ];
+        }
+    }
+
+    /**
+     * @return array{success: bool, suggestion?: array<string, string>, alternatives?: array<int, array<string, string>>, error?: string}
+     */
+    public function parseIdentification(string $raw): array
+    {
+        $cleaned = trim($raw);
+        $cleaned = preg_replace('/^```(?:json)?\s*/i', '', $cleaned) ?? $cleaned;
+        $cleaned = preg_replace('/```\s*$/', '', $cleaned) ?? $cleaned;
+
+        $start = strpos($cleaned, '{');
+        $end = strrpos($cleaned, '}');
+        if ($start === false || $end === false || $end <= $start) {
+            return [
+                'success' => false,
+                'error' => 'AI did not return a usable identification.'
+            ];
+        }
+
+        $decoded = json_decode(substr($cleaned, $start, $end - $start + 1), true);
+        if (!is_array($decoded) || !isset($decoded['suggestion']) || !is_array($decoded['suggestion'])) {
+            return [
+                'success' => false,
+                'error' => 'AI did not return a usable identification.'
+            ];
+        }
+
+        $suggestion = $this->normaliseIdentificationCandidate($decoded['suggestion']);
+        if ($suggestion === null) {
+            return [
+                'success' => false,
+                'error' => 'AI could not match this to a supported span type.'
+            ];
+        }
+
+        $alternatives = [];
+        foreach ($decoded['alternatives'] ?? [] as $alternative) {
+            if (!is_array($alternative)) {
+                continue;
+            }
+            $normalised = $this->normaliseIdentificationCandidate($alternative);
+            if ($normalised === null) {
+                continue;
+            }
+            $alternatives[] = $normalised;
+            if (count($alternatives) >= 3) {
+                break;
+            }
+        }
+
+        return [
+            'success' => true,
+            'suggestion' => $suggestion,
+            'alternatives' => $alternatives
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $candidate
+     * @return array<string, string>|null
+     */
+    private function normaliseIdentificationCandidate(array $candidate): ?array
+    {
+        $name = trim((string) ($candidate['name'] ?? ''));
+        $type = strtolower(trim((string) ($candidate['type'] ?? '')));
+        if ($name === '' || !self::supportsAiImprovement($type)) {
+            return null;
+        }
+
+        return [
+            'name' => mb_substr($name, 0, 255),
+            'type' => $type,
+            'summary' => mb_substr(trim((string) ($candidate['summary'] ?? '')), 0, 500),
+            'disambiguation' => mb_substr(trim((string) ($candidate['disambiguation'] ?? '')), 0, 500)
+        ];
+    }
+
+    private function buildIdentifyPrompt(string $query, ?string $hint): string
+    {
+        $hintLine = $hint ? "\nDisambiguation hint from the user: {$hint}" : '';
+
+        return <<<PROMPT
+The user wants to create a span for this query:
+{$query}{$hintLine}
+
+Decide what real-world thing they mean. Reply with JSON only, no markdown, in this shape:
+{
+  "suggestion": {
+    "name": "canonical name",
+    "type": "person|organisation|place|event|thing|band",
+    "summary": "one sentence on why this is the match",
+    "disambiguation": "short hint that pins this identity, such as the Radiohead guitarist"
+  },
+  "alternatives": []
+}
+
+Rules:
+- type must be one of: person, organisation, place, event, thing, band.
+- Prefer the best-known match when the query is ambiguous, and put other plausible matches in alternatives (up to 3).
+- Use an empty alternatives array when the match is unambiguous.
+- If nothing fits those types, pick the closest type and say so in the summary.
+PROMPT;
+    }
+
+    /**
      * Improve existing YAML for any span type using AI
      */
     public function improveYaml(string $name, string $existingYaml, string $spanType, string $disambiguation = null): array
     {
         $cacheKey = $this->getCacheKey($name, $disambiguation, $spanType) . '_improve_' . md5($existingYaml);
-        
-        // Check cache first
-        if (Cache::has($cacheKey)) {
-            return Cache::get($cacheKey);
+
+        $cached = $this->cachedImprovement($cacheKey);
+        if ($cached !== null) {
+            return $cached;
         }
 
-        $prompt = $this->buildImprovePrompt($name, $existingYaml, $spanType, $disambiguation);
-        
+        $result = $this->requestYamlImprovement($name, $existingYaml, $spanType, $disambiguation, null);
+        if (!$result['success']) {
+            return $result;
+        }
+
+        $validationError = $this->structuralValidationError($result['yaml']);
+        if ($validationError === null) {
+            $this->cacheImprovement($cacheKey, $result);
+
+            return $result;
+        }
+
+        Log::info('AI YAML improvement failed structural validation, retrying once', [
+            'name' => $name,
+            'span_type' => $spanType,
+            'validation_error' => $validationError,
+        ]);
+
+        $retry = $this->requestYamlImprovement($name, $existingYaml, $spanType, $disambiguation, $validationError);
+        if (!$retry['success']) {
+            return $retry;
+        }
+
+        $retry['usage'] = $this->mergeUsage($result['usage'] ?? [], $retry['usage'] ?? []);
+        $retry['retried_after_validation_error'] = $validationError;
+
+        $retryError = $this->structuralValidationError($retry['yaml']);
+        if ($retryError === null) {
+            $this->cacheImprovement($cacheKey, $retry);
+
+            return $retry;
+        }
+
+        Log::warning('AI YAML improvement still invalid after one retry', [
+            'name' => $name,
+            'span_type' => $spanType,
+            'validation_error' => $retryError,
+        ]);
+
+        return [
+            'success' => false,
+            'error' => 'Failed to validate AI improvement data: ' . $retryError,
+            'yaml' => $retry['yaml'],
+            'usage' => $retry['usage'],
+            'retried_after_validation_error' => $validationError,
+        ];
+    }
+
+    /**
+     * Ask the model for improved YAML. A validation error is included when this is a retry.
+     *
+     * @return array{success: bool, yaml?: string, usage?: array<string, int>, error?: string}
+     */
+    protected function requestYamlImprovement(
+        string $name,
+        string $existingYaml,
+        string $spanType,
+        ?string $disambiguation,
+        ?string $validationError
+    ): array {
+        $prompt = $this->buildImprovePrompt($name, $existingYaml, $spanType, $disambiguation, $validationError);
+
         try {
             $response = $this->anthropic->messages->create(
                 model: $this->model,
@@ -114,24 +332,24 @@ class AiYamlCreatorService
             );
 
             $yamlContent = $this->extractTextFromResponse($response);
-            
+
             Log::info('AI raw response for ' . $spanType . ' improvement', [
                 'name' => $name,
                 'raw_content' => $yamlContent,
-                'content_length' => strlen($yamlContent)
+                'content_length' => strlen($yamlContent),
+                'retry' => $validationError !== null,
             ]);
-            
-            // Clean up the response - remove any markdown formatting
+
             $yamlContent = $this->cleanYamlResponse($yamlContent);
-            
+
             Log::info('AI cleaned response for ' . $spanType . ' improvement', [
                 'name' => $name,
                 'cleaned_content' => $yamlContent,
                 'cleaned_length' => strlen($yamlContent),
                 'sources_lines' => $this->extractLinesContaining($yamlContent, 'sources', 20)
             ]);
-            
-            $result = [
+
+            return [
                 'success' => true,
                 'yaml' => $yamlContent,
                 'usage' => [
@@ -140,19 +358,6 @@ class AiYamlCreatorService
                     'total_tokens' => $response->usage->inputTokens + $response->usage->outputTokens
                 ]
             ];
-
-            // Only cache if we have actual YAML content
-            if (!empty(trim($yamlContent))) {
-                Cache::put($cacheKey, $result, now()->addHours(24));
-            } else {
-                Log::warning('Not caching empty AI response for ' . $spanType . ' improvement', [
-                    'name' => $name,
-                    'cache_key' => $cacheKey
-                ]);
-            }
-            
-            return $result;
-
         } catch (\Exception $e) {
             Log::error('Anthropic API error during ' . $spanType . ' improvement', [
                 'error' => $e->getMessage(),
@@ -166,6 +371,113 @@ class AiYamlCreatorService
                 'error' => 'Failed to improve YAML: ' . $e->getMessage()
             ];
         }
+    }
+
+    /**
+     * Same structural checks the improve preview uses. Null means the YAML can be previewed.
+     */
+    public function structuralValidationError(string $yaml): ?string
+    {
+        if (trim($yaml) === '') {
+            return 'The response contained no YAML.';
+        }
+
+        $result = app(YamlSpanService::class)->yamlToSpanDataForPreview($yaml);
+        if ($result['success'] ?? false) {
+            return null;
+        }
+
+        $errors = $result['errors'] ?? ['YAML failed validation'];
+
+        return implode('; ', array_map('strval', $errors));
+    }
+
+    /**
+     * Closed lists from the database, appended to every system prompt.
+     */
+    public function schemaCatalogueForPrompt(): string
+    {
+        $spanTypes = SpanType::query()->orderBy('type_id')->pluck('type_id')->all();
+        $connectionTypes = ConnectionType::query()->orderBy('type')->pluck('type')->all();
+
+        $lines = [
+            '### ALLOWED SPAN TYPES AND CONNECTION TYPES',
+            'These lists are the live Lifespan schema. Do not invent types.',
+            'Span type (`type` on a span, and `target_type` on a nested connection) must be exactly one of: ' . implode(', ', $spanTypes) . '.',
+        ];
+
+        if ($connectionTypes !== []) {
+            $lines[] = 'Connection type must be exactly one of: ' . implode(', ', $connectionTypes) . '.';
+        }
+
+        $lines[] = 'Works such as albums, books, films, tracks, paintings, and articles are span type `thing` with a `subtype`. They are not a span type of their own. Never use creative_work, artwork, or media as a type or target_type.';
+        $lines[] = 'Do not put `subtype` on a connection. Do not list albums, singles, EPs, or tracks under `created`: MusicBrainz imports a musician\'s discography.';
+
+        $subtypeLines = [];
+        foreach (SpanType::query()->orderBy('type_id')->get() as $spanType) {
+            $options = $spanType->getSubtypeOptions();
+            if ($options !== []) {
+                $subtypeLines[] = '- ' . $spanType->type_id . ': ' . implode(', ', $options);
+            }
+        }
+
+        if ($subtypeLines !== []) {
+            $lines[] = 'Allowed subtypes:';
+            array_push($lines, ...$subtypeLines);
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @return array{success: bool, yaml: string, usage?: array<string, int>}|null
+     */
+    private function cachedImprovement(string $cacheKey): ?array
+    {
+        if (!Cache::has($cacheKey)) {
+            return null;
+        }
+
+        $cached = Cache::get($cacheKey);
+        if (!is_array($cached) || !isset($cached['yaml']) || !is_string($cached['yaml'])) {
+            Cache::forget($cacheKey);
+
+            return null;
+        }
+
+        if ($this->structuralValidationError($cached['yaml']) !== null) {
+            Cache::forget($cacheKey);
+
+            return null;
+        }
+
+        return $cached;
+    }
+
+    /**
+     * @param  array{success?: bool, yaml?: string, usage?: array<string, int>}  $result
+     */
+    private function cacheImprovement(string $cacheKey, array $result): void
+    {
+        if (empty(trim($result['yaml'] ?? ''))) {
+            return;
+        }
+
+        Cache::put($cacheKey, $result, now()->addHours(24));
+    }
+
+    /**
+     * @param  array<string, int>  $first
+     * @param  array<string, int>  $second
+     * @return array{prompt_tokens: int, completion_tokens: int, total_tokens: int}
+     */
+    private function mergeUsage(array $first, array $second): array
+    {
+        return [
+            'prompt_tokens' => (int) ($first['prompt_tokens'] ?? 0) + (int) ($second['prompt_tokens'] ?? 0),
+            'completion_tokens' => (int) ($first['completion_tokens'] ?? 0) + (int) ($second['completion_tokens'] ?? 0),
+            'total_tokens' => (int) ($first['total_tokens'] ?? 0) + (int) ($second['total_tokens'] ?? 0),
+        ];
     }
 
     /**
@@ -223,7 +535,7 @@ class AiYamlCreatorService
     /**
      * Build the user prompt for improving existing YAML
      */
-    private function buildImprovePrompt(string $name, string $existingYaml, string $spanType, ?string $disambiguation): string
+    private function buildImprovePrompt(string $name, string $existingYaml, string $spanType, ?string $disambiguation, ?string $validationError = null): string
     {
         $prompt = "Please improve and expand the following biographical YAML record for: {$name}";
         
@@ -244,7 +556,12 @@ class AiYamlCreatorService
         $prompt .= "8. DO NOT CONFUSE CONNECTION DATES WITH TARGET DATES: Connection start/end = when the subject was associated with the connected span (lived there, attended, worked, created, etc.). Never use the connected span's own founding/birth/release/publication dates as connection dates unless sources also show that as the association period.\n\n";
         
         $prompt .= "Please enhance this YAML by adding missing information, correcting any errors, and expanding with additional biographical details while preserving all existing UUIDs and IDs. Prioritise dated connections. Only add information that you can verify from reliable sources.";
-        
+
+        if ($validationError !== null && $validationError !== '') {
+            $prompt .= "\n\nThe previous YAML was rejected by Lifespan validation:\n" . $validationError . "\n";
+            $prompt .= "Fix that error and return the full YAML again. Use only the allowed span types and connection types listed in the system prompt. Do not put subtype on a connection. Omit albums, singles, EPs, and tracks entirely; MusicBrainz imports those. A non-musical work such as a book uses type thing, with its subtype under metadata.\n";
+        }
+
         return $prompt;
     }
 
@@ -287,7 +604,7 @@ class AiYamlCreatorService
      */
     private function getCommonRules(): string
     {
-        return <<<'COMMON_RULES'
+        $rules = <<<'COMMON_RULES'
 ### CRITICAL RESPONSE FORMAT RULES:
 
 **RESPONSE FORMAT**: Return ONLY the YAML content. Do not include:
@@ -347,6 +664,12 @@ Lifespan is a temporal system. Dates on the main span AND on connections are ess
 - When improving existing YAML, fill in missing `start`/`end` on existing connections if you can verify the connection period from sources
 - Do not leave dated life events undated if Wikipedia or other authoritative sources give a clear period for that connection
 
+**Connection subject and object:**
+Each connection has a fixed subject and object. The span you are writing is not always the subject. Keep the group names below; list the other party under that group.
+- participation: a person or organisation participated in an event. On an event, list the participants. They are the subject and the event is the object ("Jack Straw participated in the Peasants' Revolt").
+- created: a person, organisation, or band created a thing or event. On a thing or event, list the creators. They are the subject ("Stanley Kubrick created Dr. Strangelove").
+- located: the span you are writing is located in the place you list. The place is the object.
+
 **YAML FORMATTING EXAMPLES**:
 ```yaml
 # Correct - quoted values with special characters
@@ -388,6 +711,8 @@ connections:
 - Cross-reference multiple sources before including information
 
 COMMON_RULES;
+
+        return $rules . "\n\n" . $this->schemaCatalogueForPrompt();
     }
 
     /**
@@ -472,6 +797,13 @@ You may include the following groups:
   - start: <YYYY or YYYY-MM> (when they moved there)
   - end: <YYYY, YYYY-MM, or null> (when they left, null if still there)
   - metadata: {}
+
+- created: do not list albums, singles, EPs, or tracks. MusicBrainz imports a musician's discography. You may list a non-musical work such as a book:
+  - name
+  - type: thing
+  - metadata.subtype: book, poem, or another non-musical subtype
+  - start: when they created it, if known
+  Never put subtype beside the connection. It belongs under metadata.
 
 - relationship: list of confirmed romantic relationships/marriages:
   - name
@@ -629,6 +961,13 @@ You may include the following groups:
   - start: <YYYY or YYYY-MM> (when they moved there)
   - end: <YYYY, YYYY-MM, or null> (when they left, null if still there)
   - metadata: {}
+
+- created: do not list albums, singles, EPs, or tracks. MusicBrainz imports a musician's discography. You may list a non-musical work such as a book:
+  - name
+  - type: thing
+  - metadata.subtype: book, poem, or another non-musical subtype
+  - start: when they created it, if known
+  Never put subtype beside the connection. It belongs under metadata.
 
 - relationship: list of confirmed romantic relationships/marriages:
   - name
@@ -1173,14 +1512,14 @@ All connection groups go under connections: — include them whenever relevant d
 
 You may include the following groups:
 
-- participation: people or organisations that participated in this event:
+- participation: people or organisations that participated in this event. The participant is the subject of "participated in" and this event is the object:
   - name: <participant name>
   - type: person or organisation
   - start: <YYYY or YYYY-MM> (when they participated)
   - end: <YYYY, YYYY-MM, or null> (when their participation ended)
   - metadata: {}
 
-- located: places where this event took place:
+- located: places where this event took place. This event is the subject of "located in" and the place is the object:
   - name: <place name>
   - type: place
   - start: <YYYY or YYYY-MM> (when the event occurred there)
@@ -1263,14 +1602,14 @@ All connection groups go under connections: — include them whenever relevant d
 
 You may include the following groups:
 
-- participation: people or organisations that participated in this event:
+- participation: people or organisations that participated in this event. The participant is the subject of "participated in" and this event is the object:
   - name: <participant name>
   - type: person or organisation
   - start: <YYYY or YYYY-MM> (when they participated)
   - end: <YYYY, YYYY-MM, or null> (when their participation ended)
   - metadata: {}
 
-- located: places where this event took place:
+- located: places where this event took place. This event is the subject of "located in" and the place is the object:
   - name: <place name>
   - type: place
   - start: <YYYY or YYYY-MM> (when the event occurred there)
@@ -1349,7 +1688,7 @@ All connection groups go under connections: — include them whenever relevant d
 
 You may include the following groups:
 
-- created: people, organisations, or bands that created this thing:
+- created: people, organisations, or bands that created this thing. The creator is the subject of "created" and this thing is the object:
   - name: <creator name>
   - type: person, organisation, or band
   - start: <YYYY or YYYY-MM> (when they created it)
@@ -1438,7 +1777,7 @@ All connection groups go under connections: — include them whenever relevant d
 
 You may include the following groups:
 
-- created: people, organisations, or bands that created this thing:
+- created: people, organisations, or bands that created this thing. The creator is the subject of "created" and this thing is the object:
   - name: <creator name>
   - type: person, organisation, or band
   - start: <YYYY or YYYY-MM> (when they created it)
@@ -1532,12 +1871,7 @@ You may include the following groups:
   - end: <YYYY, YYYY-MM, or null> (when they left, null if still member)
   - metadata: {}
 
-- created: things (albums, songs) created by this band:
-  - name: <thing name>
-  - type: thing
-  - start: <YYYY or YYYY-MM> (when it was created)
-  - end: <YYYY, YYYY-MM, or null> (when it was released)
-  - metadata: {}
+- created: do not list albums, singles, EPs, or tracks. MusicBrainz imports the band's discography.
 
 ---
 
@@ -1649,12 +1983,7 @@ You may include the following groups:
   - end: <YYYY, YYYY-MM, or null> (when they left, null if still member)
   - metadata: {}
 
-- created: things (albums, songs) created by this band:
-  - name: <thing name>
-  - type: thing
-  - start: <YYYY or YYYY-MM> (when it was created)
-  - end: <YYYY, YYYY-MM, or null> (when it was released)
-  - metadata: {}
+- created: do not list albums, singles, EPs, or tracks. MusicBrainz imports the band's discography.
 
 ---
 

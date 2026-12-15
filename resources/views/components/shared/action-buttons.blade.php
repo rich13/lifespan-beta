@@ -9,11 +9,11 @@ use App\Services\AiYamlCreatorService;
 @auth
     @if($variant === 'mobile')
         <div class="d-grid gap-2">
-            <button type="button" class="btn btn-primary" 
+            <a href="{{ route('spans.create') }}" class="btn btn-primary"
                     data-bs-dismiss="offcanvas"
                     id="mobile-new-span-btn">
                 <i class="bi bi-plus-circle me-2"></i>Create New Span
-            </button>
+            </a>
             
             @if(request()->routeIs('spans.show') && $span)
                 <a href="{{ route('research.show', $span) }}" 
@@ -35,11 +35,11 @@ use App\Services\AiYamlCreatorService;
     @else
         <div class="d-flex align-items-center">
             <div class="btn-group" role="group">
-                <button type="button" class="btn btn-sm btn-primary" 
+                <a href="{{ route('spans.create') }}" class="btn btn-sm btn-primary"
                         id="new-span-btn"
                         title="Create a new span (⌘K)">
                     <i class="bi bi-plus-circle me-1"></i>New
-                </button>
+                </a>
                 
                 @if(request()->routeIs('spans.show') && $span)
                     <a href="{{ route('research.show', $span) }}" 
