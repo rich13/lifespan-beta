@@ -1,4 +1,4 @@
-@props(['span', 'class' => ''])
+@props(['span', 'class' => '', 'label' => null])
 
 @php
     $user = auth()->user();
@@ -40,7 +40,7 @@
 @endphp
 
 @if($span && $isAccessible)
-    <a href="{{ route('spans.show', $span) }}" class="{{ $class }}">{{ trim($span->name) }}</a>
+    <a href="{{ route('spans.show', $span) }}" class="{{ $class }}">{{ trim($label !== null && $label !== '' ? $label : $span->name) }}</a>
 @elseif($span)
     <span class="text-muted fst-italic {{ $class }}">{{ $placeholderText }}</span>
 @endif

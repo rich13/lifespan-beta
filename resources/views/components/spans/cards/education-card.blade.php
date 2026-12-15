@@ -39,7 +39,7 @@
         }
     }
 @endphp
-<div class="card mb-4">
+<div class="card mb-4" data-education-card>
     <div class="card-header d-flex justify-content-between align-items-center">
         <h6 class="card-title mb-0">
         <i class="bi bi-mortarboard me-2"></i>
@@ -63,17 +63,25 @@
                 @php
                     $org = $connection->child;
                     $dates = $connection->connectionSpan;
-                    $dateText = $dates ? $dates->formatted_date_range : null;
+                    $dateText = $dates ? $dates->formatted_year_range : null;
+                    $ageLabel = $span->ageDuringLabel($dates);
                 @endphp
                 <div class="card">
                     <div class="card-body py-2">
                         <div class="d-flex justify-content-between align-items-start">
                             <div>
-                                <x-span-link :span="$org" class="text-decoration-none fw-semibold" />
+                                @if($org)
+                                    <x-span-link :span="$dates ?: $org" :label="$org->name" class="text-decoration-none fw-semibold" />
+                                @endif
                             </div>
-                            @if($dateText)
-                                <div class="text-muted small ms-3">
-                                    <i class="bi bi-calendar me-1"></i>{{ $dateText }}
+                            @if($dateText || $ageLabel)
+                                <div class="text-muted small ms-3 text-end">
+                                    @if($dateText)
+                                        <div><i class="bi bi-calendar me-1"></i>{{ $dateText }}</div>
+                                    @endif
+                                    @if($ageLabel)
+                                        <div>{{ $ageLabel }}</div>
+                                    @endif
                                 </div>
                             @endif
                         </div>

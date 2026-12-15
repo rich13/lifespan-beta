@@ -81,45 +81,40 @@
                     $connection = $item['connection'];
                     $connectionType = $item['type'];
                     $dates = $connection->connectionSpan;
-                    $dateText = $dates ? $dates->formatted_date_range : null;
+                    $dateText = $dates ? $dates->formatted_year_range : null;
+                    $ageLabel = $span->ageDuringLabel($dates);
                     
-                    // Determine what to display based on connection type
+                    // Names stay as the role and organisation. The links open the
+                    // connection between the person and that role or organisation.
                     $role = null;
                     $organisation = null;
-                    $linkSpan = null; // The span to link to (connection span if available, otherwise role)
-                    
+                    $roleConnectionSpan = null;
+                    $organisationConnectionSpan = null;
+
                     if ($connectionType === 'role') {
                         // has_role connection: child is the role
                         $role = $connection->child;
+                        $roleConnectionSpan = $dates;
                         $nestedConnection = ($dates && $atOrganisationByConnectionSpanId !== null)
                             ? $atOrganisationByConnectionSpanId->get($dates->id)
                             : null;
 
                         if ($nestedConnection && $nestedConnection->child) {
                             $organisation = $nestedConnection->child;
-                            $linkSpan = $nestedConnection->connectionSpan ?: $dates;
+                            $organisationConnectionSpan = $nestedConnection->connectionSpan;
                         } elseif ($atOrganisationByConnectionSpanId === null && $dates) {
                             foreach ($dates->connectionsAsSubject as $legacyNestedConnection) {
                                 if ($legacyNestedConnection->type_id === 'at_organisation' && $legacyNestedConnection->child) {
                                     $organisation = $legacyNestedConnection->child;
-                                    if ($legacyNestedConnection->connectionSpan) {
-                                        $linkSpan = $legacyNestedConnection->connectionSpan;
-                                    }
+                                    $organisationConnectionSpan = $legacyNestedConnection->connectionSpan;
                                     break;
                                 }
                             }
                         }
-                        // If no at_organisation connection found, link to the has_role connection span
-                        if (!$linkSpan && $dates) {
-                            $linkSpan = $dates;
-                        }
                     } else {
                         // employment connection: child is the organisation directly
                         $organisation = $connection->child;
-                        // For employment connections, link to the connection span
-                        if ($dates) {
-                            $linkSpan = $dates;
-                        }
+                        $organisationConnectionSpan = $dates;
                     }
                 @endphp
                 <div class="card">
@@ -128,19 +123,24 @@
                             <div>
                                 @if($role)
                                     <h6 class="mb-1">
-                                        <x-span-link :span="$linkSpan ?: $role" class="text-decoration-none" />
+                                        <x-span-link :span="$roleConnectionSpan ?: $role" :label="$role->name" class="text-decoration-none" />
                                     </h6>
                                 @endif
                                 @if($organisation)
                                     <div class="text-muted small{{ $role ? '' : ' fw-semibold' }}">
                                         <i class="bi bi-building me-1"></i>
-                                        <x-span-link :span="$organisation" class="text-decoration-none text-muted" />
+                                        <x-span-link :span="$organisationConnectionSpan ?: $organisation" :label="$organisation->name" class="text-decoration-none text-muted" />
                                     </div>
                                 @endif
                             </div>
-                            @if($dateText)
+                            @if($dateText || $ageLabel)
                                 <div class="text-muted small text-end">
-                                    <i class="bi bi-calendar me-1"></i>{{ $dateText }}
+                                    @if($dateText)
+                                        <div><i class="bi bi-calendar me-1"></i>{{ $dateText }}</div>
+                                    @endif
+                                    @if($ageLabel)
+                                        <div>{{ $ageLabel }}</div>
+                                    @endif
                                 </div>
                             @endif
                         </div>

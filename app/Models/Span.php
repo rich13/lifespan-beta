@@ -67,6 +67,7 @@ use Illuminate\Database\Eloquent\Builder;
  * @property-read string $formatted_start_date Formatted start date based on precision
  * @property-read string $formatted_end_date Formatted end date based on precision
  * @property-read string|null $formatted_date_range Compact range with en dash, or one date when start and end match
+ * @property-read string|null $formatted_year_range Year-only range for compact cards
  * @property-read bool $is_ongoing Whether the span has no end date
  */
 class Span extends Model
@@ -681,6 +682,8 @@ class Span extends Model
 
     /**
      * Find a span by id, with a per-request cache so repeated lookups for the same id only hit the DB once.
+     * Creator metadata is sometimes a person's name rather than an id. Anything that is not a UUID
+     * is ignored, so a name is not sent to Postgres as a uuid and the page can still render.
      */
     public static function findCached(mixed $id): ?static
     {
@@ -1441,6 +1444,34 @@ class Span extends Model
         }
 
         return 'until '.($this->formatted_end_date ?? $this->end_year);
+    }
+
+    /**
+     * Year-only range for compact cards (e.g. 1999 or 1999 – 2001).
+     * Open ranges keep "from" / "until" so an ongoing span is not shown as a single finished year.
+     */
+    public function getFormattedYearRangeAttribute(): ?string
+    {
+        $hasStart = (bool) $this->start_year;
+        $hasEnd = (bool) $this->end_year;
+
+        if (! $hasStart && ! $hasEnd) {
+            return null;
+        }
+
+        if ($hasStart && $hasEnd) {
+            if ((int) $this->start_year === (int) $this->end_year) {
+                return (string) $this->start_year;
+            }
+
+            return $this->start_year.' – '.$this->end_year;
+        }
+
+        if ($hasStart) {
+            return 'from '.$this->start_year;
+        }
+
+        return 'until '.$this->end_year;
     }
 
     /**
@@ -3255,6 +3286,103 @@ class Span extends Model
         }
 
         return true;
+    }
+
+    /**
+     * Completed years of age at a date. Null when the birth year or the date
+     * year is missing, the span had not started, or it had already ended.
+     * Month and day refine the year count only when both dates have them.
+     */
+    public function ageInYearsOn(?int $year, ?int $month = null, ?int $day = null): ?int
+    {
+        if (!$this->start_year || !$year || $year < (int) $this->start_year) {
+            return null;
+        }
+
+        if ($this->end_year !== null && $year > (int) $this->end_year) {
+            return null;
+        }
+
+        $birthIsComplete = $this->start_month && $this->start_day;
+        $dateIsComplete = $month && $day;
+
+        if ($birthIsComplete && $dateIsComplete) {
+            $born = \Carbon\Carbon::create($this->start_year, $this->start_month, $this->start_day)->startOfDay();
+            $on = \Carbon\Carbon::create($year, $month, $day)->startOfDay();
+            if ($on->lt($born)) {
+                return null;
+            }
+
+            if ($this->end_year && $this->end_month && $this->end_day) {
+                $ended = \Carbon\Carbon::create($this->end_year, $this->end_month, $this->end_day)->startOfDay();
+                if ($on->gt($ended)) {
+                    return null;
+                }
+            }
+
+            return \App\Helpers\DateDurationCalculator::calculateDuration(
+                (object) [
+                    'year' => (int) $this->start_year,
+                    'month' => (int) $this->start_month,
+                    'day' => (int) $this->start_day,
+                ],
+                (object) [
+                    'year' => $year,
+                    'month' => $month,
+                    'day' => $day,
+                ],
+            )['years'];
+        }
+
+        return $year - (int) $this->start_year;
+    }
+
+    /**
+     * "34 years old", or null when ageInYearsOn() cannot tell.
+     */
+    public function ageOnLabel(?int $year, ?int $month = null, ?int $day = null): ?string
+    {
+        $age = $this->ageInYearsOn($year, $month, $day);
+        if ($age === null) {
+            return null;
+        }
+
+        if ($age === 0) {
+            return 'under a year old';
+        }
+
+        return $age.' '.($age === 1 ? 'year' : 'years').' old';
+    }
+
+    /**
+     * Age across a connection period, for the education and work cards.
+     * A range is "18 – 28 years old". One date, or the same age at both ends, uses ageOnLabel().
+     */
+    public function ageDuringLabel(?self $period): ?string
+    {
+        if ($period === null) {
+            return null;
+        }
+
+        $startLabel = $this->ageOnLabel($period->start_year, $period->start_month, $period->start_day);
+        $endLabel = $this->ageOnLabel($period->end_year, $period->end_month, $period->end_day);
+
+        if ($startLabel === null) {
+            return $endLabel;
+        }
+
+        if ($endLabel === null || $startLabel === $endLabel) {
+            return $startLabel;
+        }
+
+        $startAge = $this->ageInYearsOn($period->start_year, $period->start_month, $period->start_day);
+        $endAge = $this->ageInYearsOn($period->end_year, $period->end_month, $period->end_day);
+
+        if ($startAge > 0 && $endAge > 0) {
+            return $startAge.' – '.$endAge.' years old';
+        }
+
+        return $startLabel.' – '.$endLabel;
     }
 
     /**

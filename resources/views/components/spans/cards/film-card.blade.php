@@ -131,6 +131,12 @@
                                     </a>
                                 </div>
                             @endif
+                            @php
+                                $ageLabel = $span->ageOnLabel($film->start_year, $film->start_month, $film->start_day);
+                            @endphp
+                            @if($ageLabel)
+                                <div class="text-muted small">{{ $ageLabel }}</div>
+                            @endif
                             @if($director)
                                 <div class="text-muted small">
                                     <i class="bi bi-camera-reels me-1"></i>Directed by 
