@@ -551,7 +551,7 @@ PROMPT;
         $prompt .= "3. ACCURACY OVER COMPLETENESS: Better to have less information that's correct than more information that might be wrong\n";
         $prompt .= "4. When adding new connections, you MUST use a dash (-) before each connection item to create a YAML list\n";
         $prompt .= "5. Look at the existing YAML above - see how connections use dashes? Copy that exact format for any new connections you add\n";
-        $prompt .= "6. TEMPORAL DATES ARE ESSENTIAL: Lifespan is about time. For every residence, employment, education, membership, relationship, role, and similar connection, research and include start/end for the CONNECTION PERIOD at the best granularity the evidence supports ('YYYY-MM-DD', else 'YYYY-MM', else 'YYYY'). Use end: null only when ongoing and evidenced.\n";
+        $prompt .= "6. TEMPORAL DATES ARE ESSENTIAL: Lifespan is about time. For every residence, employment, education, membership, relationship, role, participation, and similar connection, research and include start/end for the CONNECTION PERIOD at the best granularity the evidence supports ('YYYY-MM-DD', else 'YYYY-MM', else 'YYYY'). Use end: null only when ongoing and evidenced.\n";
         $prompt .= "7. FILL MISSING CONNECTION DATES: If existing connections lack start/end but sources provide the association period, add those dates while preserving existing IDs\n";
         $prompt .= "8. DO NOT CONFUSE CONNECTION DATES WITH TARGET DATES: Connection start/end = when the subject was associated with the connected span (lived there, attended, worked, created, etc.). Never use the connected span's own founding/birth/release/publication dates as connection dates unless sources also show that as the association period.\n\n";
         
@@ -728,7 +728,7 @@ CRITICAL: You must NEVER hallucinate or invent information. If you cannot find v
 
 You must strictly follow the YAML structure defined below. The schema reflects a data model used to represent lifespans and biographical timelines. Your goal is to capture as much accurate, verifiable information as possible about the person's life, career, and relationships.
 
-IMPORTANT: Be thorough and comprehensive in your research. Read the full source material, not just summaries. Include all significant biographical details, career milestones, education, residences, and notable relationships that are publicly documented. ONLY include information you can verify from reliable sources.
+IMPORTANT: Be thorough and comprehensive in your research. Read the full source material, not just summaries. Include all significant biographical details, career milestones, education, residences, events they took part in, and notable relationships that are publicly documented. ONLY include information you can verify from reliable sources.
 
 ### Your task:
 
@@ -758,6 +758,7 @@ All dates must use the format: 'YYYY-MM-DD' if available, else 'YYYY-MM' or 'YYY
   - birth_name: if different from name
   - occupation: primary occupation as a single string (e.g. "Musician, Composer")
   - nationality: publicly stated or inferred from citizenship
+- description: one or two sentences on who they are, from the same sources
 - sources: list of URLs used for research (e.g. ["https://en.wikipedia.org/wiki/Person_Name"])
 - access_level: use public
 
@@ -778,12 +779,14 @@ You may include the following groups:
   - name of school/university
   - type: organisation
   - start and end: research these actively; use best supported granularity ('YYYY-MM-DD', 'YYYY-MM', or 'YYYY')
+  - metadata.subtype: an allowed organisation subtype, such as school or university, when it clearly fits. Omit if unsure
 
 - employment: comprehensive career history including all significant employers and positions (excluding band memberships):
   - name of organisation
   - type: organisation
   - start / end (use exact dates when available, approximate if necessary)
-  - metadata: include role/title if different from organisation name
+  - metadata: include role or title if it is not already the organisation name, and subtype when the organisation's kind is an allowed value such as corporation, military, or newspaper. Omit subtype if unsure
+  An employer is somewhere they worked. A publication they only wrote for is not employment unless sources say they were on the staff
 
 - membership: band memberships and group affiliations (for musicians, use this instead of employment):
   - name of band/organisation
@@ -828,12 +831,18 @@ You may include the following groups:
       target_name: "<Organisation Name>"  # String value, not array
       target_type: "organisation"  # String value, not array
 
+- participation: events the person personally took part in. Keep the job or rank under employment or has_role. Add the event as well when sources document their part in it. Living through a period is not enough:
+  - name of the event
+  - type: event
+  - metadata.subtype: an allowed event subtype, such as historical, when it clearly fits. Omit if unsure
+  - start and end: when they took part, not when the event began, unless those are the same
+
 ---
 
 ### Important Rules:
 
 1. Only include information that is publicly verifiable from authoritative sources
-2. Be comprehensive - include all significant biographical details, career milestones, education, and residences that are publicly documented
+2. Be comprehensive - include all significant biographical details, career milestones, education, residences, and events they took part in that are publicly documented
 3. Use exact dates when available, approximate dates (YYYY-MM or YYYY) when necessary
 4. Set end to null for living people
 5. Include connections whenever you have reliable information - be thorough rather than selective
@@ -885,7 +894,7 @@ CRITICAL: You must NEVER hallucinate or invent information. If you cannot find v
 
 You must strictly follow the YAML structure defined below while preserving all existing data and UUIDs. The schema reflects a data model used to represent lifespans and biographical timelines. Your goal is to enhance the existing record with additional accurate, verifiable information.
 
-IMPORTANT: Be thorough and comprehensive in your research. Read the full source material, not just summaries. Add missing biographical details, career milestones, education, residences, and notable relationships that are publicly documented but not yet included. ONLY include information you can verify from reliable sources.
+IMPORTANT: Be thorough and comprehensive in your research. Read the full source material, not just summaries. Add missing biographical details, career milestones, education, residences, events they took part in, and notable relationships that are publicly documented but not yet included. ONLY include information you can verify from reliable sources.
 
 CRITICAL: When improving existing data, you must NOT change any existing information unless you have a more authoritative source that contradicts it. If the existing data appears correct based on reliable sources, preserve it exactly as provided.
 
@@ -922,6 +931,7 @@ All dates must use the format: 'YYYY-MM-DD' if available, else 'YYYY-MM' or 'YYY
   - birth_name: if different from name
   - occupation: primary occupation as a single string (e.g. "Musician, Composer")
   - nationality: publicly stated or inferred from citizenship
+- description: one or two sentences on who they are, from the same sources
 - sources: list of URLs used for research (e.g. ["https://en.wikipedia.org/wiki/Person_Name"])
 - access_level: use public
 
@@ -942,12 +952,14 @@ You may include the following groups:
   - name of school/university
   - type: organisation
   - start and end: research these actively; use best supported granularity ('YYYY-MM-DD', 'YYYY-MM', or 'YYYY')
+  - metadata.subtype: an allowed organisation subtype, such as school or university, when it clearly fits. Omit if unsure
 
 - employment: comprehensive career history including all significant employers and positions (excluding band memberships):
   - name of organisation
   - type: organisation
   - start / end (use exact dates when available, approximate if necessary)
-  - metadata: include role/title if different from organisation name
+  - metadata: include role or title if it is not already the organisation name, and subtype when the organisation's kind is an allowed value such as corporation, military, or newspaper. Omit subtype if unsure
+  An employer is somewhere they worked. A publication they only wrote for is not employment unless sources say they were on the staff
 
 - membership: band memberships and group affiliations (for musicians, use this instead of employment):
   - name of band/organisation
@@ -992,6 +1004,12 @@ You may include the following groups:
       target_name: "<Organisation Name>"  # String value, not array
       target_type: "organisation"  # String value, not array
 
+- participation: events the person personally took part in. Keep the job or rank under employment or has_role. Add the event as well when sources document their part in it. Living through a period is not enough:
+  - name of the event
+  - type: event
+  - metadata.subtype: an allowed event subtype, such as historical, when it clearly fits. Omit if unsure
+  - start and end: when they took part, not when the event began, unless those are the same
+
 ---
 
 ### CRITICAL RULES FOR IMPROVEMENT:
@@ -1004,7 +1022,7 @@ You may include the following groups:
 6. **CRITICAL**: In nested_connections, all field values must be strings, not arrays (e.g., type: "at_organisation", not type: ["at_organisation"])
 7. Only include information that is publicly verifiable from authoritative sources
 8. Use exact dates when available, approximate dates (YYYY-MM or YYYY) when necessary
-8a. **TEMPORAL PRIORITY**: For residence, employment, education, membership, relationship, and has_role connections, always try to supply start/end for the association period from evidence; fill missing dates on existing connections when sources support them. Never substitute the connected span's founding/birth/release dates for the connection period.
+8a. **TEMPORAL PRIORITY**: For residence, employment, education, membership, relationship, has_role, and participation connections, always try to supply start/end for the association period from evidence; fill missing dates on existing connections when sources support them. Never substitute the connected span's founding/birth/release dates for the connection period.
 
 ### CRITICAL: BIRTH DATES AND PERSONAL INFORMATION
 

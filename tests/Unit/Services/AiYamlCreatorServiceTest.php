@@ -307,4 +307,21 @@ JSON;
         $this->assertSame('Analytical Engine', $parsed['alternatives'][0]['name']);
         $this->assertSame('thing', $parsed['alternatives'][0]['type']);
     }
+
+    public function test_person_prompts_ask_for_events_organisation_subtypes_and_real_employers(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        $service = new AiYamlCreatorService();
+
+        foreach (['getPersonSystemPrompt', 'getPersonImproveSystemPrompt'] as $methodName) {
+            $method = new \ReflectionMethod(AiYamlCreatorService::class, $methodName);
+            $prompt = $method->invoke($service);
+
+            $this->assertStringContainsString('participation: events the person personally took part in', $prompt);
+            $this->assertStringContainsString('type: event', $prompt);
+            $this->assertStringContainsString('such as school or university', $prompt);
+            $this->assertStringContainsString('unless sources say they were on the staff', $prompt);
+            $this->assertStringContainsString('description: one or two sentences', $prompt);
+        }
+    }
 } 
