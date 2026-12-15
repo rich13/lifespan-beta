@@ -403,15 +403,18 @@ class SpanController extends Controller
             $type = trim((string) ($candidate['type'] ?? ''));
             $named = $spans->filter(function (Span $span) use ($name) {
                 return mb_strtolower($span->name) === mb_strtolower($name);
-            })->sortBy(function (Span $span) use ($type) {
+            })->sortBy(function (Span $span) use ($type, $user) {
                 if ($type !== '' && $span->type_id === $type) {
-                    return 0;
-                }
-                if (AiYamlCreatorService::supportsAiImprovement($span->type_id)) {
-                    return 1;
+                    $typeRank = 0;
+                } elseif (AiYamlCreatorService::supportsAiImprovement($span->type_id)) {
+                    $typeRank = 1;
+                } else {
+                    $typeRank = 2;
                 }
 
-                return 2;
+                $ownRank = ($user && (string) $span->owner_id === (string) $user->id) ? 0 : 1;
+
+                return sprintf('%d-%d-%s', $typeRank, $ownRank, $span->id);
             });
             $span = $named->first();
 
