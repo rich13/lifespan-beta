@@ -218,6 +218,15 @@ final class SpanShowCardCatalogue
                 'notes' => 'Contains tracks sliced from dump; DID sets one batched lookup',
             ],
             [
+                'id' => 'track-album',
+                'name' => 'Track album',
+                'status' => 'shared',
+                'span_types' => ['thing'],
+                'only_subtypes' => ['track'],
+                'in_lab' => true,
+                'notes' => 'Containing albums sliced from inverse contains; hidden when none',
+            ],
+            [
                 'id' => 'programme-episodes',
                 'name' => 'Programme episodes',
                 'status' => 'shared',

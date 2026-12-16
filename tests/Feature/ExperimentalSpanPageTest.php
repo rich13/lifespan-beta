@@ -234,6 +234,8 @@ class ExperimentalSpanPageTest extends TestCase
         $response->assertDontSee('data-collections-card', false);
         $response->assertSee('data-card-id="album-tracks"', false);
         $response->assertDontSee('data-album-tracks-card', false);
+        $response->assertSee('data-card-id="track-album"', false);
+        $response->assertDontSee('data-track-album-card', false);
         $response->assertSee('data-card-id="programme-episodes"', false);
         $response->assertDontSee('data-programme-episodes-card', false);
         $response->assertSee('data-card-id="plaque-featured"', false);
@@ -1020,6 +1022,61 @@ class ExperimentalSpanPageTest extends TestCase
             $perTrackQueries,
             'Desert Island Discs for tracks should be one batched lookup, not per-track queries.'
         );
+    }
+
+    public function test_track_sees_containing_album_without_contains_lookups(): void
+    {
+        $album = Span::factory()->create([
+            'type_id' => 'thing',
+            'access_level' => 'public',
+            'name' => 'Different Class',
+            'start_year' => 1995,
+            'metadata' => ['subtype' => 'album'],
+        ]);
+        $track = Span::factory()->create([
+            'type_id' => 'thing',
+            'access_level' => 'public',
+            'name' => 'Common People',
+            'metadata' => ['subtype' => 'track'],
+        ]);
+        $withoutAlbum = $this->get(route('spans.show', ['subject' => $track->slug]));
+        $withoutAlbum->assertOk();
+        $withoutAlbum->assertDontSee('data-track-album-card', false);
+
+        Connection::factory()->create([
+            'parent_id' => $album->id,
+            'child_id' => $track->id,
+            'type_id' => 'contains',
+        ]);
+
+        $containsLookups = 0;
+        DB::listen(function ($query) use (&$containsLookups, $track) {
+            $bindings = array_map('strval', $query->bindings);
+            if (in_array((string) $track->id, $bindings, true)
+                && in_array('contains', $bindings, true)
+                && in_array('album', $bindings, true)) {
+                $containsLookups++;
+            }
+        });
+
+        $response = $this->get(route('spans.experimental.show', ['spanSlug' => $track->slug]));
+
+        $response->assertOk();
+        $response->assertSee('data-track-album-card', false);
+        $response->assertSee('Different Class');
+        $response->assertSee('1995');
+        $response->assertSee('story, timeline, track-album');
+        $this->assertSame(
+            0,
+            $containsLookups,
+            'The album card should slice the dump, not query contains for subtype album.'
+        );
+
+        $show = $this->get(route('spans.show', ['subject' => $track->slug]));
+        $show->assertOk();
+        $show->assertSee('data-track-album-card', false);
+        $show->assertSee('Different Class');
+        $show->assertSee('1995');
     }
 
     public function test_programme_sees_episodes_without_contains_lookups(): void

@@ -38,6 +38,8 @@ class SpanShowCardCatalogueTest extends TestCase
         $this->assertTrue($byId['collections']['in_lab']);
         $this->assertSame('shared', $byId['album-tracks']['status']);
         $this->assertTrue($byId['album-tracks']['in_lab']);
+        $this->assertSame('shared', $byId['track-album']['status']);
+        $this->assertTrue($byId['track-album']['in_lab']);
         $this->assertSame('shared', $byId['programme-episodes']['status']);
         $this->assertTrue($byId['programme-episodes']['in_lab']);
         $this->assertSame('shared', $byId['plaque-featured']['status']);
@@ -82,6 +84,8 @@ class SpanShowCardCatalogueTest extends TestCase
         $this->assertFalse($byId['employee']['on_this_span']);
         $this->assertFalse($byId['album-tracks']['on_this_span']);
         $this->assertFalse($byId['album-tracks']['in_lab']);
+        $this->assertFalse($byId['track-album']['on_this_span']);
+        $this->assertFalse($byId['track-album']['in_lab']);
         $this->assertTrue($byId['musician-discography']['in_lab']);
         $this->assertFalse($byId['employee']['in_lab']);
 
@@ -117,6 +121,8 @@ class SpanShowCardCatalogueTest extends TestCase
         $this->assertFalse($orgRows['desert-island-discs']['in_lab']);
         $this->assertFalse($orgRows['album-tracks']['on_this_span']);
         $this->assertFalse($orgRows['album-tracks']['in_lab']);
+        $this->assertFalse($orgRows['track-album']['on_this_span']);
+        $this->assertFalse($orgRows['track-album']['in_lab']);
     }
 
     public function test_musician_role_in_the_dump_makes_discography_eligible(): void
@@ -161,11 +167,33 @@ class SpanShowCardCatalogueTest extends TestCase
         $this->assertTrue($byId['album-tracks']['on_this_span']);
         $this->assertTrue($byId['album-tracks']['in_lab']);
         $this->assertSame('shared', $byId['album-tracks']['status']);
+        $this->assertFalse($byId['track-album']['on_this_span']);
+        $this->assertFalse($byId['track-album']['in_lab']);
         $this->assertFalse($byId['employee']['on_this_span']);
         $this->assertFalse($byId['programme-episodes']['on_this_span']);
         $this->assertFalse($byId['plaque-featured']['on_this_span']);
         $this->assertFalse($byId['film-people']['on_this_span']);
         $this->assertFalse($byId['film-people']['in_lab']);
+    }
+
+    public function test_track_span_makes_track_album_eligible_in_lab(): void
+    {
+        $track = Span::factory()->create([
+            'type_id' => 'thing',
+            'access_level' => 'public',
+            'name' => 'Common People',
+            'metadata' => ['subtype' => 'track'],
+        ]);
+        $byId = collect(SpanShowCardCatalogue::inventory(
+            $track,
+            new SpanShowContext(new PrecomputedSpanConnections(collect(), collect()))
+        ))->keyBy('id');
+
+        $this->assertTrue($byId['track-album']['on_this_span']);
+        $this->assertTrue($byId['track-album']['in_lab']);
+        $this->assertSame('shared', $byId['track-album']['status']);
+        $this->assertFalse($byId['album-tracks']['on_this_span']);
+        $this->assertFalse($byId['album-tracks']['in_lab']);
     }
 
     public function test_programme_and_plaque_spans_are_eligible_in_lab(): void

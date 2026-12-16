@@ -312,6 +312,10 @@
                 @if($span->subtype === 'album')
                     <x-spans.cards.album-tracks-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
                 @endif
+
+                @if($span->subtype === 'track')
+                    <x-spans.cards.track-album-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+                @endif
                 
                 <!-- User Connection Card -->
                 <x-spans.cards.user-connection-card :span="$span" />

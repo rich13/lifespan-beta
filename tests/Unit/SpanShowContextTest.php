@@ -83,6 +83,21 @@ class SpanShowContextTest extends TestCase
         $this->assertSame(['story', 'album-tracks'], $byFact['connections']['used_by']);
     }
 
+    public function test_fact_inventory_marks_track_album_when_dump_has_containing_album(): void
+    {
+        $contains = new \App\Models\Connection();
+        $contains->type_id = 'contains';
+        $album = new \App\Models\Span();
+        $album->type_id = 'thing';
+        $album->metadata = ['subtype' => 'album'];
+        $contains->setRelation('parent', $album);
+
+        $context = new SpanShowContext(new PrecomputedSpanConnections(collect(), collect([$contains])));
+        $byFact = collect($context->factInventory())->keyBy('fact');
+
+        $this->assertSame(['story', 'track-album'], $byFact['connections']['used_by']);
+    }
+
     public function test_fact_inventory_marks_programme_episodes_and_plaque_featured(): void
     {
         $episodeContains = new \App\Models\Connection();

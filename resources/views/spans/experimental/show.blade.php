@@ -14,7 +14,7 @@
 
 @section('content')
     <div class="container-fluid">
-        <p class="text-muted small mb-2">Experimental span page — app chrome, span row, display title, story + names + family + education + employment + places lived + photos + discography + comparison + desert island discs + employees + students + lived here + collections + album tracks + programme episodes + plaque featured + people in a film + related films + related connections + time relationships + timeline cards (facts loaded once into SpanShowContext; persistent cache bypassed). Card inventory below lists every main-page card, including ones this span cannot show.</p>
+        <p class="text-muted small mb-2">Experimental span page — app chrome, span row, display title, story + names + family + education + employment + places lived + photos + discography + comparison + desert island discs + employees + students + lived here + collections + album tracks + track album + programme episodes + plaque featured + people in a film + related films + related connections + time relationships + timeline cards (facts loaded once into SpanShowContext; persistent cache bypassed). Card inventory below lists every main-page card, including ones this span cannot show.</p>
 
         <h1 class="h2 mb-3">{{ $displayTitleWithDates }}</h1>
 
@@ -63,6 +63,7 @@
             <x-spans.cards.lived-here-card :span="$span" :precomputedConnections="$spanShowContext->connections" />
         @elseif($span->type_id === 'thing')
             <x-spans.cards.album-tracks-card :span="$span" :precomputedConnections="$spanShowContext->connections" />
+            <x-spans.cards.track-album-card :span="$span" :precomputedConnections="$spanShowContext->connections" />
             <x-spans.cards.programme-episodes-card :span="$span" :precomputedConnections="$spanShowContext->connections" />
             <x-spans.cards.plaque-featured-subject-card :span="$span" :precomputedConnections="$spanShowContext->connections" />
             <x-spans.cards.film-people-card :span="$span" :precomputedConnections="$spanShowContext->connections" />

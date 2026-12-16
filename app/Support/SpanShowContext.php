@@ -81,6 +81,13 @@ final class SpanShowContext
         )) {
             $connectionUsers[] = 'album-tracks';
         }
+        if ($this->connections->getChildByType('contains')->contains(
+            fn ($connection) => $connection->parent
+                && $connection->parent->type_id === 'thing'
+                && ($connection->parent->metadata['subtype'] ?? null) === 'album'
+        )) {
+            $connectionUsers[] = 'track-album';
+        }
         if ($this->connections->getParentByType('contains')->contains(
             fn ($connection) => $connection->child
                 && $connection->child->type_id === 'thing'
