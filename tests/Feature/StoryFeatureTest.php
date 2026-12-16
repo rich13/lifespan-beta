@@ -55,6 +55,33 @@ class StoryFeatureTest extends TestCase
         $response->assertViewHas('story');
     }
 
+    public function test_photo_story_route_renders_generated_paragraphs(): void
+    {
+        $photo = Span::factory()->create([
+            'type_id' => 'thing',
+            'name' => 'Sunset over Glyn Road',
+            'metadata' => ['subtype' => 'photo'],
+            'start_year' => 2016,
+            'start_month' => 3,
+            'start_day' => 7,
+            'end_year' => 2016,
+            'end_month' => 3,
+            'end_day' => 7,
+            'access_level' => 'public',
+        ]);
+
+        $response = $this->get(route('photos.story', $photo));
+
+        $response->assertOk();
+        $response->assertViewIs('photos.story');
+        $response->assertSee('Sunset over Glyn Road');
+
+        $story = $response->viewData('story');
+        $this->assertIsArray($story);
+        $this->assertNotEmpty($story['paragraphs']);
+        $response->assertSee('It was taken', false);
+    }
+
     public function test_story_generator_creates_person_story(): void
     {
         $span = Span::factory()->create([

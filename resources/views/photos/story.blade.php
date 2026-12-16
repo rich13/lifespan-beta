@@ -45,9 +45,11 @@
                     </h5>
                 </div>
                 <div class="card-body">
-                    @if($story && $story->content)
+                    @if(!empty($story['paragraphs']))
                         <div class="story-content">
-                            {!! nl2br(e($story->content)) !!}
+                            @foreach($story['paragraphs'] as $paragraph)
+                                <p class="lead mb-4">{!! $paragraph !!}</p>
+                            @endforeach
                         </div>
                     @else
                         <div class="text-center py-5">
