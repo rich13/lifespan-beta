@@ -14,7 +14,8 @@ class ErrorPagesTest extends TestCase
         $response->assertStatus(419);
         $response->assertSee('Time has run out');
         $response->assertSee('Something to do with sessions');
-        $response->assertSee('Eat the cookies');
+        $response->assertSee('Fixing your session');
+        $response->assertDontSee('Eat the cookies');
     }
 
     public function test_419_error_page_has_proper_styling(): void
@@ -22,17 +23,14 @@ class ErrorPagesTest extends TestCase
         $response = $this->get('/error?code=419');
 
         $response->assertStatus(419);
-        
-        // Check for Bootstrap classes
-        $response->assertSee('alert alert-info');
-        $response->assertSee('btn btn-outline-primary');
-        $response->assertSee('spinner-border');
-        
-        // Check for Bootstrap Icons
-        $response->assertSee('bi-hourglass-split');
-        $response->assertSee('bi-trash');
-        $response->assertSee('bi-info-circle');
 
+        $response->assertSee('alert alert-secondary');
+        $response->assertSee('spinner-border');
+        $response->assertDontSee('clearSessionBtn');
+
+        $response->assertSee('bi-hourglass-split');
+
+        $response->assertSee('js/fix-419.js', false);
         $response->assertSee('js/game-of-life.js', false);
         $response->assertSee('css/game-of-life.css', false);
     }
