@@ -14,7 +14,7 @@
 
 @section('content')
     <div class="container-fluid">
-        <p class="text-muted small mb-2">Experimental span page — app chrome, span row, display title, story + family + education + employment + places lived + photos + discography + comparison + desert island discs + employees + students + lived here + collections + album tracks + programme episodes + plaque featured + people in a film + related films + related connections + time relationships + timeline cards (facts loaded once into SpanShowContext; persistent cache bypassed). Card inventory below lists every main-page card, including ones this span cannot show.</p>
+        <p class="text-muted small mb-2">Experimental span page — app chrome, span row, display title, story + names + family + education + employment + places lived + photos + discography + comparison + desert island discs + employees + students + lived here + collections + album tracks + programme episodes + plaque featured + people in a film + related films + related connections + time relationships + timeline cards (facts loaded once into SpanShowContext; persistent cache bypassed). Card inventory below lists every main-page card, including ones this span cannot show.</p>
 
         <h1 class="h2 mb-3">{{ $displayTitleWithDates }}</h1>
 
@@ -72,6 +72,7 @@
             <x-spans.temporal-relations :span="$span" :connectionForSpan="$connectionForSpan ?? null" :precomputedConnections="$spanShowContext->connections" />
         @endif
 
+        <x-spans.cards.aka-card :span="$span" :precomputedConnections="$spanShowContext->connections" />
         <x-spans.partials.image-gallery :span="$span" :precomputedConnections="$spanShowContext->connections" />
         <x-spans.cards.collections-card :span="$span" :precomputedConnections="$spanShowContext->connections" />
 

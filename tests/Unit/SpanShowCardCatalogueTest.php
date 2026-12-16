@@ -50,6 +50,9 @@ class SpanShowCardCatalogueTest extends TestCase
         $this->assertTrue($byId['related-connections']['in_lab']);
         $this->assertSame('shared', $byId['temporal-relations']['status']);
         $this->assertTrue($byId['temporal-relations']['in_lab']);
+        $this->assertSame('shared', $byId['aka']['status']);
+        $this->assertSame(['*'], $byId['aka']['span_types']);
+        $this->assertTrue($byId['aka']['in_lab']);
     }
 
     public function test_inventory_this_span_depends_on_type_and_musician_role(): void

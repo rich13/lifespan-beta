@@ -50,11 +50,13 @@
         return $a['sort_date'] <=> $b['sort_date'];
     });
     
-    // Add the default/base name at the beginning
-    // If there are other names, end the default name when the first other name starts
+    // The stored name sits alongside the has_name connections.
+    // For a person it is the birth name, and it ends when the first other name starts.
+    // For a band, organisation, or any other span it is the name on the span itself,
+    // kept for the span's own dates. A former name is a separate period.
     $defaultEndDate = $span->getExpandedEndDate();
     $defaultDisplayEnd = $span->human_readable_end_date;
-    if (count($names) > 0 && $names[0]['start_date']) {
+    if ($span->type_id === 'person' && count($names) > 0 && $names[0]['start_date']) {
         $defaultEndDate = $names[0]['start_date'];
         $defaultDisplayEnd = $names[0]['display_start'];
     }
@@ -98,8 +100,9 @@
         }
     }
     
-    // If there's an active name Connection, filter out the default name
-    if ($hasActiveNameConnection) {
+    // A person's stored name is the birth name, so hide it while another name is current.
+    // Other span types keep the stored name in the list: it is often the name they use now.
+    if ($span->type_id === 'person' && $hasActiveNameConnection) {
         $names = array_filter($names, function($nameData) {
             return !$nameData['is_default'];
         });
@@ -109,7 +112,7 @@
 @endphp
 
 @if(count($nameConnections) > 0)
-<div class="card mb-4">
+<div class="card mb-4" data-aka-card>
     <div class="card-header">
         <h6 class="card-title mb-0">
             <i class="bi bi-tag me-2"></i>Also Known As
@@ -126,7 +129,7 @@
                                 @if($nameData['is_current'])
                                     <span class="badge bg-primary ms-2">Current</span>
                                 @endif
-                                @if($nameData['is_default'])
+                                @if($nameData['is_default'] && $span->type_id === 'person')
                                     <span class="badge bg-secondary ms-2">Birth Name</span>
                                 @endif
                             </div>

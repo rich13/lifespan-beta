@@ -83,8 +83,8 @@ final class SpanShowCardCatalogue
                 'name' => 'AKA',
                 'status' => 'shared',
                 'span_types' => ['*'],
-                'in_lab' => false,
-                'notes' => 'has_name slice from dump',
+                'in_lab' => true,
+                'notes' => 'has_name slice from dump; stored name keeps the span dates except for a person',
             ],
             [
                 'id' => 'works',
