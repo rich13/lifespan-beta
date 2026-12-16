@@ -270,29 +270,6 @@
                     </dl>
                 </div>
             </div>
-
-            <div class="card shadow-sm">
-                <div class="card-header">
-                    <h2 class="h6 mb-0">Other ways to improve</h2>
-                </div>
-                <div class="card-body">
-                    <p class="text-muted small">Prefer to edit by hand? Use one of these tools instead.</p>
-                    <div class="d-grid gap-2">
-                        <a href="{{ route('spans.edit', $span) }}" class="btn btn-outline-primary btn-sm text-start">
-                            <i class="bi bi-pencil me-2"></i>Basic editor
-                        </a>
-                        <a href="{{ route('spans.yaml-editor', $span) }}" class="btn btn-outline-primary btn-sm text-start">
-                            <i class="bi bi-code-slash me-2"></i>YAML editor
-                        </a>
-                        <a href="{{ route('spans.spanner', $span) }}" class="btn btn-outline-primary btn-sm text-start">
-                            <i class="bi bi-table me-2"></i>Spreadsheet (Spanner)
-                        </a>
-                        <a href="{{ route('research.show', $span) }}" class="btn btn-outline-info btn-sm text-start">
-                            <i class="bi bi-search me-2"></i>Research notes &amp; Wikipedia
-                        </a>
-                    </div>
-                </div>
-            </div>
         </div>
     </div>
 </div>

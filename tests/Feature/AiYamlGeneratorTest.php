@@ -1056,7 +1056,9 @@ YAML;
             ->assertSee('Research approach', false)
             ->assertSee(route('spans.improve.apply', $span), false)
             ->assertSee(route('ai-yaml-generator.improve'), false)
-            ->assertDontSee(route('ai-yaml-generator.improve-schema'), false);
+            ->assertDontSee(route('ai-yaml-generator.improve-schema'), false)
+            ->assertDontSee('Other ways to improve', false)
+            ->assertDontSee('Prefer to edit by hand', false);
     }
 
     public function test_schema_guided_improve_page_is_available_beside_the_classic_prompts(): void
