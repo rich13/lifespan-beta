@@ -2748,8 +2748,9 @@ class SpanController extends Controller
      */
     public function compare(Span $span)
     {
-        // If this is a photo span, redirect to the photos compare route
-        if ($span->type_id === 'thing' && ($span->metadata['subtype'] ?? null) === 'photo') {
+        // Photo URLs are canonical. Skip the redirect when that route is already handling the request,
+        // otherwise PhotoController::compare would bounce straight back here.
+        if ($span->type_id === 'thing' && ($span->metadata['subtype'] ?? null) === 'photo' && ! request()->routeIs('photos.compare')) {
             return redirect()
                 ->route('photos.compare', ['photo' => $span], 301)
                 ->with('status', session('status')); // Preserve flash message

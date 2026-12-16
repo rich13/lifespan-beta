@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Span;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -467,8 +468,7 @@ class PhotoController extends Controller
         }
 
         // Delegate to SpanController for the actual update logic
-        $spanController = new SpanController();
-        $result = $spanController->update($request, $photo);
+        $result = $this->spanController()->update($request, $photo);
 
         // If it's a redirect response, redirect to the photo route instead of span route
         if ($result instanceof \Illuminate\Http\RedirectResponse) {
@@ -494,8 +494,7 @@ class PhotoController extends Controller
         }
 
         // Delegate to SpanController for the actual deletion logic
-        $spanController = new SpanController();
-        $result = $spanController->destroy($photo);
+        $result = $this->spanController()->destroy($photo);
 
         // If it's a redirect response, redirect to the photos index instead of spans index
         if ($result instanceof \Illuminate\Http\RedirectResponse) {
@@ -508,7 +507,7 @@ class PhotoController extends Controller
     /**
      * Show photo connections.
      */
-    public function connections(Span $photo, string $predicate = null): View
+    public function connections(Span $photo, ?string $predicate = null): View|RedirectResponse
     {
         // Ensure this is actually a photo span
         if ($photo->type_id !== 'thing' || ($photo->metadata['subtype'] ?? null) !== 'photo') {
@@ -520,14 +519,13 @@ class PhotoController extends Controller
             abort(403, 'You do not have permission to view this photo.');
         }
 
-        // Delegate to SpanController for the actual connections logic
-        $spanController = new SpanController();
-        
+        $spanController = $this->spanController();
+
         if ($predicate) {
-            return $spanController->listConnections($photo, $predicate);
-        } else {
-            return $spanController->allConnections($photo);
+            return $spanController->listConnections(request(), $photo, $predicate);
         }
+
+        return $spanController->allConnections(request(), $photo);
     }
 
 
@@ -556,7 +554,7 @@ class PhotoController extends Controller
     /**
      * Show photo comparison.
      */
-    public function compare(Span $photo): View
+    public function compare(Span $photo): View|RedirectResponse
     {
         // Ensure this is actually a photo span
         if ($photo->type_id !== 'thing' || ($photo->metadata['subtype'] ?? null) !== 'photo') {
@@ -568,15 +566,14 @@ class PhotoController extends Controller
             abort(403, 'You do not have permission to view this photo.');
         }
 
-        // Delegate to SpanController for the actual comparison logic
-        $spanController = new SpanController();
-        return $spanController->compare($photo);
+        // SpanController skips its photo redirect while this route is current.
+        return $this->spanController()->compare($photo);
     }
 
     /**
      * Show all connections for a photo.
      */
-    public function allConnections(Span $photo): View
+    public function allConnections(Request $request, Span $photo): View
     {
         // Ensure this is actually a photo span
         if ($photo->type_id !== 'thing' || ($photo->metadata['subtype'] ?? null) !== 'photo') {
@@ -588,15 +585,13 @@ class PhotoController extends Controller
             abort(403, 'You do not have permission to view this photo.');
         }
 
-        // Delegate to SpanController for the actual connections logic
-        $spanController = new SpanController();
-        return $spanController->allConnections($photo);
+        return $this->spanController()->allConnections($request, $photo);
     }
 
     /**
      * Show connections of a specific type for a photo.
      */
-    public function listConnections(Span $photo, string $predicate): View
+    public function listConnections(Request $request, Span $photo, string $predicate): View|RedirectResponse
     {
         // Ensure this is actually a photo span
         if ($photo->type_id !== 'thing' || ($photo->metadata['subtype'] ?? null) !== 'photo') {
@@ -608,15 +603,13 @@ class PhotoController extends Controller
             abort(403, 'You do not have permission to view this photo.');
         }
 
-        // Delegate to SpanController for the actual connections logic
-        $spanController = new SpanController();
-        return $spanController->listConnections($photo, $predicate);
+        return $this->spanController()->listConnections($request, $photo, $predicate);
     }
 
     /**
      * Show a specific connection for a photo.
      */
-    public function showConnection(Span $photo, string $predicate, Span $object): View
+    public function showConnection(Request $request, Span $photo, string $predicate, Span $object): View|RedirectResponse
     {
         // Ensure this is actually a photo span
         if ($photo->type_id !== 'thing' || ($photo->metadata['subtype'] ?? null) !== 'photo') {
@@ -628,9 +621,7 @@ class PhotoController extends Controller
             abort(403, 'You do not have permission to view this photo.');
         }
 
-        // Delegate to SpanController for the actual connection logic
-        $spanController = new SpanController();
-        return $spanController->showConnection($photo, $predicate, $object);
+        return $this->spanController()->showConnection($request, $photo, $predicate, $object);
     }
 
     /**
@@ -648,9 +639,15 @@ class PhotoController extends Controller
             abort(403, 'You do not have permission to view this photo.');
         }
 
-        // Delegate to SpanController for the actual time travel logic
-        $spanController = new SpanController();
-        return $spanController->showAtDate($request, $photo, $date);
+        return $this->spanController()->showAtDate($request, $photo, $date);
+    }
+
+    /**
+     * SpanController's constructor needs its services, so resolve it from the container.
+     */
+    private function spanController(): SpanController
+    {
+        return app(SpanController::class);
     }
 
     /**

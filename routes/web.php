@@ -1122,16 +1122,24 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
             
             // Connection routes for photos (more specific routes first)
             Route::get('/{photo}/connections', [PhotoController::class, 'allConnections'])->name('photos.all-connections');
+        });
+
+        // Literal actions must be registered before /{photo}/{predicate}, which would
+        // otherwise treat "edit" and "compare" as connection predicates.
+        Route::middleware(['auth', 'verified', 'profile.complete'])->group(function () {
+            Route::get('/{photo}/edit', [PhotoController::class, 'edit'])->name('photos.edit');
+            Route::get('/{photo}/compare', [PhotoController::class, 'compare'])->name('photos.compare');
+        });
+
+        Route::middleware('span.access')->group(function () {
             Route::get('/{photo}/{predicate}', [PhotoController::class, 'listConnections'])->name('photos.connections');
             Route::get('/{photo}/{predicate}/{object}', [PhotoController::class, 'showConnection'])->name('photos.connection');
         });
 
         // Protected routes for photo management
         Route::middleware(['auth', 'verified', 'profile.complete'])->group(function () {
-            Route::get('/{photo}/edit', [PhotoController::class, 'edit'])->name('photos.edit');
             Route::put('/{photo}', [PhotoController::class, 'update'])->name('photos.update');
             Route::delete('/{photo}', [PhotoController::class, 'destroy'])->name('photos.destroy');
-            Route::get('/{photo}/compare', [PhotoController::class, 'compare'])->name('photos.compare');
         });
     });
 
