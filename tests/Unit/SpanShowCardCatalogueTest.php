@@ -256,6 +256,7 @@ class SpanShowCardCatalogueTest extends TestCase
         $this->assertTrue($connectionRows['related-connections']['in_lab']);
         $this->assertTrue($connectionRows['temporal-relations']['on_this_span']);
         $this->assertTrue($connectionRows['temporal-relations']['in_lab']);
+        $this->assertTrue($connectionRows['description']['on_this_span']);
     }
 
     public function test_authenticated_viewer_makes_compare_eligible_on_another_person(): void

@@ -16,7 +16,7 @@
             @if(auth()->user()->can('update', $subject))
                 <button type="button" class="btn btn-sm btn-outline-primary" 
                         data-bs-toggle="modal" data-bs-target="#addConnectionModal"
-                        data-span-id="{{ $subject->id }}" data-span-name="{{ $subject->name }}" data-span-type="{{ $subject->type_id }}">
+                        data-span-id="{{ $subject->id }}" data-span-name="{{ $subject->name }}" data-span-type="{{ $subject->type_id }}" data-span-subtype="{{ $subject->subtype }}">
                     <i class="bi bi-plus-lg"></i>
                 </button>
             @endif
@@ -644,6 +644,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     const subjectSpanId = '{{ $subject->id }}';
                     const subjectSpanName = '{{ addslashes($subject->name) }}';
                     const subjectSpanType = '{{ $subject->type_id }}';
+                    const subjectSpanSubtype = @json($subject->subtype);
                     const canEdit = {{ auth()->check() && auth()->user()->can('update', $subject) ? 'true' : 'false' }};
                     
                     // Get connection state - try multiple ways to access it
@@ -671,6 +672,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                         data-span-id="${subjectSpanId}"
                                         data-span-name="${subjectSpanName}"
                                         data-span-type="${subjectSpanType}"
+                                        data-span-subtype="${subjectSpanSubtype || ''}"
                                         style="font-size: 11px; padding: 2px 8px;">
                                     <i class="bi bi-pencil me-1"></i>Edit
                                 </button>
@@ -703,6 +705,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             const spanId = btn.attr('data-span-id');
                             const spanName = btn.attr('data-span-name');
                             const spanType = btn.attr('data-span-type');
+                            const spanSubtype = btn.attr('data-span-subtype');
                             
                             // Trigger modal with edit mode
                             const modalButton = $('<button>')
@@ -712,6 +715,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                 .attr('data-span-id', spanId)
                                 .attr('data-span-name', spanName)
                                 .attr('data-span-type', spanType)
+                                .attr('data-span-subtype', spanSubtype || '')
                                 .attr('data-connection-id', connId)
                                 .css('display', 'none')
                                 .appendTo('body');
@@ -778,6 +782,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     const subjectSpanId = '{{ $subject->id }}';
                     const subjectSpanName = '{{ addslashes($subject->name) }}';
                     const subjectSpanType = '{{ $subject->type_id }}';
+                    const subjectSpanSubtype = @json($subject->subtype);
                     const canEdit = {{ auth()->check() && auth()->user()->can('update', $subject) ? 'true' : 'false' }};
                     
                     // Get connection state - try multiple ways to access it
@@ -811,6 +816,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                         data-span-id="${subjectSpanId}"
                                         data-span-name="${subjectSpanName}"
                                         data-span-type="${subjectSpanType}"
+                                        data-span-subtype="${subjectSpanSubtype || ''}"
                                         style="font-size: 11px; padding: 2px 8px;">
                                     <i class="bi bi-pencil me-1"></i>Edit
                                 </button>
@@ -843,6 +849,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             const spanId = btn.attr('data-span-id');
                             const spanName = btn.attr('data-span-name');
                             const spanType = btn.attr('data-span-type');
+                            const spanSubtype = btn.attr('data-span-subtype');
                             
                             // Trigger modal with edit mode
                             const modalButton = $('<button>')
@@ -852,6 +859,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                 .attr('data-span-id', spanId)
                                 .attr('data-span-name', spanName)
                                 .attr('data-span-type', spanType)
+                                .attr('data-span-subtype', spanSubtype || '')
                                 .attr('data-connection-id', connId)
                                 .css('display', 'none')
                                 .appendTo('body');

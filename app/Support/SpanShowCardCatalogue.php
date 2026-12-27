@@ -283,7 +283,6 @@ final class SpanShowCardCatalogue
                 'name' => 'Description',
                 'status' => 'deferred',
                 'span_types' => ['*'],
-                'except_types' => ['connection'],
                 'except_subtypes' => ['private_individual'],
                 'in_lab' => false,
                 'notes' => 'AJAX for Wikipedia text we do not already have',

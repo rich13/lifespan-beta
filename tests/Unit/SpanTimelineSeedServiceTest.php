@@ -6,6 +6,7 @@ use App\Models\Connection;
 use App\Models\Span;
 use App\Services\SpanTimelineSeedService;
 use App\Support\PrecomputedSpanConnections;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class SpanTimelineSeedServiceTest extends TestCase
@@ -188,5 +189,137 @@ class SpanTimelineSeedServiceTest extends TestCase
         $this->assertSame($personal->id, $pair['personalTimelineSeed']['span']['span']['id']);
         $this->assertSame('London', $pair['personalTimelineSeed']['span']['connections'][0]['target_name']);
         $this->assertNull(app(SpanTimelineSeedService::class)->seedsForSpanAndViewer($viewed, $viewed)['personalTimelineSeed']);
+    }
+
+    public function test_seed_suggests_bands_from_membership_even_without_a_start_year(): void
+    {
+        $person = Span::factory()->create([
+            'type_id' => 'person',
+            'access_level' => 'public',
+            'name' => 'George Harrison',
+            'start_year' => 1943,
+        ]);
+        $band = Span::factory()->create([
+            'type_id' => 'band',
+            'access_level' => 'public',
+            'name' => 'The Beatles',
+            'start_year' => 1960,
+            'end_year' => 1970,
+        ]);
+        $undatedBand = Span::factory()->create([
+            'type_id' => 'band',
+            'access_level' => 'public',
+            'name' => 'Traveling Wilburys',
+        ]);
+        $school = Span::factory()->create([
+            'type_id' => 'organisation',
+            'access_level' => 'public',
+            'name' => 'Liverpool Institute',
+        ]);
+
+        $datedMembership = Connection::factory()->create([
+            'parent_id' => $person->id,
+            'child_id' => $band->id,
+            'type_id' => 'membership',
+        ]);
+        $undatedMembership = Connection::factory()->create([
+            'parent_id' => $person->id,
+            'child_id' => $undatedBand->id,
+            'type_id' => 'membership',
+        ]);
+        DB::table('spans')->where('id', $undatedMembership->connection_span_id)->update([
+            'start_year' => null,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+        ]);
+        $schoolMembership = Connection::factory()->create([
+            'parent_id' => $person->id,
+            'child_id' => $school->id,
+            'type_id' => 'membership',
+        ]);
+
+        $memberships = collect([$datedMembership, $undatedMembership, $schoolMembership]);
+        $memberships->each(fn (Connection $connection) => $connection->load(['child', 'parent', 'connectionSpan', 'type']));
+
+        $seed = app(SpanTimelineSeedService::class)->seed(
+            $person,
+            new PrecomputedSpanConnections($memberships, collect())
+        );
+
+        $this->assertSame([
+            ['id' => (string) $band->id, 'name' => 'The Beatles'],
+            ['id' => (string) $undatedBand->id, 'name' => 'Traveling Wilburys'],
+        ], $seed['band_suggestions']);
+        $this->assertCount(2, $seed['span']['connections']);
+        $this->assertNotContains('Traveling Wilburys', array_column($seed['span']['connections'], 'target_name'));
+    }
+
+    public function test_seed_includes_undated_film_appearances_at_the_films_release_date(): void
+    {
+        $person = Span::factory()->create([
+            'type_id' => 'person',
+            'access_level' => 'public',
+            'name' => 'Sigourney Weaver',
+            'start_year' => 1949,
+        ]);
+        $film = Span::factory()->create([
+            'type_id' => 'thing',
+            'access_level' => 'public',
+            'name' => 'Alien',
+            'start_year' => 1979,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'metadata' => ['subtype' => 'film'],
+        ]);
+        $photo = Span::factory()->create([
+            'type_id' => 'thing',
+            'access_level' => 'public',
+            'name' => 'Portrait',
+            'metadata' => ['subtype' => 'photo'],
+        ]);
+        $appearance = Connection::factory()->create([
+            'parent_id' => $film->id,
+            'child_id' => $person->id,
+            'type_id' => 'features',
+        ]);
+        $portrait = Connection::factory()->create([
+            'parent_id' => $photo->id,
+            'child_id' => $person->id,
+            'type_id' => 'features',
+        ]);
+        DB::table('spans')->where('id', $appearance->connection_span_id)->update([
+            'start_year' => null,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+        ]);
+
+        $appearance->load(['child', 'parent', 'connectionSpan', 'type']);
+        $portrait->load(['child', 'parent', 'connectionSpan', 'type']);
+
+        $seed = app(SpanTimelineSeedService::class)->seed(
+            $person,
+            new PrecomputedSpanConnections(collect(), collect([$appearance, $portrait]))
+        );
+
+        $films = array_values(array_filter(
+            $seed['span']['connections'],
+            fn (array $row) => $row['type_id'] === 'features'
+        ));
+
+        $this->assertCount(1, $films);
+        $this->assertSame('Alien', $films[0]['target_name']);
+        $this->assertSame('appeared in', $films[0]['type_name']);
+        $this->assertSame(1979, $films[0]['start_year']);
+        $this->assertNull($films[0]['start_month']);
+        $this->assertSame(1979, $films[0]['end_year']);
+        $this->assertSame('film', $films[0]['target_metadata']['subtype']);
+        $this->assertNotContains('Portrait', array_column($seed['span']['connections'], 'target_name'));
     }
 }

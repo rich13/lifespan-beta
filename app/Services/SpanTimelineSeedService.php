@@ -19,7 +19,7 @@ class SpanTimelineSeedService
 {
     /**
      * @param  Collection<int, Connection>|null  $duringRows  During connections already loaded for connection-spans in the dump
-     * @return array{span: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, subject_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, object_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, during_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}}
+     * @return array{span: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, subject_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, object_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, during_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, band_suggestions: list<array{id: string, name: string}>}
      */
     public function seed(Span $span, PrecomputedSpanConnections $connections, ?Collection $duringRows = null): array
     {
@@ -28,7 +28,11 @@ class SpanTimelineSeedService
             'id' => $span->id,
             'name' => $span->name,
             'start_year' => $span->start_year,
+            'start_month' => $span->start_month,
+            'start_day' => $span->start_day,
             'end_year' => $span->end_year,
+            'end_month' => $span->end_month,
+            'end_day' => $span->end_day,
         ];
 
         $subjectConnections = $connections->parentByType
@@ -63,7 +67,10 @@ class SpanTimelineSeedService
                 : [];
 
             return $row;
-        })->all();
+        })->concat($this->filmAppearances($connections))
+            ->sortBy('start_year')
+            ->values()
+            ->all();
 
         $subjectWithoutNested = $subjectConnections->map(function (array $row) {
             unset($row['connection_span_id']);
@@ -88,7 +95,40 @@ class SpanTimelineSeedService
                 'span' => $spanPayload,
                 'connections' => $duringConnections->all(),
             ],
+            'band_suggestions' => $this->bandSuggestions($connections),
         ];
+    }
+
+    /**
+     * Bands this span was a member of, including memberships with no start year.
+     *
+     * @return list<array{id: string, name: string}>
+     */
+    private function bandSuggestions(PrecomputedSpanConnections $connections): array
+    {
+        $suggestions = [];
+        $seen = [];
+
+        foreach ($connections->getParentByType('membership') as $connection) {
+            if (! $connection instanceof Connection) {
+                continue;
+            }
+
+            $band = $connection->child;
+            if (! $band || $band->type_id !== 'band' || isset($seen[$band->id])) {
+                continue;
+            }
+
+            $seen[$band->id] = true;
+            $suggestions[] = [
+                'id' => (string) $band->id,
+                'name' => $band->name,
+            ];
+        }
+
+        usort($suggestions, fn (array $left, array $right) => strcasecmp($left['name'], $right['name']));
+
+        return $suggestions;
     }
 
     /**
@@ -174,7 +214,7 @@ class SpanTimelineSeedService
     /**
      * Load a span’s connections dump and build a timeline seed (no as-of filter).
      *
-     * @return array{span: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, subject_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, object_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, during_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}}
+     * @return array{span: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, subject_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, object_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, during_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, band_suggestions: list<array{id: string, name: string}>}
      */
     public function dumpAndSeed(Span $span): array
     {
@@ -193,7 +233,7 @@ class SpanTimelineSeedService
      * dump and one nested-during load for the whole set.
      *
      * @param  iterable<int, Span>  $spans
-     * @return array<string, array{span: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, subject_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, object_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, during_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}}>
+     * @return array<string, array{span: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, subject_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, object_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, during_connections: array{span: array<string, mixed>, connections: array<int, array<string, mixed>>}, band_suggestions: list<array{id: string, name: string}>}>
      */
     public function seedsForSpans(iterable $spans): array
     {
@@ -474,6 +514,61 @@ class SpanTimelineSeedService
                     });
             });
         });
+    }
+
+    /**
+     * Films this span appears in. The features connection is often undated, so the
+     * film's own release date is used, the same way a created work uses its date.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function filmAppearances(PrecomputedSpanConnections $connections): Collection
+    {
+        return $connections->getChildByType('features')
+            ->filter(fn ($connection) => $connection instanceof Connection)
+            ->map(fn (Connection $connection) => $this->mapFilmAppearance($connection))
+            ->filter()
+            ->values();
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function mapFilmAppearance(Connection $connection): ?array
+    {
+        $film = $connection->parent;
+        if (! $film || $film->type_id !== 'thing' || ($film->metadata['subtype'] ?? null) !== 'film') {
+            return null;
+        }
+
+        $connectionSpan = $connection->connectionSpan;
+        $datedConnection = $connectionSpan && $connectionSpan->start_year !== null;
+        $year = $datedConnection ? $connectionSpan->start_year : $film->start_year;
+        if ($year === null) {
+            return null;
+        }
+
+        $month = $datedConnection ? $connectionSpan->start_month : $film->start_month;
+        $day = $datedConnection ? $connectionSpan->start_day : $film->start_day;
+
+        return [
+            'id' => $connection->id,
+            'type_id' => 'features',
+            'type_name' => 'appeared in',
+            'target_name' => $film->name,
+            'target_id' => $film->id,
+            'target_type' => $film->type_id,
+            'target_metadata' => $film->metadata ?? [],
+            'target_accessible' => true,
+            'start_year' => $year,
+            'start_month' => $month,
+            'start_day' => $day,
+            'end_year' => $year,
+            'end_month' => $month,
+            'end_day' => $day,
+            'metadata' => $connection->metadata ?? [],
+            'nested_connections' => [],
+        ];
     }
 
     private function shouldOmitCreatedSetOrPhoto(string $typeId, Span $target): bool

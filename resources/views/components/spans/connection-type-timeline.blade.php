@@ -121,7 +121,7 @@
             @if(auth()->user()->can('update', $span))
                 <button type="button" class="btn btn-sm btn-outline-primary" 
                         data-bs-toggle="modal" data-bs-target="#addConnectionModal"
-                        data-span-id="{{ $span->id }}" data-span-name="{{ $span->name }}" data-span-type="{{ $span->type_id }}">
+                        data-span-id="{{ $span->id }}" data-span-name="{{ $span->name }}" data-span-type="{{ $span->type_id }}" data-span-subtype="{{ $span->subtype }}">
                     <i class="bi bi-plus-lg"></i>
                 </button>
             @endif
