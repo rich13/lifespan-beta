@@ -1,16 +1,46 @@
-@props(['span'])
+@props(['span', 'connectionForSpan' => null])
 
 @php
     $renderedDescription = $span->description
         ? \Illuminate\Support\Str::markdown($span->description)
         : null;
+
+    $connection = null;
+    if ($span->type_id === 'connection') {
+        $connection = $connectionForSpan;
+        if (! $connection) {
+            $connection = \App\Models\Connection::query()
+                ->where('connection_span_id', $span->id)
+                ->with(['parent', 'child'])
+                ->first();
+        } else {
+            $connection->loadMissing(['parent', 'child']);
+        }
+    }
+    $offerWikipediaImport = $span->offersWikipediaDescriptionImport($connection);
+    $researchPublicFigure = $offerWikipediaImport && $connection && (
+        ($connection->parent && $connection->parent->isPublicFigure())
+        || ($connection->child && $connection->child->isPublicFigure())
+    );
 @endphp
 
 <div class="card mb-4" id="description-card">
-    <div class="card-header d-flex justify-content-between align-items-center">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h6 class="card-title mb-0">
             <i class="bi bi-file-text me-2"></i>
             Description
+            @if($span->description_from_wikipedia && filled($span->description))
+                @php $wikipediaDescriptionUrl = $span->wikipediaDescriptionUrl(); @endphp
+                @if($wikipediaDescriptionUrl)
+                    <a href="{{ $wikipediaDescriptionUrl }}" class="badge bg-light text-dark border fw-normal ms-2 text-nowrap text-decoration-none" target="_blank" rel="noopener noreferrer">
+                        <i class="bi bi-wikipedia me-1"></i>from Wikipedia
+                    </a>
+                @else
+                    <span class="badge bg-light text-dark border fw-normal ms-2 text-nowrap">
+                        <i class="bi bi-wikipedia me-1"></i>from Wikipedia
+                    </span>
+                @endif
+            @endif
         </h6>
         <div class="btn-group">
             @auth
@@ -27,10 +57,18 @@
                         </button>
                     @endif
                 @endcan
-                @if(auth()->user()->is_admin && !$span->description)
-                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="fetchWikidataDescription()">
+                @if(auth()->user()->is_admin && $offerWikipediaImport && $researchPublicFigure)
+                    <a href="{{ route('spans.improve', $span) }}" class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-search me-1"></i>
+                        Research this
+                    </a>
+                @elseif(auth()->user()->is_admin && $offerWikipediaImport)
+                    <button type="button"
+                            class="btn btn-sm btn-outline-primary js-fetch-wikimedia-description"
+                            data-span-id="{{ $span->id }}"
+                            data-has-description="{{ filled($span->description) ? '1' : '0' }}">
                         <i class="bi bi-cloud-download me-1"></i>
-                        Fetch from Wikidata
+                        {{ filled($span->description) ? 'Update from Wikidata' : 'Fetch from Wikidata' }}
                     </button>
                 @endif
             @endauth
@@ -92,7 +130,7 @@
                 <div class="spinner-border spinner-border-sm text-primary" role="status">
                     <span class="visually-hidden">Loading...</span>
                 </div>
-                <p class="text-muted small mt-2 mb-0">Fetching description from Wikidata...</p>
+                <p class="text-muted small mt-2 mb-0">Fetching the latest Wikipedia description...</p>
             </div>
         </div>
         
@@ -299,67 +337,6 @@
         }
         </script>
     @endcan
-    
-    @if(auth()->user()->is_admin)
-        <script>
-        function fetchWikidataDescription() {
-            const loadingDiv = document.getElementById('wikidata-loading');
-            const errorDiv = document.getElementById('wikidata-error');
-            const cardBody = document.querySelector('.card-body');
-            
-            // Show loading state
-            loadingDiv.classList.remove('d-none');
-            errorDiv.classList.add('d-none');
-            
-            // Make API request
-            fetch(`/api/spans/${@json($span->id)}/fetch-wikimedia-description`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
-                }
-            })
-            .then(response => response.json())
-            .then(data => {
-                loadingDiv.classList.add('d-none');
-                
-                if (data.success) {
-                    // Show success message before reloading
-                    const successMessage = data.wikipedia_url 
-                        ? 'Description fetched and Wikipedia source added successfully!'
-                        : 'Description fetched successfully!';
-                    
-                    // Create a temporary success alert
-                    const alertDiv = document.createElement('div');
-                    alertDiv.className = 'alert alert-success alert-sm';
-                    alertDiv.innerHTML = `
-                        <i class="bi bi-check-circle me-1"></i>
-                        ${successMessage}
-                    `;
-                    
-                    // Insert the alert at the top of the card body
-                    const cardBody = document.querySelector('.card-body');
-                    cardBody.insertBefore(alertDiv, cardBody.firstChild);
-                    
-                    // Remove the alert after 3 seconds and reload
-                    setTimeout(() => {
-                        window.location.reload();
-                    }, 3000);
-                } else {
-                    // Show error
-                    document.getElementById('wikidata-error-message').textContent = data.message || 'Failed to fetch description from Wikidata.';
-                    errorDiv.classList.remove('d-none');
-                }
-            })
-            .catch(error => {
-                loadingDiv.classList.add('d-none');
-                document.getElementById('wikidata-error-message').textContent = 'Network error occurred while fetching description.';
-                errorDiv.classList.remove('d-none');
-                console.error('Error fetching Wikidata description:', error);
-            });
-        }
-        </script>
-    @endif
 @endauth
 
 <style>
@@ -378,6 +355,28 @@
 
 .description-text p:last-child {
     margin-bottom: 0;
+}
+
+.description-text blockquote {
+    margin: 0 0 1rem;
+    padding-left: 0;
+    border-left: none;
+    color: #495057;
+}
+
+.description-text blockquote:last-child {
+    margin-bottom: 0;
+}
+
+.description-text blockquote p:not(:last-child) {
+    margin: 0 0 0.85rem;
+    padding-left: 0.85rem;
+    border-left: 3px solid #dee2e6;
+}
+
+.description-text blockquote p:last-child {
+    margin-bottom: 0;
+    padding-left: 0.85rem;
 }
 
 .description-text a {

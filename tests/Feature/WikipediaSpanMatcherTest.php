@@ -78,4 +78,24 @@ class WikipediaSpanMatcherTest extends TestCase
         $nevermindLinks = substr_count($result, 'href="' . $nevermindUrl . '"');
         $this->assertEquals(2, $nevermindLinks, 'Should find 2 occurrences of Nevermind');
     }
+
+    public function test_existing_wikipedia_links_are_left_intact(): void
+    {
+        $this->actingAs($this->user);
+
+        Span::factory()->create([
+            'name' => 'Death',
+            'type_id' => 'thing',
+            'owner_id' => $this->user->id,
+            'access_level' => 'public',
+        ]);
+
+        $html = '<blockquote><p>Bowie died in 2016.</p><p>— <a href="https://en.wikipedia.org/wiki/David_Bowie#Death">Death</a></p></blockquote>';
+        $result = (new WikipediaSpanMatcherService())->highlightMatches($html);
+
+        $this->assertStringContainsString('href="https://en.wikipedia.org/wiki/David_Bowie#Death"', $result);
+        $this->assertStringContainsString('>Death</a>', $result);
+        $this->assertStringNotContainsString('#<a ', $result);
+        $this->assertStringContainsString(route('date.explore', ['date' => '2016']), $result);
+    }
 }

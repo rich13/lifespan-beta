@@ -472,6 +472,72 @@ $(document).ready(function() {
     });
 });
 
+$(document).on('click', '.js-fetch-wikimedia-description', function() {
+    const $button = $(this);
+    const spanId = $button.attr('data-span-id');
+    const hasDescription = $button.attr('data-has-description') === '1';
+
+    if (!spanId) {
+        return;
+    }
+
+    if (hasDescription && !window.confirm('Replace the current description with the latest text from Wikipedia?')) {
+        return;
+    }
+
+    const $card = $('#description-card');
+    const $loading = $('#wikidata-loading');
+    const $error = $('#wikidata-error');
+
+    $error.addClass('d-none');
+    $('#description-view-mode, #description-edit-mode, #description-add-mode').addClass('d-none');
+    $loading.removeClass('d-none');
+    $button.prop('disabled', true);
+
+    $.ajax({
+        url: '/api/spans/' + spanId + '/fetch-wikimedia-description',
+        method: 'POST',
+        headers: {
+            'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content'),
+            'Accept': 'application/json'
+        }
+    }).done(function(data) {
+        $loading.addClass('d-none');
+
+        if (data && data.success) {
+            const message = data.from_wikipedia
+                ? 'Description updated from Wikipedia.'
+                : 'Description updated.';
+            const $alert = $('<div>')
+                .addClass('alert alert-success alert-sm')
+                .html('<i class="bi bi-check-circle me-1"></i>' + message);
+            $card.find('.card-body').prepend($alert);
+            setTimeout(function() {
+                window.location.reload();
+            }, 1500);
+            return;
+        }
+
+        $('#wikidata-error-message').text((data && data.message) || 'Failed to fetch description from Wikidata.');
+        $error.removeClass('d-none');
+        $button.prop('disabled', false);
+        if (hasDescription) {
+            $('#description-view-mode').removeClass('d-none');
+        }
+    }).fail(function(xhr) {
+        $loading.addClass('d-none');
+        const message = xhr.responseJSON && xhr.responseJSON.message
+            ? xhr.responseJSON.message
+            : 'Network error occurred while fetching description.';
+        $('#wikidata-error-message').text(message);
+        $error.removeClass('d-none');
+        $button.prop('disabled', false);
+        if (hasDescription) {
+            $('#description-view-mode').removeClass('d-none');
+        }
+    });
+});
+
 function renderGeometrySpanMap() {
     const $mapEl = $('#geometry-span-map');
     const $data = $('#geometry-span-geojson');

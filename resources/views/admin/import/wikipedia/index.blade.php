@@ -21,7 +21,7 @@
                     Wikipedia Import
                 </h1>
                 <div class="d-flex align-items-center gap-3">
-                    <button id="importBackgroundBtn" class="btn btn-outline-success" title="Runs in background, no browser timeout">
+                    <button id="importBackgroundBtn" class="btn btn-outline-success" title="Processes every public figure that has not already been imported. A written description is kept.">
                         <i class="bi bi-cloud-upload me-2"></i>Import in Background
                     </button>
                     <button id="importBackgroundRetryBtn" class="btn btn-outline-warning" title="Re-process public figures that were previously skipped (no suitable Wikipedia page found)">
@@ -98,7 +98,7 @@
                     </h5>
                 </div>
                 <div class="card-body">
-                    <p class="text-muted small">A public figure whose article is clearly the same name, and which Wikidata describes as a band, book, film, album, or song, is corrected to that type. The article, dates, and lead image are stored with it. An unclear match stays a person.</p>
+                    <p class="text-muted small">Import in Background walks every public figure that has not already been imported. A description written here is kept. A Wikipedia extract can be refreshed. The article is used only when its name matches, and a recorded birth or death year must agree. An unclear match is skipped. A public figure whose article is clearly the same name, and which Wikidata describes as a band, book, film, album, or song, is corrected to that type.</p>
                     <div class="table-responsive">
                         <table class="table table-striped table-hover">
                             <thead>
@@ -432,8 +432,8 @@ function loadImportStatus() {
 
 function startBackgroundImport(retrySkipped) {
     const msg = retrySkipped
-        ? 'Re-process previously skipped public figures? This will retry ~' + (document.getElementById('withDescriptionMissingWikiSource')?.textContent || '?') + ' that were skipped before. You can leave this page and check back later.'
-        : 'Start import in background? This will process all public figures needing Wikipedia info (excluding previously skipped). You can leave this page and check back later.';
+        ? 'Look again at public figures that were skipped because no matching Wikipedia page was found? You can leave this page.'
+        : 'Start the background import? It walks every public figure that has not already been imported. A description written here is kept. You can leave this page.';
     if (!confirm(msg)) return;
     setBackgroundControls(true);
     const $clicked = retrySkipped ? $('#importBackgroundRetryBtn') : $('#importBackgroundBtn');
@@ -620,19 +620,20 @@ function processPerson(spanId, personName, button = null) {
             // Remove from processing set
             processingItems.delete(spanId);
             
-            // If in auto-import mode, automatically skip failed imports
-            if (isAutoImporting) {
-                addToLog(`🔄 Auto-skipping ${personName} due to import failure...`, 'info');
-                // Automatically trigger skip after a short delay
+            // Only a finished search with no matching article is a skip. An outage is left for another run.
+            if (isAutoImporting && (data.message || '').indexOf('No suitable description') !== -1) {
+                addToLog(`🔄 Auto-skipping ${personName} because no matching article was found...`, 'info');
                 setTimeout(() => {
-                    addToLog(`⏭️ Auto-skipping ${personName} now...`, 'info');
                     skipPerson(spanId, personName);
-                    
-                    // Continue with next item after skip completes
                     setTimeout(() => {
                         processNextInQueue();
-                    }, 2000); // 2 second delay between items
+                    }, 2000);
                 }, 1500);
+            } else if (isAutoImporting) {
+                addToLog(`⏸️ ${personName} was left for another run.`, 'warning');
+                setTimeout(() => {
+                    processNextInQueue();
+                }, 2000);
             } else {
                 // Show skip button after failed import (manual mode)
                 const tableRow = document.querySelector(`tr[data-span-id="${spanId}"]`);
@@ -680,19 +681,9 @@ function processPerson(spanId, personName, button = null) {
             addToLog(`⚠️ ${personName}: Server error - item may have been removed`, 'warning');
         }
         
-        // If in auto-import mode, automatically skip failed imports
         if (isAutoImporting) {
-            addToLog(`🔄 Auto-skipping ${personName} due to network error...`, 'info');
-            // Automatically trigger skip after a short delay
-            setTimeout(() => {
-                addToLog(`⏭️ Auto-skipping ${personName} now...`, 'info');
-                skipPerson(spanId, personName);
-                
-                // Continue with next item after skip completes
-                setTimeout(() => {
-                    processNextInQueue();
-                }, 2000); // 2 second delay between items
-            }, 1500);
+            addToLog(`⏸️ Stopped the page import because Wikipedia could not be reached. Nobody was skipped.`, 'warning');
+            isAutoImporting = false;
         } else {
             // Re-enable the button (manual mode)
             if (button) {

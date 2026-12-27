@@ -368,6 +368,8 @@ class WikipediaSpanMatcherService
         $offset = 0;
         // Track processed ranges to avoid overlapping replacements
         $processedRanges = [];
+        // Leave existing links and tags alone, so a Wikipedia citation is not rewritten.
+        $protectedRanges = $this->htmlProtectedRanges($text);
         
         foreach ($allMatches as $match) {
             $entity = $match['entity'];
@@ -376,7 +378,7 @@ class WikipediaSpanMatcherService
             
             // Skip if this position overlaps any processed range (avoid overlapping matches)
             $overlaps = false;
-            foreach ($processedRanges as $range) {
+            foreach (array_merge($processedRanges, $protectedRanges) as $range) {
                 // Overlap if start < range_end and end > range_start
                 if ($position['start'] < $range['end'] && $position['end'] > $range['start']) {
                     $overlaps = true;
@@ -437,5 +439,35 @@ class WikipediaSpanMatcherService
         }
         
         return $highlightedText;
+    }
+
+    /**
+     * Byte ranges of existing anchors and tags. Matches use the same byte offsets.
+     *
+     * @return list<array{start: int, end: int}>
+     */
+    private function htmlProtectedRanges(string $html): array
+    {
+        $ranges = [];
+
+        if (preg_match_all('/<a\b[^>]*>.*?<\/a>/is', $html, $anchors, PREG_OFFSET_CAPTURE)) {
+            foreach ($anchors[0] as $anchor) {
+                $ranges[] = [
+                    'start' => $anchor[1],
+                    'end' => $anchor[1] + strlen($anchor[0]),
+                ];
+            }
+        }
+
+        if (preg_match_all('/<[^>]+>/', $html, $tags, PREG_OFFSET_CAPTURE)) {
+            foreach ($tags[0] as $tag) {
+                $ranges[] = [
+                    'start' => $tag[1],
+                    'end' => $tag[1] + strlen($tag[0]),
+                ];
+            }
+        }
+
+        return $ranges;
     }
 } 

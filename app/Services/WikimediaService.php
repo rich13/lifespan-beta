@@ -43,6 +43,8 @@ class WikimediaService
                 if (!empty($searchResults)) {
                     return $searchResults[0];
                 }
+            } elseif ($this->responseIsUnavailable($response)) {
+                throw new WikimediaLookupException('Wikidata search returned HTTP '.$response->status());
             } else {
                 Log::warning('Wikidata search failed with status', [
                     'query' => $query,
@@ -50,11 +52,14 @@ class WikimediaService
                     'body' => $response->body()
                 ]);
             }
+        } catch (WikimediaLookupException $e) {
+            throw $e;
         } catch (\Exception $e) {
             Log::error('Wikidata search failed', [
                 'query' => $query,
                 'error' => $e->getMessage()
             ]);
+            throw new WikimediaLookupException('Wikidata search failed: '.$e->getMessage(), 0, $e);
         }
 
         return null;
@@ -281,14 +286,23 @@ class WikimediaService
         return null;
     }
 
+    protected function responseIsUnavailable(\Illuminate\Http\Client\Response $response): bool
+    {
+        return $response->status() === 429 || $response->status() >= 500;
+    }
+
     /**
      * Get description from a specific Wikipedia page title (e.g. "James Taylor (musician)")
      */
     protected function getDescriptionFromWikipediaByTitle(string $pageTitle, \App\Models\Span $span): ?array
     {
-        $cacheKey = 'wikipedia_description_by_title_v3:' . md5($pageTitle . '|' . ($span->type_id ?? ''));
-        return Cache::remember($cacheKey, self::CACHE_TTL_WIKIPEDIA_ARTICLE, function () use ($pageTitle, $span) {
-            try {
+        $cacheKey = 'wikipedia_description_by_title_v5:' . md5($pageTitle . '|' . ($span->type_id ?? ''));
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        try {
                 $titleWithUnderscores = str_replace(' ', '_', $pageTitle);
                 $encodedTitle = rawurlencode($titleWithUnderscores);
                 $response = Http::withHeaders(['User-Agent' => config('app.user_agent')])
@@ -296,6 +310,10 @@ class WikimediaService
                     ->get("https://en.wikipedia.org/api/rest_v1/page/summary/{$encodedTitle}");
 
                 if (!$response->successful()) {
+                    if ($this->responseIsUnavailable($response)) {
+                        throw new WikimediaLookupException('Wikipedia summary returned HTTP '.$response->status());
+                    }
+
                     return null;
                 }
 
@@ -330,24 +348,29 @@ class WikimediaService
                 if ($span->type_id === 'person' || ($classification['status'] ?? '') === 'matched') {
                     $dates = $this->datesForClassification($entity, $classification);
                 }
-                $facts = $span->type_id === 'person' ? $this->buildPersonFacts($entity, $data) : [];
+                $facts = $this->articleFacts($span, $entity, $data);
 
-                return array_merge([
+                $payload = array_merge([
                     'description' => $cleanExtract,
+                    'from_wikipedia' => true,
                     'wikipedia_url' => $wikipediaUrl,
                     'dates' => $dates,
                     'classification' => $classification,
                     'matched_title' => $pageTitle,
                     'wikidata_label' => is_array($entity) ? ($entity['labels']['en']['value'] ?? null) : null,
                 ], $facts);
-            } catch (\Exception $e) {
-                Log::warning('Failed to get description from Wikipedia by title', [
-                    'page_title' => $pageTitle,
-                    'error' => $e->getMessage(),
-                ]);
-                return null;
-            }
-        });
+                Cache::put($cacheKey, $payload, self::CACHE_TTL_WIKIPEDIA_ARTICLE);
+
+                return $payload;
+        } catch (WikimediaLookupException $e) {
+            throw $e;
+        } catch (\Exception $e) {
+            Log::warning('Failed to get description from Wikipedia by title', [
+                'page_title' => $pageTitle,
+                'error' => $e->getMessage(),
+            ]);
+            throw new WikimediaLookupException('Wikipedia summary failed: '.$e->getMessage(), 0, $e);
+        }
     }
 
     /**
@@ -381,6 +404,9 @@ class WikimediaService
                     ]);
 
                 if (!$response->successful()) {
+                    if ($this->responseIsUnavailable($response)) {
+                        throw new WikimediaLookupException('Wikipedia search returned HTTP '.$response->status());
+                    }
                     continue;
                 }
 
@@ -403,11 +429,14 @@ class WikimediaService
                         return $result;
                     }
                 }
+            } catch (WikimediaLookupException $e) {
+                throw $e;
             } catch (\Exception $e) {
                 Log::debug('Wikipedia search failed for getDescriptionFromWikipediaSearch', [
                     'query' => $query,
                     'error' => $e->getMessage(),
                 ]);
+                throw new WikimediaLookupException('Wikipedia search failed: '.$e->getMessage(), 0, $e);
             }
         }
 
@@ -456,7 +485,7 @@ class WikimediaService
                 }
 
                 $extract = $this->getWikipediaExtract($entityId);
-                $facts = $span->type_id === 'person' ? $this->buildPersonFacts($entity) : [];
+                $facts = $this->articleFacts($span, is_array($entity) ? $entity : null, null);
                 $identity = [
                     'classification' => $classification,
                     'matched_title' => is_array($entity)
@@ -472,6 +501,7 @@ class WikimediaService
                     if (!empty($cleanExtract)) {
                         $payload = array_merge([
                             'description' => $cleanExtract,
+                            'from_wikipedia' => true,
                             'wikipedia_url' => $wikipediaUrl,
                             'dates' => $dates,
                         ], $identity, $facts);
@@ -488,6 +518,7 @@ class WikimediaService
                     if (!empty($description)) {
                         $payload = array_merge([
                             'description' => $this->cleanDescription($description),
+                            'from_wikipedia' => false,
                             'wikipedia_url' => $wikipediaUrl,
                             'dates' => $dates,
                         ], $identity, $facts);
@@ -577,6 +608,30 @@ class WikimediaService
     private function spanTypeResolver(): WikidataSpanTypeResolver
     {
         return $this->spanTypeResolver ??= new WikidataSpanTypeResolver($this);
+    }
+
+    /**
+     * Description lookup fields. People keep the personal facts. Every type keeps
+     * the Wikidata id, official website, and lead image when the summary has one.
+     *
+     * @return array<string, mixed>
+     */
+    protected function articleFacts(\App\Models\Span $span, ?array $entity, ?array $summary): array
+    {
+        if ($span->type_id === 'person') {
+            return $this->buildPersonFacts($entity, $summary);
+        }
+
+        $website = $this->stringClaim($entity, 'P856');
+        if ($website && ! filter_var($website, FILTER_VALIDATE_URL)) {
+            $website = null;
+        }
+
+        return [
+            'wikidata_id' => (is_array($entity) ? ($entity['id'] ?? null) : null) ?? ($summary['wikibase_item'] ?? null),
+            'official_website' => $website,
+            'image' => $this->imageFromSummary($summary),
+        ];
     }
 
     /**
@@ -1470,6 +1525,172 @@ class WikimediaService
                 'error' => $e->getMessage()
             ]);
             return $labels; // Return whatever we have from cache
+        }
+    }
+
+    /**
+     * Plain text of the English Wikipedia article for a span, when one can be resolved.
+     * Private individuals are skipped. A stored Wikipedia source is used before a name search.
+     *
+     * @return array{title: string, url: string, text: string, sections: list<array{line: string, anchor: string}>}|null
+     */
+    public function articleForSpan(\App\Models\Span $span): ?array
+    {
+        if ($span->isPrivateIndividual()) {
+            return null;
+        }
+
+        $title = $this->extractWikipediaTitleFromSources($span->sources ?? []);
+        if (! is_string($title) || $title === '') {
+            $title = $this->searchWikipediaTitle($span->name);
+        }
+        if (! is_string($title) || $title === '' || str_contains(mb_strtolower($title), 'disambiguation')) {
+            return null;
+        }
+
+        return $this->articlePlaintext($title);
+    }
+
+    /**
+     * @return array{title: string, url: string, text: string, sections: list<array{line: string, anchor: string}>}|null
+     */
+    public function articlePlaintext(string $title): ?array
+    {
+        try {
+            $response = Http::withHeaders([
+                'User-Agent' => config('app.user_agent'),
+            ])->timeout(30)->get($this->wikipediaUrl, [
+                'action' => 'query',
+                'format' => 'json',
+                'prop' => 'extracts',
+                'titles' => $title,
+                'explaintext' => 1,
+                'exsectionformat' => 'plain',
+                'redirects' => 1,
+            ]);
+
+            if (! $response->successful()) {
+                Log::warning('Wikipedia article extract failed', [
+                    'title' => $title,
+                    'status' => $response->status(),
+                ]);
+
+                return null;
+            }
+
+            $pages = $response->json('query.pages') ?? [];
+            $page = null;
+            foreach ($pages as $candidate) {
+                if (is_array($candidate) && isset($candidate['extract']) && $candidate['extract'] !== '') {
+                    $page = $candidate;
+                    break;
+                }
+            }
+            if ($page === null) {
+                return null;
+            }
+
+            $resolvedTitle = (string) ($page['title'] ?? $title);
+            if (str_contains(mb_strtolower($resolvedTitle), 'disambiguation')) {
+                return null;
+            }
+
+            $encodedTitle = rawurlencode(str_replace(' ', '_', $resolvedTitle));
+
+            return [
+                'title' => $resolvedTitle,
+                'url' => 'https://en.wikipedia.org/wiki/'.$encodedTitle,
+                'text' => (string) $page['extract'],
+                'sections' => $this->articleSections($resolvedTitle),
+            ];
+        } catch (\Exception $e) {
+            Log::error('Wikipedia article extract failed', [
+                'title' => $title,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
+    /**
+     * @return list<array{line: string, anchor: string}>
+     */
+    private function articleSections(string $title): array
+    {
+        try {
+            $response = Http::withHeaders([
+                'User-Agent' => config('app.user_agent'),
+            ])->timeout(15)->get($this->wikipediaUrl, [
+                'action' => 'parse',
+                'format' => 'json',
+                'page' => $title,
+                'prop' => 'sections',
+                'redirects' => 1,
+            ]);
+
+            if (! $response->successful()) {
+                return [];
+            }
+
+            $sections = [];
+            foreach ($response->json('parse.sections') ?? [] as $section) {
+                if (! is_array($section)) {
+                    continue;
+                }
+                $line = trim(html_entity_decode(strip_tags((string) ($section['line'] ?? ''))));
+                $anchor = (string) ($section['anchor'] ?? '');
+                if ($line === '' || $anchor === '') {
+                    continue;
+                }
+                $sections[] = ['line' => $line, 'anchor' => $anchor];
+            }
+
+            return $sections;
+        } catch (\Exception $e) {
+            Log::warning('Wikipedia section list failed', [
+                'title' => $title,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [];
+        }
+    }
+
+    private function searchWikipediaTitle(string $name): ?string
+    {
+        $name = trim($name);
+        if ($name === '') {
+            return null;
+        }
+
+        try {
+            $response = Http::withHeaders([
+                'User-Agent' => config('app.user_agent'),
+            ])->timeout(10)->get($this->wikipediaUrl, [
+                'action' => 'opensearch',
+                'format' => 'json',
+                'search' => $name,
+                'limit' => 1,
+                'namespace' => 0,
+                'redirects' => 'resolve',
+            ]);
+
+            if (! $response->successful()) {
+                return null;
+            }
+
+            $data = $response->json();
+            $title = is_array($data) ? ($data[1][0] ?? null) : null;
+
+            return is_string($title) && $title !== '' ? $title : null;
+        } catch (\Exception $e) {
+            Log::warning('Wikipedia title search failed', [
+                'name' => $name,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
         }
     }
 }

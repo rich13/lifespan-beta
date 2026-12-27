@@ -30,8 +30,12 @@ class WikipediaImportService
         try {
             $result = $this->wikimediaService->getDescriptionForSpan($span);
 
-            if (!$result) {
-                return ['success' => false, 'message' => 'No suitable description found on Wikipedia for this person.'];
+            if (!$result || !$this->matchIsConfident($span, $result)) {
+                return [
+                    'success' => false,
+                    'outcome' => 'not_found',
+                    'message' => 'No suitable description found on Wikipedia for this person.',
+                ];
             }
 
             if ($this->shouldCorrectType($span, $result)) {
@@ -42,6 +46,7 @@ class WikipediaImportService
             $wikipediaUrl = $result['wikipedia_url'] ?? null;
             $dates = $result['dates'] ?? null;
 
+            $fromWikipedia = (bool) ($result['from_wikipedia'] ?? false);
             $updateData = ['description' => $description];
             $startDateImproved = false;
             $endDateImproved = false;
@@ -82,7 +87,7 @@ class WikipediaImportService
                 }
             }
 
-            $span->update($updateData);
+            $this->saveImportedFields($span, $updateData, $fromWikipedia);
 
             if ($wikipediaUrl) {
                 $currentSources = $span->sources ?? [];
@@ -135,6 +140,7 @@ class WikipediaImportService
 
             return [
                 'success' => true,
+                'outcome' => 'imported',
                 'message' => 'Person processed successfully.',
                 'data' => [
                     'span_id' => $span->id,
@@ -148,6 +154,18 @@ class WikipediaImportService
                     'facts' => $facts,
                 ],
             ];
+        } catch (WikimediaLookupException $e) {
+            Log::warning('Wikipedia lookup unavailable during import', [
+                'span_id' => $span->id,
+                'span_name' => $span->name,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [
+                'success' => false,
+                'outcome' => 'unavailable',
+                'message' => 'Wikipedia could not be reached. This person was left for another run.',
+            ];
         } catch (\Exception $e) {
             Log::error('Wikipedia bulk import failed for person', [
                 'span_id' => $span->id,
@@ -157,7 +175,80 @@ class WikipediaImportService
 
             return [
                 'success' => false,
+                'outcome' => 'error',
                 'message' => 'Failed to process person: ' . $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Fill a span that has just been created: Wikipedia or Wikidata description,
+     * source, dates, and lead image. An uncertain match is left as it is.
+     *
+     * @return array{success: bool, outcome: string, message: string, data?: array<string, mixed>}
+     */
+    public function enrichCreatedSpan(Span $span): array
+    {
+        if ($span->type_id === 'connection' || ! $span->offersWikipediaDescriptionImport()) {
+            return [
+                'success' => false,
+                'outcome' => 'skipped',
+                'message' => 'This span is not looked up on Wikipedia.',
+            ];
+        }
+
+        try {
+            $result = $this->wikimediaService->getDescriptionForSpan($span);
+            if (! $result || ! $this->matchIsConfident($span, $result)) {
+                return [
+                    'success' => false,
+                    'outcome' => 'not_found',
+                    'message' => 'No matching Wikipedia or Wikidata description.',
+                ];
+            }
+
+            $fromWikipedia = (bool) ($result['from_wikipedia'] ?? false);
+            $span->updateWithWikipediaDescription(
+                $this->descriptionAndDateUpdates($span, $result),
+                $fromWikipedia
+            );
+            $this->rememberWikipediaSource($span, $result['wikipedia_url'] ?? null);
+            $span->refresh();
+            $facts = $this->applyPersonFacts($span, $result, $span->type_id === 'person');
+
+            return [
+                'success' => true,
+                'outcome' => 'imported',
+                'message' => 'Description imported.',
+                'data' => [
+                    'description' => $result['description'] ?? null,
+                    'wikipedia_url' => $result['wikipedia_url'] ?? null,
+                    'facts' => $facts,
+                ],
+            ];
+        } catch (WikimediaLookupException $e) {
+            Log::warning('Wikipedia lookup unavailable for a new span', [
+                'span_id' => $span->id,
+                'span_name' => $span->name,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [
+                'success' => false,
+                'outcome' => 'unavailable',
+                'message' => 'Wikipedia could not be reached.',
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('Wikipedia import failed for a new span', [
+                'span_id' => $span->id,
+                'span_name' => $span->name,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [
+                'success' => false,
+                'outcome' => 'error',
+                'message' => 'Failed to import a description.',
             ];
         }
     }
@@ -168,8 +259,95 @@ class WikipediaImportService
     public function skipSpan(Span $span): void
     {
         $currentNotes = $span->notes ?? '';
+        if (str_contains($currentNotes, '[Skipped Wikipedia import')) {
+            return;
+        }
+
         $skipNote = "\n\n[Skipped Wikipedia import - not found on Wikipedia]";
         $span->update(['notes' => $currentNotes . $skipNote]);
+    }
+
+    /**
+     * Description plus any Wikidata dates that are missing or more precise.
+     *
+     * @param  array<string, mixed>  $result
+     * @return array<string, mixed>
+     */
+    private function descriptionAndDateUpdates(Span $span, array $result): array
+    {
+        $updateData = ['description' => $result['description'] ?? null];
+        $dates = is_array($result['dates'] ?? null) ? $result['dates'] : null;
+        if (! $dates) {
+            return $updateData;
+        }
+
+        if (! empty($dates['start_year']) && (! $span->start_year || $this->shouldImproveDate($span, 'start', $dates))) {
+            $updateData['start_year'] = $dates['start_year'];
+            $updateData['start_month'] = $dates['start_month'];
+            $updateData['start_day'] = $dates['start_day'];
+            $updateData['start_precision'] = $dates['start_precision'];
+        }
+
+        if (! empty($dates['end_year']) && (! $span->end_year || $this->shouldImproveDate($span, 'end', $dates))) {
+            $updateData['end_year'] = $dates['end_year'];
+            $updateData['end_month'] = $dates['end_month'];
+            $updateData['end_day'] = $dates['end_day'];
+            $updateData['end_precision'] = $dates['end_precision'];
+        }
+
+        return $updateData;
+    }
+
+    /**
+     * A bulk import may refresh a Wikipedia extract. A description written here stays as it is.
+     *
+     * @param  array<string, mixed>  $updateData
+     */
+    private function saveImportedFields(Span $span, array $updateData, bool $fromWikipedia): void
+    {
+        $mayReplaceDescription = ! is_string($span->description)
+            || trim($span->description) === ''
+            || $span->description_from_wikipedia;
+
+        if ($mayReplaceDescription) {
+            $span->updateWithWikipediaDescription($updateData, $fromWikipedia);
+
+            return;
+        }
+
+        unset($updateData['description']);
+        if ($updateData !== []) {
+            $span->update($updateData);
+        }
+    }
+
+    /**
+     * The article is used only when its title or Wikidata label is this span's name,
+     * or the span already cites that Wikipedia page. A recorded birth or death year
+     * must agree when both sides have one.
+     *
+     * @param  array<string, mixed>  $result
+     */
+    private function matchIsConfident(Span $span, array $result): bool
+    {
+        $dates = is_array($result['dates'] ?? null) ? $result['dates'] : null;
+        if ($dates) {
+            if ($span->start_year && ! empty($dates['start_year']) && (int) $span->start_year !== (int) $dates['start_year']) {
+                return false;
+            }
+            if ($span->end_year && ! empty($dates['end_year']) && (int) $span->end_year !== (int) $dates['end_year']) {
+                return false;
+            }
+        }
+
+        if ($this->wikimediaService->recordedNameMatches($span->name, $result)) {
+            return true;
+        }
+
+        $wikipediaUrl = $result['wikipedia_url'] ?? null;
+
+        return is_string($wikipediaUrl) && $wikipediaUrl !== ''
+            && $this->sourcesContainUrl($span->sources ?? [], $wikipediaUrl);
     }
 
     /**
@@ -245,7 +423,7 @@ class WikipediaImportService
             }
         }
 
-        $span->update($updateData);
+        $this->saveImportedFields($span, $updateData, (bool) ($result['from_wikipedia'] ?? false));
         $this->rememberWikipediaSource($span, $result['wikipedia_url'] ?? null);
 
         $span->refresh();
@@ -266,6 +444,7 @@ class WikipediaImportService
 
         return [
             'success' => true,
+            'outcome' => 'imported',
             'message' => "Corrected {$span->name} from {$previousType} to {$classification['type_id']}.",
             'data' => [
                 'span_id' => $span->id,
@@ -425,7 +604,7 @@ class WikipediaImportService
                 'sources' => $this->photoSources($wikipediaUrl, $commonsImage),
                 'owner_id' => $span->owner_id,
                 'updater_id' => $span->updater_id ?? $span->owner_id,
-                'access_level' => 'public',
+                'access_level' => $span->access_level ?: 'public',
                 'state' => $date['year'] ? 'complete' : 'placeholder',
             ]);
             if (! $photo) {
@@ -447,7 +626,7 @@ class WikipediaImportService
             'type_id' => 'connection',
             'owner_id' => $span->owner_id,
             'updater_id' => $span->updater_id ?? $span->owner_id,
-            'access_level' => 'public',
+            'access_level' => $span->access_level ?: 'public',
             'state' => 'complete',
             'metadata' => [
                 'connection_type' => 'features',
@@ -636,7 +815,7 @@ class WikipediaImportService
             return false;
         }
 
-        $has01_01Problem = ($currentMonth === 1 && $currentDay === 1);
+        $has01_01Problem = $currentPrecision !== 'day' && $currentMonth === 1 && $currentDay === 1;
         $currentPrecisionLevel = $this->getPrecisionLevel($currentPrecision);
         $newPrecisionLevel = $this->getPrecisionLevel($newPrecision);
 

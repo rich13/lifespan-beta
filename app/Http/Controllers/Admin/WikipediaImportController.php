@@ -182,7 +182,7 @@ class WikipediaImportController extends Controller
         $userId = (string) $request->user()->id;
 
         $existing = ImportProgress::forWikipediaPublicFigures($userId);
-        if ($existing && $existing->status === 'running') {
+        if ($existing && $existing->status === 'running' && ! $this->importRunIsStale($existing)) {
             return response()->json([
                 'success' => false,
                 'message' => 'A Wikipedia import is already running.',
@@ -209,8 +209,7 @@ class WikipediaImportController extends Controller
             ]
         );
 
-        ImportWikipediaPublicFiguresJob::releaseUniquenessFor($userId);
-        ImportWikipediaPublicFiguresJob::dispatch($userId, $retrySkipped);
+        ImportWikipediaPublicFiguresJob::dispatch($userId, $retrySkipped, false);
 
         return response()->json([
             'success' => true,
@@ -218,6 +217,20 @@ class WikipediaImportController extends Controller
                 ? 'Import started (retrying previously skipped). Progress will update as public figures are processed.'
                 : 'Import started in background. Progress will update as public figures are processed.',
         ]);
+    }
+
+    private function importRunIsStale(ImportProgress $progress): bool
+    {
+        $activity = $progress->metadata['last_activity'] ?? null;
+        $moment = is_string($activity) && $activity !== ''
+            ? \Carbon\Carbon::parse($activity)
+            : $progress->started_at;
+
+        if ($moment === null) {
+            return true;
+        }
+
+        return $moment->lt(now()->subMinutes(3));
     }
 
     /**
