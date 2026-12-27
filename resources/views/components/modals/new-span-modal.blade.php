@@ -1203,7 +1203,7 @@ $(document).ready(function() {
             if (endMatch) summary.push(`<strong>End:</strong> ${endMatch[1]}`);
             
             // Count connections - handle different span types
-            const connectionTypes = ['parents', 'children', 'relationship', 'employment', 'education', 'residence', 'located', 'has_role', 'created', 'contains', 'membership', 'participation'];
+            const connectionTypes = ['parents', 'children', 'relationship', 'employment', 'education', 'residence', 'located', 'has_role', 'created', 'contains', 'membership', 'participation', 'part_of', 'part_of_incoming'];
             const connections = [];
             
             connectionTypes.forEach(type => {

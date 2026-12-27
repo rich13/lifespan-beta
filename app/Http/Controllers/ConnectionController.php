@@ -108,19 +108,8 @@ class ConnectionController extends Controller
                 $child = $temp;
             }
 
-            // Validate span types
-            if (!$connectionType->isSpanTypeAllowed($parent->type_id, 'parent')) {
-                throw new \InvalidArgumentException(
-                    "Invalid parent span type. Expected one of: " . 
-                    implode(', ', $connectionType->getAllowedSpanTypes('parent'))
-                );
-            }
-
-            if (!$connectionType->isSpanTypeAllowed($child->type_id, 'child')) {
-                throw new \InvalidArgumentException(
-                    "Invalid child span type. Expected one of: " . 
-                    implode(', ', $connectionType->getAllowedSpanTypes('child'))
-                );
+            if (!$connectionType->allowsConnection($parent, $child)) {
+                throw new \InvalidArgumentException($connectionType->connectionRejectionMessage($parent, $child));
             }
 
             // Determine connection span dates based on connection type
@@ -213,6 +202,22 @@ class ConnectionController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => $constraintResult->getError()
+                ], 422);
+            }
+
+            if ($validated['type'] === 'part_of' && $connectionSpan->start_year !== null
+                && $this->constraintService->partOfPeriodConflicts($parent->id, $child->id, [
+                    'start_year' => $connectionSpan->start_year,
+                    'start_month' => $connectionSpan->start_month,
+                    'start_day' => $connectionSpan->start_day,
+                    'end_year' => $connectionSpan->end_year,
+                    'end_month' => $connectionSpan->end_month,
+                    'end_day' => $connectionSpan->end_day,
+                ])) {
+                $connectionSpan->delete();
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Connection dates overlap with an existing connection'
                 ], 422);
             }
 

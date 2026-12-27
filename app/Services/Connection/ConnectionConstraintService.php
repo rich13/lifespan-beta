@@ -3,7 +3,7 @@
 namespace App\Services\Connection;
 
 use App\Models\Connection;
-use App\Models\ConnectionType;
+use App\Models\Span;
 use App\Services\Temporal\TemporalRange;
 use App\Services\Temporal\TemporalService;
 use App\Services\Temporal\PrecisionValidator;
@@ -124,6 +124,73 @@ class ConnectionConstraintService
         }
 
         return ConnectionConstraintResult::success();
+    }
+
+    /**
+     * Whether these dates overlap another part-of period between the same organisations.
+     *
+     * YAML imports store the connection span as a placeholder, and the shared database
+     * check skips placeholders. A missing timeless flag also makes that check skip
+     * every other connection type. Part-of still rejects a second period over the
+     * same dates, including those placeholders. Touching periods (one ends as the
+     * next begins) are allowed, so an organisation can leave and later rejoin.
+     *
+     * @param  array<string, int|null>  $dates
+     */
+    public function partOfPeriodConflicts(
+        string $parentId,
+        string $childId,
+        array $dates,
+        ?string $ignoreConnectionId = null
+    ): bool {
+        if (! isset($dates['start_year'])) {
+            return false;
+        }
+
+        try {
+            $candidate = TemporalRange::fromSpan(new Span([
+                'start_year' => $dates['start_year'],
+                'start_month' => $dates['start_month'] ?? null,
+                'start_day' => $dates['start_day'] ?? null,
+                'end_year' => $dates['end_year'] ?? null,
+                'end_month' => $dates['end_month'] ?? null,
+                'end_day' => $dates['end_day'] ?? null,
+            ]));
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
+
+        $query = Connection::where('parent_id', $parentId)
+            ->where('child_id', $childId)
+            ->where('type_id', 'part_of');
+
+        if ($ignoreConnectionId !== null) {
+            $query->where('id', '!=', $ignoreConnectionId);
+        }
+
+        foreach ($query->with('connectionSpan')->get() as $existing) {
+            $span = $existing->connectionSpan;
+            if (! $span || $span->start_year === null) {
+                continue;
+            }
+
+            try {
+                $existingRange = TemporalRange::fromSpan($span);
+            } catch (\InvalidArgumentException) {
+                continue;
+            }
+
+            $overlaps = $candidate->overlaps($existingRange);
+            if ($candidate->isOpenEnded() && $existingRange->isOpenEnded()) {
+                $overlaps = true;
+            }
+
+            if ($overlaps && ! $candidate->isAdjacent($existingRange)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

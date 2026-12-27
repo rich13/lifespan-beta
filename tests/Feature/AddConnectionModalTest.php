@@ -419,7 +419,7 @@ class AddConnectionModalTest extends TestCase
         ]);
 
         $response->assertStatus(422);
-        $this->assertStringContainsString('Invalid child span type', $response->json('message'));
+        $this->assertStringContainsString('object of travel must be one of: place', $response->json('message'));
     }
 
     /**

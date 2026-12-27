@@ -51,7 +51,7 @@
                                 @if(auth()->user()->can('update', $subject))
                                     <button type="button" class="btn btn-sm btn-outline-primary" 
                                             data-bs-toggle="modal" data-bs-target="#addConnectionModal"
-                                            data-span-id="{{ $subject->id }}" data-span-name="{{ $subject->name }}" data-span-type="{{ $subject->type_id }}">
+                                            data-span-id="{{ $subject->id }}" data-span-name="{{ $subject->name }}" data-span-type="{{ $subject->type_id }}" data-span-subtype="{{ $subject->subtype }}">
                                         <i class="bi bi-plus-lg"></i> Add Connection
                                     </button>
                                 @endif

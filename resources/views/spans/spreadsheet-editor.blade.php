@@ -194,7 +194,7 @@
                     </h6>
                     <button type="button" class="btn btn-sm btn-outline-primary" 
                             data-bs-toggle="modal" data-bs-target="#addConnectionModal"
-                            data-span-id="{{ $span->id }}" data-span-name="{{ $span->name }}" data-span-type="{{ $span->type_id }}">
+                            data-span-id="{{ $span->id }}" data-span-name="{{ $span->name }}" data-span-type="{{ $span->type_id }}" data-span-subtype="{{ $span->subtype }}">
                         <i class="bi bi-plus"></i>
                     </button>
                 </div>
@@ -2024,8 +2024,23 @@ function getAllowedTypesForRole(connectionType, role) {
     if (!connectionType || !connectionTypeDetails || !connectionTypeDetails[connectionType]) {
         return [];
     }
+    const rules = connectionTypeDetails[connectionType].allowed_span_types || {};
     const key = role === 'subject' ? 'parent' : 'child';
-    return connectionTypeDetails[connectionType].allowed_span_types?.[key] || [];
+    const openParents = rules.unrestricted_child_parents || [];
+    if (role === 'object') {
+        const subjectType = spanData.connection_details?.subject_type || null;
+        if (subjectType && openParents.indexOf(subjectType) !== -1) {
+            return [];
+        }
+    }
+    if (role === 'subject') {
+        const objectType = spanData.connection_details?.object_type || null;
+        const children = rules.child || [];
+        if (objectType && children.indexOf(objectType) === -1 && openParents.length) {
+            return openParents;
+        }
+    }
+    return rules[key] || [];
 }
 
 function updateConnectionTypeInfo(connectionType) {
@@ -2069,9 +2084,14 @@ function applyAllowedTypeHints(connectionType) {
     const details = connectionTypeDetails[connectionType];
     const subjectTypes = details.allowed_span_types?.parent || [];
     const objectTypes = details.allowed_span_types?.child || [];
+    const openParents = details.allowed_span_types?.unrestricted_child_parents || [];
 
     subjectBadge.text(subjectTypes.length ? `Subject: ${subjectTypes.join(', ')}` : 'Subject: Any type');
-    objectBadge.text(objectTypes.length ? `Object: ${objectTypes.join(', ')}` : 'Object: Any type');
+    let objectLabel = objectTypes.length ? `Object: ${objectTypes.join(', ')}` : 'Object: Any type';
+    if (openParents.length) {
+        objectLabel += `. Any type when the subject is ${openParents.join(' or ')}`;
+    }
+    objectBadge.text(objectLabel);
     container.removeClass('d-none');
     objectInput.prop('disabled', false);
 }

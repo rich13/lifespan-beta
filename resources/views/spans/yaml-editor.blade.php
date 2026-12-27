@@ -453,9 +453,9 @@
                                         @if($connectionType->type !== 'family')
                                             @php
                                                 // Check if this span type can be the subject (parent) of this connection
-                                                $canBeSubject = $span ? $connectionType->isSpanTypeAllowed($span->type_id, 'parent') : false;
+                                                $canBeSubject = $span ? $connectionType->allowsSpan($span, 'parent') : false;
                                                 // Check if this span type can be the object (child) of this connection
-                                                $canBeObject = $span ? $connectionType->isSpanTypeAllowed($span->type_id, 'child') : false;
+                                                $canBeObject = $span ? $connectionType->allowsSpan($span, 'child') : false;
                                             @endphp
                                             
                                             @if($canBeSubject)
@@ -2191,6 +2191,7 @@ metadata:
             { value: 'travel', label: 'Travel', color: 'info' },
             { value: 'participation', label: 'Participation', color: 'warning' },
             { value: 'ownership', label: 'Ownership', color: 'danger' },
+            { value: 'part_of', label: 'Part of', color: 'primary' },
             { value: 'has_role', label: 'Has Role', color: 'primary' },
             { value: 'at_organisation', label: 'At Organisation', color: 'secondary' }
         ];

@@ -7,6 +7,7 @@ use App\Models\Span;
 use App\Models\Connection;
 use App\Models\ConnectionType;
 use App\Services\ConnectableSpanMatcher;
+use App\Services\Connection\ConnectionConstraintService;
 use Illuminate\Support\Facades\Log;
 
 class ConnectionImporter
@@ -84,6 +85,13 @@ class ConnectionImporter
             );
         }
 
+        $connectionTypeModel = ConnectionType::find($connectionType);
+        if ($connectionTypeModel instanceof ConnectionType) {
+            if (! $connectionTypeModel->allowsConnection($parent, $child)) {
+                throw new \InvalidArgumentException($connectionTypeModel->connectionRejectionMessage($parent, $child));
+            }
+        }
+
         Log::info('Creating connection', [
             'parent' => $parent->toArray(),
             'child' => $child->toArray(),
@@ -128,9 +136,9 @@ class ConnectionImporter
             }
         }
 
-        // For residence connections, we need to allow multiple connections to the same place
-        // but only if they have different date ranges
-        if ($connectionType === 'residence') {
+        // Residence and part-of can repeat between the same pair when the dates differ,
+        // so an organisation can leave a parent and later rejoin it.
+        if (in_array($connectionType, ['residence', 'part_of'], true)) {
             // Check for existing connection with the same date range
             $existingConnection = Connection::where('parent_id', $parent->id)
                 ->where('child_id', $child->id)
@@ -176,6 +184,17 @@ class ConnectionImporter
                 ]);
             }
             return $existingConnection;
+        }
+
+        if ($connectionType === 'part_of' && isset($dates['start_year'])) {
+            $overlaps = app(ConnectionConstraintService::class)->partOfPeriodConflicts(
+                $parent->id,
+                $child->id,
+                $dates
+            );
+            if ($overlaps) {
+                throw new \InvalidArgumentException('Connection dates overlap with an existing connection');
+            }
         }
 
         // Create a connection span to represent the temporal relationship

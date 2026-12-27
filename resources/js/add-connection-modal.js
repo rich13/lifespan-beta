@@ -2,6 +2,7 @@ $(document).ready(function() {
     let currentSpanId = null;
     let currentSpanName = null;
     let currentSpanType = null;
+    let currentSpanSubtype = null;
     let connectionTypes = [];
     let searchTimeout = null;
     let isReverseMode = false;
@@ -14,6 +15,7 @@ $(document).ready(function() {
         currentSpanId = button.data('span-id');
         currentSpanName = button.data('span-name');
         currentSpanType = button.data('span-type');
+        currentSpanSubtype = button.data('span-subtype') || null;
         currentConnectionId = button.data('connection-id') || null;
         isEditMode = !!currentConnectionId;
         
@@ -161,6 +163,9 @@ $(document).ready(function() {
                 params.append('span_type', currentSpanType);
                 params.append('mode', isReverseMode ? 'reverse' : 'forward');
             }
+            if (currentSpanSubtype) {
+                params.append('subtype', currentSpanSubtype);
+            }
             
             console.log('Loading connection types for span type:', currentSpanType, 'reverse mode:', isReverseMode);
             
@@ -222,17 +227,26 @@ $(document).ready(function() {
             }
             
             if (connectionType && connectionType.allowed_span_types) {
-                // In reverse mode, we need parent types; in forward mode, we need child types
-                const allowedTypesKey = isReverseMode ? 'parent' : 'child';
-                const allowedTypes = connectionType.allowed_span_types[allowedTypesKey];
-                
-                if (allowedTypes && allowedTypes.length > 0) {
-                    const allowedTypesString = allowedTypes.join(',');
-                    $('#allowedSpanTypes').val(allowedTypesString);
-                    console.log('Allowed span types for', isReverseMode ? 'reverse' : 'forward', 'mode:', allowedTypesString);
+                const rules = connectionType.allowed_span_types;
+                const openParents = Array.isArray(rules.unrestricted_child_parents) ? rules.unrestricted_child_parents : [];
+                let allowedTypesString = '';
+
+                if (!isReverseMode && openParents.indexOf(currentSpanType) !== -1) {
+                    // A story may feature any span type, so the search is not filtered.
+                    allowedTypesString = '';
+                } else if (isReverseMode && openParents.length > 0 && (rules.child || []).indexOf(currentSpanType) === -1) {
+                    // This span is outside the ordinary object list, so only an open subject (a story) can feature it.
+                    allowedTypesString = openParents.join(',');
                 } else {
-                    console.log('No allowed span types found for:', selectedType, 'in', isReverseMode ? 'reverse' : 'forward', 'mode');
+                    const allowedTypesKey = isReverseMode ? 'parent' : 'child';
+                    const allowedTypes = rules[allowedTypesKey];
+                    if (allowedTypes && allowedTypes.length > 0) {
+                        allowedTypesString = allowedTypes.join(',');
+                    }
                 }
+
+                $('#allowedSpanTypes').val(allowedTypesString);
+                console.log('Allowed span types for', isReverseMode ? 'reverse' : 'forward', 'mode:', allowedTypesString || '(any)');
             } else {
                 console.log('No allowed span types found for:', selectedType);
             }

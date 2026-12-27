@@ -585,6 +585,7 @@
                                                                                       data-span-id="{{ $span->id }}"
                                                                                       data-span-name="{{ $span->name }}"
                                                                                       data-span-type="{{ $span->type_id }}"
+                                                                                      data-span-subtype="{{ $span->subtype }}"
                                                                                       data-connection-id="{{ $connection->id }}"
                                                                                       onclick="event.stopPropagation();"
                                                                                       title="Click to edit connection (Ctrl/Cmd+click to view span)">
@@ -1391,7 +1392,31 @@ $(document).ready(function() {
                 // Filter connection types based on allowed span types
                 // Can create in both directions: forward (research subject -> candidate) or inverse (candidate -> research subject)
                 const researchSubjectType = @json($span->type_id);
+                const researchSubjectSubtype = @json($span->subtype);
                 const candidateSpanType = span.type_id;
+                const candidateSubtype = span.subtype || candidateSpan.subtype || null;
+
+                function subtypeMatches(rules, spanType, subtype) {
+                    if (!rules || !Object.prototype.hasOwnProperty.call(rules, spanType)) {
+                        return true;
+                    }
+                    const allowed = rules[spanType];
+                    if (!Array.isArray(allowed) || allowed.length === 0) {
+                        return true;
+                    }
+                    return typeof subtype === 'string' && allowed.indexOf(subtype) !== -1;
+                }
+
+                function childIsAllowed(connType, parentType, childType, childSubtype) {
+                    const rules = connType.allowed_span_types || {};
+                    const openParents = rules.unrestricted_child_parents || [];
+                    if (openParents.indexOf(parentType) !== -1) {
+                        return true;
+                    }
+                    const allowedChildren = rules.child || [];
+                    const typeAllowed = allowedChildren.length === 0 || allowedChildren.indexOf(childType) !== -1;
+                    return typeAllowed && subtypeMatches(rules.child_subtypes || null, childType, childSubtype);
+                }
                 
                 // Build connection type options with allowed_span_types (already prepared in controller)
                 const allConnectionTypes = @json($connectionTypes->values()->toArray());
@@ -1402,17 +1427,19 @@ $(document).ready(function() {
                         return true; // No restrictions, allow it
                     }
                     const allowedParents = connType.allowed_span_types.parent || [];
-                    const allowedChildren = connType.allowed_span_types.child || [];
                     
                     // Check forward direction: research subject as parent, candidate as child
+                    const parentSubtypeRules = connType.allowed_span_types.parent_subtypes || null;
                     const forwardParentAllowed = allowedParents.length === 0 || allowedParents.includes(researchSubjectType);
-                    const forwardChildAllowed = allowedChildren.length === 0 || allowedChildren.includes(candidateSpanType);
-                    const forwardAllowed = forwardParentAllowed && forwardChildAllowed;
+                    const forwardChildAllowed = childIsAllowed(connType, researchSubjectType, candidateSpanType, candidateSubtype);
+                    const forwardAllowed = forwardParentAllowed && forwardChildAllowed
+                        && subtypeMatches(parentSubtypeRules, researchSubjectType, researchSubjectSubtype);
                     
                     // Check inverse direction: candidate as parent, research subject as child
                     const inverseParentAllowed = allowedParents.length === 0 || allowedParents.includes(candidateSpanType);
-                    const inverseChildAllowed = allowedChildren.length === 0 || allowedChildren.includes(researchSubjectType);
-                    const inverseAllowed = inverseParentAllowed && inverseChildAllowed;
+                    const inverseChildAllowed = childIsAllowed(connType, candidateSpanType, researchSubjectType, researchSubjectSubtype);
+                    const inverseAllowed = inverseParentAllowed && inverseChildAllowed
+                        && subtypeMatches(parentSubtypeRules, candidateSpanType, candidateSubtype);
                     
                     // Allow if either direction is valid
                     return forwardAllowed || inverseAllowed;
@@ -1424,18 +1451,20 @@ $(document).ready(function() {
                         return true; // No restrictions
                     }
                     const allowedParents = connType.allowed_span_types.parent || [];
-                    const allowedChildren = connType.allowed_span_types.child || [];
                     
+                    const parentSubtypeRules = connType.allowed_span_types.parent_subtypes || null;
                     if (direction === 'forward') {
                         // Forward: research subject as parent, candidate as child
                         const parentAllowed = allowedParents.length === 0 || allowedParents.includes(researchSubjectType);
-                        const childAllowed = allowedChildren.length === 0 || allowedChildren.includes(candidateSpanType);
-                        return parentAllowed && childAllowed;
+                        const childAllowed = childIsAllowed(connType, researchSubjectType, candidateSpanType, candidateSubtype);
+                        return parentAllowed && childAllowed
+                            && subtypeMatches(parentSubtypeRules, researchSubjectType, researchSubjectSubtype);
                     } else {
                         // Inverse: candidate as parent, research subject as child
                         const parentAllowed = allowedParents.length === 0 || allowedParents.includes(candidateSpanType);
-                        const childAllowed = allowedChildren.length === 0 || allowedChildren.includes(researchSubjectType);
-                        return parentAllowed && childAllowed;
+                        const childAllowed = childIsAllowed(connType, candidateSpanType, researchSubjectType, researchSubjectSubtype);
+                        return parentAllowed && childAllowed
+                            && subtypeMatches(parentSubtypeRules, candidateSpanType, candidateSubtype);
                     }
                 }
                 
@@ -1647,7 +1676,8 @@ $(document).ready(function() {
                         id: response.id,
                         name: response.name,
                         type_id: response.type_id,
-                        type_name: response.type_id.charAt(0).toUpperCase() + response.type_id.slice(1)
+                        type_name: response.type_id.charAt(0).toUpperCase() + response.type_id.slice(1),
+                        subtype: candidateSpan.subtype || null
                     };
                     candidateSpan.connectionExists = false;
                     updateCandidateSpanCard(candidateSpan);

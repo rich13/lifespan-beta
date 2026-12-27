@@ -96,7 +96,7 @@
                                                             @if($direction === 'outgoing')
                                                                 {{ $type->forward_predicate ?? $type->type }}
                                                             @else
-                                                                {{ $type->reverse_predicate ?? $type->type }}
+                                                                {{ $type->inverse_predicate ?? $type->type }}
                                                             @endif
                                                         </small>
                                                     </div>

@@ -47,6 +47,19 @@ class SchemaGuidedImproveBrief
         return $this->standingRules() . "\n\n" . $this->liveSchema($type);
     }
 
+    /**
+     * The connection and metadata section, read from the database for this request.
+     */
+    public function schemaFor(string $spanType): string
+    {
+        $type = SpanType::query()->where('type_id', $spanType)->first();
+        if (!$type instanceof SpanType || in_array($spanType, self::EXCLUDED_SPAN_TYPES, true)) {
+            throw new \InvalidArgumentException("Span type '{$spanType}' cannot use the live relationship schema.");
+        }
+
+        return $this->liveSchema($type);
+    }
+
     private function standingRules(): string
     {
         return <<<'TEXT'
@@ -256,7 +269,7 @@ TEXT;
             $isObject = $children !== [] && in_array($type->type_id, $children, true);
 
             if ($isSubject) {
-                $asSubject[] = $this->subjectLine($connectionType, $children, $connectionTypes);
+                $asSubject[] = $this->subjectLine($connectionType, $type->type_id, $children, $connectionTypes);
                 array_push($partnerTypeIds, ...$children);
             }
             if ($isObject) {
@@ -277,12 +290,28 @@ TEXT;
      * @param list<string> $objectTypes
      * @param Collection<int, ConnectionType> $connectionTypes
      */
-    private function subjectLine(ConnectionType $connectionType, array $objectTypes, Collection $connectionTypes): string
+    private function subjectLine(ConnectionType $connectionType, string $subjectType, array $objectTypes, Collection $connectionTypes): string
     {
         $group = $connectionType->type === 'family' ? 'children' : $connectionType->type;
         $others = $objectTypes === [] ? 'any span type' : implode(', ', $objectTypes);
 
         $line = '- connections.' . $group . ': "' . $connectionType->forward_predicate . '" (' . $connectionType->forward_description . '). The other span\'s type must be one of: ' . $others . '. Constraint: ' . $connectionType->constraint_type . '.';
+
+        $ownRule = $connectionType->subtypeRuleSentence($subjectType, 'parent', 'This span');
+        if ($ownRule !== '') {
+            $line .= ' ' . $ownRule;
+        }
+
+        foreach ($objectTypes as $objectType) {
+            $objectRule = $connectionType->subtypeRuleSentence($objectType, 'child', 'A ' . $objectType);
+            if ($objectRule !== '') {
+                $line .= ' ' . $objectRule;
+            }
+        }
+
+        if ($objectTypes === ['geometry']) {
+            $line .= ' Omit this group unless the existing YAML already has it. Do not invent coordinates.';
+        }
 
         $nest = $this->nestHint($connectionType, $objectTypes, $connectionTypes);
         if ($nest !== '') {
@@ -300,7 +329,16 @@ TEXT;
         $group = $connectionType->type === 'family' ? 'parents' : $connectionType->type . '_incoming';
         $others = $subjectTypes === [] ? 'any span type' : implode(', ', $subjectTypes);
 
-        return '- connections.' . $group . ': the other span "' . $connectionType->forward_predicate . '" this one (' . $connectionType->inverse_predicate . '). The other span\'s type must be one of: ' . $others . '. Constraint: ' . $connectionType->constraint_type . '.';
+        $line = '- connections.' . $group . ': the other span "' . $connectionType->forward_predicate . '" this one (' . $connectionType->inverse_predicate . '). The other span\'s type must be one of: ' . $others . '. Constraint: ' . $connectionType->constraint_type . '.';
+
+        foreach ($subjectTypes as $subjectType) {
+            $rule = $connectionType->subtypeRuleSentence($subjectType, 'parent', 'A ' . $subjectType);
+            if ($rule !== '') {
+                $line .= ' ' . $rule;
+            }
+        }
+
+        return $line;
     }
 
     /**
