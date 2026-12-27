@@ -17,7 +17,7 @@
         })
         ->where('state', 'complete') // Only complete spans
         ->whereNotNull('start_year') // Must have a start year
-        ->whereNotIn('type_id', ['album', 'work', 'collection', 'series']) // Exclude container types
+        ->whereNotIn('type_id', ['album', 'work', 'collection', 'series', 'story']) // Exclude container types
         ->with(['type'])
         ->inRandomOrder()
         ->limit(20) // Select more initially to ensure we get enough after filtering
