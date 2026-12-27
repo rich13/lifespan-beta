@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Span;
 use App\Models\User;
 use App\Models\Group;
+use App\Support\ViewerCache;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -517,21 +518,13 @@ class SpanAccessManagerController extends Controller
             return;
         }
         
-        // For database cache, clear in batches
+        $viewerIds = ViewerCache::everyViewerId();
         $chunks = array_chunk($spanIds, 100);
         foreach ($chunks as $chunk) {
             foreach ($chunk as $spanId) {
-                // Clear guest caches
-                \Cache::forget("timeline_{$spanId}_guest");
-                \Cache::forget("timeline_object_{$spanId}_guest");
-                \Cache::forget("timeline_during_{$spanId}_guest");
-                
-                // Clear caches for all users (1-1000)
-                for ($userId = 1; $userId <= 1000; $userId++) {
-                    \Cache::forget("timeline_{$spanId}_{$userId}");
-                    \Cache::forget("timeline_object_{$spanId}_{$userId}");
-                    \Cache::forget("timeline_during_{$spanId}_{$userId}");
-                }
+                ViewerCache::forget("timeline_{$spanId}", $viewerIds);
+                ViewerCache::forget("timeline_object_{$spanId}", $viewerIds);
+                ViewerCache::forget("timeline_during_{$spanId}", $viewerIds);
             }
         }
     }

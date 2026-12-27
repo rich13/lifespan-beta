@@ -29,6 +29,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $end_precision End precision at this version
  * @property string $state State at this version
  * @property string|null $description Description at this version
+ * @property bool $description_from_wikipedia Whether the description was a Wikipedia extract at this version
  * @property string|null $notes Notes at this version
  * @property array $metadata Metadata at this version
  * @property array|null $sources Sources at this version
@@ -73,6 +74,7 @@ class SpanVersion extends Model
         'end_precision',
         'state',
         'description',
+        'description_from_wikipedia',
         'notes',
         'metadata',
         'sources',
@@ -104,6 +106,7 @@ class SpanVersion extends Model
         'end_year' => 'integer',
         'end_month' => 'integer',
         'end_day' => 'integer',
+        'description_from_wikipedia' => 'boolean',
         'metadata' => 'array',
         'sources' => 'array',
         'permissions' => 'integer',
@@ -182,7 +185,7 @@ class SpanVersion extends Model
         $changes = [];
         
         $fields = [
-            'name', 'type_id', 'description', 'notes', 'state', 
+            'name', 'type_id', 'description', 'description_from_wikipedia', 'notes', 'state', 
             'start_year', 'start_month', 'start_day', 'end_year', 'end_month', 'end_day',
             'start_precision', 'end_precision', 'access_level', 'permission_mode'
         ];

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Represents a type of connection between spans
@@ -142,6 +143,172 @@ class ConnectionType extends Model
         }
 
         return in_array($spanType, $this->allowed_span_types[$direction]);
+    }
+
+    /**
+     * Type and subtype. A missing subtype list means every subtype of that type.
+     * A listed type with no subtype supplied is refused.
+     */
+    public function allowsTypeAndSubtype(string $spanType, ?string $subtype, string $direction): bool
+    {
+        if (!$this->isSpanTypeAllowed($spanType, $direction)) {
+            return false;
+        }
+
+        $allowed = $this->allowedSubtypes($spanType, $direction);
+        if ($allowed === null) {
+            return true;
+        }
+
+        return is_string($subtype) && $subtype !== '' && in_array($subtype, $allowed, true);
+    }
+
+    public function allowsSpan(Span $span, string $direction): bool
+    {
+        return $this->allowsTypeAndSubtype($span->type_id, $span->subtype, $direction);
+    }
+
+    /**
+     * Subject types that may feature any object type.
+     * The ordinary child list still applies to every other subject.
+     *
+     * @return list<string>
+     */
+    public function unrestrictedChildParentTypes(): array
+    {
+        $types = $this->allowed_span_types['unrestricted_child_parents'] ?? [];
+        if (!is_array($types)) {
+            return [];
+        }
+
+        return array_values(array_filter($types, 'is_string'));
+    }
+
+    /**
+     * Whether this pair is allowed. A listed unrestricted subject may take any object type.
+     */
+    public function allowsConnection(Span $parent, Span $child): bool
+    {
+        if (!$this->allowsSpan($parent, 'parent')) {
+            return false;
+        }
+
+        if (in_array($parent->type_id, $this->unrestrictedChildParentTypes(), true)) {
+            return true;
+        }
+
+        return $this->allowsSpan($child, 'child');
+    }
+
+    public function connectionRejectionMessage(Span $parent, Span $child): string
+    {
+        if (!$this->allowsSpan($parent, 'parent')) {
+            return $this->rejectionMessage($parent, 'parent');
+        }
+
+        return $this->rejectionMessage($child, 'child');
+    }
+
+    /**
+     * Whether the add-connection picker should offer this type for a span.
+     * Reverse mode includes types whose subject may feature any object.
+     */
+    public function appliesToSpanType(string $spanType, ?string $subtype, string $direction): bool
+    {
+        if ($this->allowsTypeAndSubtype($spanType, $subtype, $direction)) {
+            return true;
+        }
+
+        return $direction === 'child' && $this->unrestrictedChildParentTypes() !== [];
+    }
+
+    /**
+     * Null means the span type has no subtype restriction in this direction.
+     *
+     * @return list<string>|null
+     */
+    public function allowedSubtypes(string $spanType, string $direction): ?array
+    {
+        $rules = $this->allowed_span_types[$direction . '_subtypes'] ?? null;
+        if (!is_array($rules) || !array_key_exists($spanType, $rules) || !is_array($rules[$spanType])) {
+            return null;
+        }
+
+        return array_values(array_filter($rules[$spanType], 'is_string'));
+    }
+
+    public function rejectionMessage(Span $span, string $direction): string
+    {
+        $role = $direction === 'parent' ? 'subject' : 'object';
+        if (!$this->isSpanTypeAllowed($span->type_id, $direction)) {
+            $allowed = $this->getAllowedSpanTypes($direction);
+
+            return $span->name . ' is ' . $this->article($span->type_id) . ' ' . $span->type_id
+                . ', and the ' . $role . ' of ' . $this->type
+                . ' must be one of: ' . ($allowed === [] ? 'nothing' : implode(', ', $allowed)) . '.';
+        }
+
+        $subtypes = $this->allowedSubtypes($span->type_id, $direction) ?? [];
+        $current = $span->subtype ?: 'none';
+
+        return $span->name . ' has subtype ' . $current . ', and ' . $this->article($span->type_id) . ' ' . $span->type_id
+            . ' ' . $role . ' of ' . $this->type . ' must have subtype ' . implode(', ', $subtypes) . '.';
+    }
+
+    private function article(string $word): string
+    {
+        return preg_match('/^[aeiou]/i', $word) === 1 ? 'an' : 'a';
+    }
+
+    /**
+     * Sentence for a schema brief. Empty when this type is unrestricted.
+     */
+    public function subtypeRuleSentence(string $spanType, string $direction, string $subject): string
+    {
+        $allowed = $this->allowedSubtypes($spanType, $direction);
+        if ($allowed === null || $allowed === []) {
+            return '';
+        }
+
+        return $subject . ' must have subtype ' . implode(', ', $allowed) . '.';
+    }
+
+    /**
+     * Refuse a save that would leave an existing connection outside its rule.
+     */
+    public static function assertSpanStillMatchesConnections(Span $span): void
+    {
+        if (!$span->exists || (!$span->isDirty('metadata') && !$span->isDirty('type_id'))) {
+            return;
+        }
+
+        $connections = Connection::query()
+            ->where(function ($query) use ($span) {
+                $query->where('parent_id', $span->id)
+                    ->orWhere('child_id', $span->id);
+            })
+            ->with(['type', 'parent', 'child'])
+            ->get();
+
+        foreach ($connections as $connection) {
+            $type = $connection->type;
+            if (!$type instanceof self) {
+                continue;
+            }
+
+            $direction = $connection->parent_id === $span->id ? 'parent' : 'child';
+            if ($type->allowsSpan($span, $direction)) {
+                continue;
+            }
+
+            $other = $direction === 'parent' ? $connection->child : $connection->parent;
+            $otherName = $other?->name ?? 'another span';
+
+            throw ValidationException::withMessages([
+                'metadata.subtype' => $span->name . ' must keep a subtype that allows the '
+                    . $type->type . ' connection with ' . $otherName . '.',
+            ]);
+        }
     }
 
     /**

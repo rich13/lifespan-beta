@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use App\Models\Span;
+use App\Support\ViewerCache;
 use Illuminate\Support\Facades\DB;
 
 class ClearTimelineCaches extends Command
@@ -95,17 +96,10 @@ class ClearTimelineCaches extends Command
             return;
         }
 
-        // Clear guest caches
-        Cache::forget("timeline_{$spanId}_guest");
-        Cache::forget("timeline_object_{$spanId}_guest");
-        Cache::forget("timeline_during_{$spanId}_guest");
-
-        // Clear caches for all users (1-1000)
-        for ($userId = 1; $userId <= 1000; $userId++) {
-            Cache::forget("timeline_{$spanId}_{$userId}");
-            Cache::forget("timeline_object_{$spanId}_{$userId}");
-            Cache::forget("timeline_during_{$spanId}_{$userId}");
-        }
+        $viewerIds = ViewerCache::everyViewerId();
+        ViewerCache::forget("timeline_{$spanId}", $viewerIds);
+        ViewerCache::forget("timeline_object_{$spanId}", $viewerIds);
+        ViewerCache::forget("timeline_during_{$spanId}", $viewerIds);
 
         $this->info("Cleared timeline caches for span: {$span->name} ({$spanId})");
     }
@@ -183,20 +177,8 @@ class ClearTimelineCaches extends Command
      */
     private function clearCacheByPattern(string $pattern): void
     {
-        // This is a simplified approach - in production you might want to use
-        // Redis SCAN or similar for better performance
+        // Span and user ids are UUIDs, so an integer sweep cannot match them.
         $this->info("Clearing cache pattern: {$pattern}");
-        
-        // For now, we'll clear the most common patterns
-        if (str_contains($pattern, 'timeline_*_*')) {
-            // Clear timeline caches for spans 1-1000 and users 1-1000
-            for ($spanId = 1; $spanId <= 1000; $spanId++) {
-                for ($userId = 1; $userId <= 1000; $userId++) {
-                    Cache::forget("timeline_{$spanId}_{$userId}");
-                    Cache::forget("timeline_object_{$spanId}_{$userId}");
-                    Cache::forget("timeline_during_{$spanId}_{$userId}");
-                }
-            }
-        }
+        Cache::flush();
     }
 } 

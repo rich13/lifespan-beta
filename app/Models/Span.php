@@ -23,6 +23,7 @@ use App\Traits\Versionable;
 use App\Models\User;
 use App\Models\Connection;
 use App\Services\SetFilterService;
+use App\Support\ViewerCache;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -46,6 +47,7 @@ use Illuminate\Database\Eloquent\Builder;
  * @property string $type_id Foreign key to span_types table
  * @property string $state Current state (draft, published, etc)
  * @property string|null $description Optional long-form description
+ * @property bool $description_from_wikipedia Whether the current description text is a Wikipedia extract
  * @property string|null $notes Internal notes about the span
  * @property string $access_level Access level (private, shared, public)
  * @property int|null $start_year Starting year
@@ -100,6 +102,7 @@ class Span extends Model
         'access_level',
         'state',
         'description',
+        'description_from_wikipedia',
         'notes',
         'start_precision',
         'end_precision',
@@ -125,6 +128,7 @@ class Span extends Model
         'updater_id' => 'string',
         'metadata' => 'array',
         'sources' => 'array',
+        'description_from_wikipedia' => 'boolean',
         'is_personal_span' => 'boolean',
         'permissions' => 'integer',
         'permissions_value' => 'integer',
@@ -142,6 +146,12 @@ class Span extends Model
         'updated_at' => 'datetime',
         'improvement_generation' => 'integer',
     ];
+
+    /**
+     * Set for the duration of a Wikipedia description import so the saving hook
+     * keeps the flag that was chosen for this save.
+     */
+    public bool $syncingWikipediaDescription = false;
 
     /**
      * Generated from place metadata for map lookups. Not part of the span payload.
@@ -243,6 +253,21 @@ class Span extends Model
 
         static::retrieved(function ($span) {
             $span->loadTypeCapabilities();
+        });
+
+        // Editing the description outside a Wikipedia import clears the source flag.
+        // An import sets the flag on the model before save and marks this request so
+        // a repeat import of an already-flagged span is not treated as a manual edit.
+        static::saving(function (Span $span) {
+            if ($span->syncingWikipediaDescription) {
+                return;
+            }
+
+            if (! $span->isDirty('description')) {
+                return;
+            }
+
+            $span->description_from_wikipedia = false;
         });
 
         // Validate required fields
@@ -482,32 +507,12 @@ class Span extends Model
             // This ensures deleted spans don't appear in connection lists
             $connectedSpanIds->unique()->each(function ($connectedSpanId) {
                 if ($connectedSpanId) {
-                    // Clear connections_all_v3 cache for guest and all user IDs
-                    Cache::forget("connections_all_v3_{$connectedSpanId}_guest");
-                    Cache::forget("connections_all_v4_{$connectedSpanId}_guest");
-                    Cache::forget("connections_all_v5_{$connectedSpanId}_guest");
-                    Cache::forget("connections_all_v8_{$connectedSpanId}_guest");
-                    Cache::forget("connections_all_{$connectedSpanId}_guest");
                     Cache::forget("connection_types_{$connectedSpanId}");
-                    
-                    // Clear for user IDs 1-1000
-                    for ($userId = 1; $userId <= 1000; $userId++) {
-                        Cache::forget("connections_all_v3_{$connectedSpanId}_{$userId}");
-                        Cache::forget("connections_all_v4_{$connectedSpanId}_{$userId}");
-                        Cache::forget("connections_all_v5_{$connectedSpanId}_{$userId}");
-                        Cache::forget("connections_all_v8_{$connectedSpanId}_{$userId}");
-                        Cache::forget("connections_all_{$connectedSpanId}_{$userId}");
-                    }
-                    
-                    // Also clear for the current user if authenticated
-                    if (auth()->check()) {
-                        $currentUserId = auth()->id();
-                        Cache::forget("connections_all_v3_{$connectedSpanId}_{$currentUserId}");
-                        Cache::forget("connections_all_v4_{$connectedSpanId}_{$currentUserId}");
-                        Cache::forget("connections_all_v5_{$connectedSpanId}_{$currentUserId}");
-                        Cache::forget("connections_all_v8_{$connectedSpanId}_{$currentUserId}");
-                        Cache::forget("connections_all_{$connectedSpanId}_{$currentUserId}");
-                    }
+                    ViewerCache::forget("connections_all_v3_{$connectedSpanId}");
+                    ViewerCache::forget("connections_all_v4_{$connectedSpanId}");
+                    ViewerCache::forget("connections_all_v5_{$connectedSpanId}");
+                    ViewerCache::forget("connections_all_v8_{$connectedSpanId}");
+                    ViewerCache::forget("connections_all_{$connectedSpanId}");
                 }
             });
         });
@@ -544,6 +549,13 @@ class Span extends Model
                 }
 
                 $span->slug = $slug;
+            }
+        });
+
+        static::updating(function (Span $span) {
+            ConnectionType::assertSpanStillMatchesConnections($span);
+            if ($span->isDirty('metadata') || $span->isDirty('type_id')) {
+                Cache::forget('connection_types_' . $span->id);
             }
         });
 
@@ -1062,6 +1074,65 @@ class Span extends Model
         $day = $connectionSpan->start_day ?? 1;
         
         return (int) sprintf('%04d%02d%02d', $year, $month, $day);
+    }
+
+    /**
+     * Save attributes while recording whether the description text is a Wikipedia extract.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function updateWithWikipediaDescription(array $attributes, bool $fromWikipedia): bool
+    {
+        $description = array_key_exists('description', $attributes)
+            ? $attributes['description']
+            : $this->description;
+        $hasDescription = is_string($description) && trim($description) !== '';
+
+        $this->syncingWikipediaDescription = true;
+        $attributes['description_from_wikipedia'] = $fromWikipedia && $hasDescription;
+
+        try {
+            return $this->update($attributes);
+        } finally {
+            $this->syncingWikipediaDescription = false;
+        }
+    }
+
+    /**
+     * Wikipedia page to credit when the current description is a Wikipedia extract.
+     */
+    public function wikipediaDescriptionUrl(): ?string
+    {
+        $fallback = null;
+        $preferred = null;
+
+        foreach ($this->sources ?? [] as $source) {
+            $url = null;
+            $addedBy = null;
+
+            if (is_string($source)) {
+                $url = $source;
+            } elseif (is_array($source)) {
+                $url = $source['url'] ?? null;
+                $addedBy = $source['added_by'] ?? null;
+            }
+
+            if (! is_string($url) || ! str_contains($url, 'wikipedia.org')) {
+                continue;
+            }
+
+            if ($addedBy === 'wikipedia_connection_extract') {
+                return $url;
+            }
+
+            if ($preferred === null && in_array($addedBy, ['wikidata_fetch', 'wikipedia_bulk_import'], true)) {
+                $preferred = $url;
+            }
+
+            $fallback ??= $url;
+        }
+
+        return $preferred ?? $fallback;
     }
 
     /**
@@ -2155,30 +2226,11 @@ class Span extends Model
      */
     public function clearTimelineCaches(): void
     {
-        // Clear span show page data cache
         Cache::forget("span_show_data_{$this->id}");
 
-        // Clear main timeline cache
-        Cache::forget("timeline_{$this->id}_guest");
-        Cache::forget("timeline_object_{$this->id}_guest");
-        Cache::forget("timeline_during_{$this->id}_guest");
-        
-        // Clear caches for all users (we'll use a pattern-based approach)
-        // Note: In a production environment, you might want to use Redis SCAN or similar
-        // For now, we'll clear the most common user IDs (1-1000)
-        for ($userId = 1; $userId <= 1000; $userId++) {
-            Cache::forget("timeline_{$this->id}_{$userId}");
-            Cache::forget("timeline_object_{$this->id}_{$userId}");
-            Cache::forget("timeline_during_{$this->id}_{$userId}");
-        }
-        
-        // Also clear for the current user if authenticated
-        if (auth()->check()) {
-            $currentUserId = auth()->id();
-            Cache::forget("timeline_{$this->id}_{$currentUserId}");
-            Cache::forget("timeline_object_{$this->id}_{$currentUserId}");
-            Cache::forget("timeline_during_{$this->id}_{$currentUserId}");
-        }
+        ViewerCache::forget("timeline_{$this->id}");
+        ViewerCache::forget("timeline_object_{$this->id}");
+        ViewerCache::forget("timeline_during_{$this->id}");
     }
 
     /**
@@ -2222,17 +2274,9 @@ class Span extends Model
         // Clear caches for all connected spans
         $connectedSpanIds->unique()->each(function ($spanId) {
             if ($spanId && $spanId !== $this->id) {
-                // Clear guest caches
-                Cache::forget("timeline_{$spanId}_guest");
-                Cache::forget("timeline_object_{$spanId}_guest");
-                Cache::forget("timeline_during_{$spanId}_guest");
-                
-                // Clear caches for all users (1-1000)
-                for ($userId = 1; $userId <= 1000; $userId++) {
-                    Cache::forget("timeline_{$spanId}_{$userId}");
-                    Cache::forget("timeline_object_{$spanId}_{$userId}");
-                    Cache::forget("timeline_during_{$spanId}_{$userId}");
-                }
+                ViewerCache::forget("timeline_{$spanId}");
+                ViewerCache::forget("timeline_object_{$spanId}");
+                ViewerCache::forget("timeline_during_{$spanId}");
             }
         });
     }
@@ -2244,18 +2288,10 @@ class Span extends Model
      */
     private function clearSetCaches(Span $item): void
     {
-        $user = auth()->user();
-        $userId = $user?->id ?? 'guest';
-        \Cache::forget("set_contents_{$this->id}_{$userId}");
-        \Cache::forget("containing_sets_{$item->id}_{$userId}");
+        ViewerCache::forget("set_contents_{$this->id}");
+        ViewerCache::forget("containing_sets_{$item->id}");
         \Cache::forget("in_set_{$item->id}_{$this->id}");
         \Cache::forget("contains_item_{$this->id}_{$item->id}");
-        for ($uid = 1; $uid <= 1000; $uid++) {
-            \Cache::forget("set_contents_{$this->id}_{$uid}");
-            \Cache::forget("containing_sets_{$item->id}_{$uid}");
-            \Cache::forget("in_set_{$item->id}_{$this->id}");
-            \Cache::forget("contains_item_{$this->id}_{$item->id}");
-        }
     }
 
     /**
@@ -3617,6 +3653,38 @@ class Span extends Model
     public function isPrivateIndividual(): bool
     {
         return $this->type_id === 'person' && $this->getMeta('subtype') === 'private_individual';
+    }
+
+    /**
+     * Private individuals, and connections that include one, are not looked up on Wikipedia.
+     */
+    public function offersWikipediaDescriptionImport(?Connection $connection = null): bool
+    {
+        if ($this->isPrivateIndividual()) {
+            return false;
+        }
+
+        if ($this->type_id !== 'connection') {
+            return true;
+        }
+
+        if (! $connection || $connection->connection_span_id !== $this->id) {
+            $connection = Connection::query()
+                ->where('connection_span_id', $this->id)
+                ->with(['parent', 'child'])
+                ->first();
+        } else {
+            $connection->loadMissing(['parent', 'child']);
+        }
+
+        if (! $connection) {
+            return true;
+        }
+
+        return ! (
+            ($connection->parent && $connection->parent->isPrivateIndividual())
+            || ($connection->child && $connection->child->isPrivateIndividual())
+        );
     }
 
     /**

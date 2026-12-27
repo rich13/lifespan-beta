@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
+use App\Support\ViewerCache;
 use App\Traits\HasRelationshipAccess;
 use App\Traits\Versionable;
 
@@ -231,16 +232,14 @@ class Connection extends Model
      */
     private function clearSpanTimelineCaches(string $spanId): void
     {
-        // Clear main timeline cache
-        Cache::forget("timeline_{$spanId}_guest");
-        Cache::forget("timeline_object_{$spanId}_guest");
-        Cache::forget("timeline_during_{$spanId}_guest");
-        
-        // Clear web view connection caches
+        ViewerCache::forget("timeline_{$spanId}");
+        ViewerCache::forget("timeline_object_{$spanId}");
+        ViewerCache::forget("timeline_during_{$spanId}");
+
         Cache::forget("connection_types_{$spanId}");
-        
+
         // Connection types that may have per-type list caches for this span (schema + actually stored edges)
-        $connectionTypes = \App\Models\ConnectionType::where(function($query) use ($spanId) {
+        $connectionTypes = \App\Models\ConnectionType::where(function ($query) use ($spanId) {
             $span = \App\Models\Span::find($spanId);
             if ($span) {
                 $query->whereJsonContains('allowed_span_types->parent', $span->type_id)
@@ -253,54 +252,16 @@ class Connection extends Model
             ->unique()
             ->filter();
         $connectionTypes = $connectionTypes->merge($actualTypeIds)->unique()->values();
-        
-        // Clear caches for all users (we'll use a pattern-based approach)
-        // Note: In a production environment, you might want to use Redis SCAN or similar
-        // For now, we'll clear the most common user IDs (1-1000)
-        for ($userId = 1; $userId <= 1000; $userId++) {
-            Cache::forget("timeline_{$spanId}_{$userId}");
-            Cache::forget("timeline_object_{$spanId}_{$userId}");
-            Cache::forget("timeline_during_{$spanId}_{$userId}");
-            // Clear both v1 and v2 cache keys for all-connections timeline
-            Cache::forget("connections_all_{$spanId}_{$userId}");
-            Cache::forget("connections_all_v3_{$spanId}_{$userId}");
-            Cache::forget("connections_all_v4_{$spanId}_{$userId}");
-            Cache::forget("connections_all_v5_{$spanId}_{$userId}");
-            Cache::forget("connections_all_v8_{$spanId}_{$userId}");
-            
-            // Clear per-type connection list caches
-            foreach ($connectionTypes as $type) {
-                Cache::forget("connections_list_{$spanId}_{$type}_{$userId}");
-                Cache::forget("connection_count_{$spanId}_{$type}");
-            }
-        }
-        
-        // Also clear for guest
-        Cache::forget("connections_all_{$spanId}_guest");
-        Cache::forget("connections_all_v3_{$spanId}_guest");
-        Cache::forget("connections_all_v4_{$spanId}_guest");
-        Cache::forget("connections_all_v5_{$spanId}_guest");
-        Cache::forget("connections_all_v8_{$spanId}_guest");
+
+        ViewerCache::forget("connections_all_{$spanId}");
+        ViewerCache::forget("connections_all_v3_{$spanId}");
+        ViewerCache::forget("connections_all_v4_{$spanId}");
+        ViewerCache::forget("connections_all_v5_{$spanId}");
+        ViewerCache::forget("connections_all_v8_{$spanId}");
+
         foreach ($connectionTypes as $type) {
-            Cache::forget("connections_list_{$spanId}_{$type}_guest");
-        }
-        
-        // Also clear for the current user if authenticated
-        if (auth()->check()) {
-            $currentUserId = auth()->id();
-            Cache::forget("timeline_{$spanId}_{$currentUserId}");
-            Cache::forget("timeline_object_{$spanId}_{$currentUserId}");
-            Cache::forget("timeline_during_{$spanId}_{$currentUserId}");
-            // Clear both v1 and v2 cache keys for all-connections timeline
-            Cache::forget("connections_all_{$spanId}_{$currentUserId}");
-            Cache::forget("connections_all_v3_{$spanId}_{$currentUserId}");
-            Cache::forget("connections_all_v4_{$spanId}_{$currentUserId}");
-            Cache::forget("connections_all_v5_{$spanId}_{$currentUserId}");
-            Cache::forget("connections_all_v8_{$spanId}_{$currentUserId}");
-            
-            foreach ($connectionTypes as $type) {
-                Cache::forget("connections_list_{$spanId}_{$type}_{$currentUserId}");
-            }
+            ViewerCache::forget("connections_list_{$spanId}_{$type}");
+            Cache::forget("connection_count_{$spanId}_{$type}");
         }
     }
 
@@ -309,48 +270,22 @@ class Connection extends Model
      */
     public function clearSetCaches(): void
     {
-        $user = auth()->user();
-        $userId = $user?->id ?? 'guest';
-        
-        // Clear caches for parent and child spans
         if ($this->parent_id) {
-            Cache::forget("containing_sets_{$this->parent_id}_{$userId}");
-            Cache::forget("set_contents_{$this->parent_id}_{$userId}");
+            ViewerCache::forget("containing_sets_{$this->parent_id}");
+            ViewerCache::forget("set_contents_{$this->parent_id}");
         }
-        
+
         if ($this->child_id) {
-            Cache::forget("containing_sets_{$this->child_id}_{$userId}");
+            ViewerCache::forget("containing_sets_{$this->child_id}");
         }
-        
+
         if ($this->connection_span_id) {
-            Cache::forget("containing_sets_{$this->connection_span_id}_{$userId}");
+            ViewerCache::forget("containing_sets_{$this->connection_span_id}");
         }
-        
-        // Clear membership check caches
+
         if ($this->parent_id && $this->child_id) {
             Cache::forget("in_set_{$this->child_id}_{$this->parent_id}");
             Cache::forget("contains_item_{$this->parent_id}_{$this->child_id}");
-        }
-        
-        // Clear caches for all users (1-1000)
-        for ($uid = 1; $uid <= 1000; $uid++) {
-            if ($this->parent_id) {
-                Cache::forget("containing_sets_{$this->parent_id}_{$uid}");
-                Cache::forget("set_contents_{$this->parent_id}_{$uid}");
-            }
-            
-            if ($this->child_id) {
-                Cache::forget("containing_sets_{$this->child_id}_{$uid}");
-            }
-            
-            if ($this->connection_span_id) {
-                Cache::forget("containing_sets_{$this->connection_span_id}_{$uid}");
-            }
-            
-            if ($this->parent_id && $this->child_id) {
-                Cache::forget("in_set_{$this->child_id}_{$this->parent_id}");
-                Cache::forget("contains_item_{$this->parent_id}_{$this->child_id}");
-            }
         }
     }
 

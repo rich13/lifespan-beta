@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Span;
+use App\Support\ViewerCache;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -45,12 +46,12 @@ class WarmDesertIslandDiscsCache extends Command
 
         $warmedCount = 0;
         $skippedCount = 0;
+        $viewerIds = $this->option('force') ? ViewerCache::everyViewerId() : [];
 
         foreach ($sets as $set) {
             try {
-                // Force refresh if requested
                 if ($this->option('force')) {
-                    $this->clearSetCaches($set);
+                    $this->clearSetCaches($set, $viewerIds);
                 }
 
                 // Warm set contents cache
@@ -98,20 +99,13 @@ class WarmDesertIslandDiscsCache extends Command
     }
 
     /**
-     * Clear all caches for a set
+     * @param list<string> $viewerIds
      */
-    private function clearSetCaches(Span $set): void
+    private function clearSetCaches(Span $set, array $viewerIds): void
     {
-        // Clear set contents cache
-        Cache::forget("set_contents_{$set->id}_guest");
-        
-        // Clear HTML cache
+        ViewerCache::forget("set_contents_{$set->id}", $viewerIds);
+
         $cacheKey = 'desert_island_discs_set_card_' . $set->id . '_' . ($set->updated_at ?? '0');
         Cache::forget($cacheKey);
-
-        // Clear for all users (1-1000 as in the model)
-        for ($userId = 1; $userId <= 1000; $userId++) {
-            Cache::forget("set_contents_{$set->id}_{$userId}");
-        }
     }
 } 

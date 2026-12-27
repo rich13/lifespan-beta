@@ -142,7 +142,7 @@ trait Versionable
             $fields = [
                 'name', 'slug', 'type_id', 'is_personal_span', 'parent_id', 'root_id',
                 'start_year', 'start_month', 'start_day', 'end_year', 'end_month', 'end_day',
-                'start_precision', 'end_precision', 'state', 'description', 'notes',
+                'start_precision', 'end_precision', 'state', 'description', 'description_from_wikipedia', 'notes',
                 'metadata', 'sources', 'permissions', 'permission_mode', 'access_level',
                 'filter_type', 'filter_criteria', 'is_predefined'
             ];
@@ -272,6 +272,9 @@ trait Versionable
             }
             if (isset($changes['description'])) {
                 $summaryParts[] = 'Description updated';
+            }
+            if (isset($changes['description_from_wikipedia'])) {
+                $summaryParts[] = 'Description source changed';
             }
             if (isset($changes['notes'])) {
                 $summaryParts[] = 'Notes updated';

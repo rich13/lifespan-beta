@@ -29,7 +29,7 @@ class LinkedDescriptionController extends Controller
 
         $viewerKey = $user?->id ?? 'guest';
         $cacheKey = sprintf(
-            'linked_description:v1:%s:%s:%s',
+            'linked_description:v2:%s:%s:%s',
             $span->id,
             $viewerKey,
             sha1($span->description)
