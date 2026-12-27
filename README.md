@@ -55,5 +55,5 @@ This queries public Nominatim for London boroughs, major stations, and airports 
 
 **Production cache checklist (deploy with confidence):**
 
-- **Using file cache (current Railway default):** `.env.railway` has `CACHE_DRIVER=file`. No Redis required. Public span page caching works out of the box (storage is under `storage/framework/cache/data`). Deploy as-is and it just works.
+- **Using file cache:** set `CACHE_DRIVER=file` in Railway env vars if Redis is not available. Public span page caching works out of the box (storage is under `storage/framework/cache/data`).
 - **If you switch to Redis:** (1) Add a Redis service (e.g. Railway’s Redis plugin). (2) Set `CACHE_DRIVER=redis`. (3) Set connection details: either `REDIS_URL` (if your host provides it) or `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` if required. (4) Redis is only used when a request touches the cache (no boot-time connection), so if Redis is misconfigured you’ll see connection errors on first cached request, not at deploy. (5) If the PHP image has no phpredis extension, set `REDIS_CLIENT=predis` (predis is in composer.json).

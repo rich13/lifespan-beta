@@ -46,6 +46,11 @@ return [
         'max_new_spans_per_run' => (int) env('IMPROVEMENT_MAX_NEW_SPANS_PER_RUN', 25),
     ],
 
+    // Off in the test suite so creating a span does not call Wikipedia.
+    'wikimedia' => [
+        'import_on_create' => env('WIKIMEDIA_IMPORT_ON_CREATE', true),
+    ],
+
     'slack' => [
         // Incoming Webhook (current setup)
         'webhook_url' => env('SLACK_WEBHOOK_URL'),
@@ -64,13 +69,13 @@ return [
     'flickr' => [
         'api_key' => env('FLICKR_API_KEY'),
         'api_secret' => env('FLICKR_API_SECRET'),
-        'client_id' => env('FLICKR_CLIENT_ID', '3c41cc8de5c3d33ea2433a17ed61bebf'),
-        'client_secret' => env('FLICKR_CLIENT_SECRET', 'a9773d44336e6279'),
+        'client_id' => env('FLICKR_CLIENT_ID'),
+        'client_secret' => env('FLICKR_CLIENT_SECRET'),
         'callback_url' => env('FLICKR_CALLBACK_URL', 'http://localhost:8000/settings/import/flickr/callback'),
     ],
 
     'guardian' => [
-        'api_key' => env('GUARDIAN_API_KEY', '09621a6e-033b-43be-87b2-4b5f0b27055e'),
+        'api_key' => env('GUARDIAN_API_KEY'),
     ],
 
     'osm_import_data_path' => env('OSM_IMPORT_DATA_PATH', 'osm/london-major-locations.json'),

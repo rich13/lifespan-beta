@@ -28,7 +28,8 @@ yarn-error.log
 # Development specific
 /.cursor
 QUESTIONS.md
-ray.php
+/ray.php
+*.backup
 notepad.md
 *.bak
 /public/apple-touch-icon*
@@ -41,7 +42,7 @@ docker-compose.render-test.yml
 test-environments.sh
 build-local.sh
 start-app.sh
-setup-test-db.sh
+/setup-test-db.sh
 render.yaml
 render.Dockerfile
 Dockerfile.prod
@@ -74,7 +75,6 @@ temp/
 basic-spec.md
 /db-dumps
 /imports
-resources/markdown/latest-features.md
 
 storage/debugbar/
 

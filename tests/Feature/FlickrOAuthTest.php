@@ -7,6 +7,17 @@ use Tests\TestCase;
 
 class FlickrOAuthTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'services.flickr.client_id' => 'test-flickr-client-id',
+            'services.flickr.client_secret' => 'test-flickr-client-secret',
+            'services.flickr.callback_url' => 'http://localhost:8000/settings/import/flickr/callback',
+        ]);
+    }
+
     public function test_flickr_oauth_server_can_be_instantiated()
     {
         $server = new FlickrServer(
@@ -42,8 +53,8 @@ class FlickrOAuthTest extends TestCase
 
     public function test_flickr_oauth_credentials_are_configured()
     {
-        $this->assertEquals('3c41cc8de5c3d33ea2433a17ed61bebf', config('services.flickr.client_id'));
-        $this->assertEquals('a9773d44336e6279', config('services.flickr.client_secret'));
+        $this->assertEquals('test-flickr-client-id', config('services.flickr.client_id'));
+        $this->assertEquals('test-flickr-client-secret', config('services.flickr.client_secret'));
         $this->assertEquals('http://localhost:8000/settings/import/flickr/callback', config('services.flickr.callback_url'));
     }
 }

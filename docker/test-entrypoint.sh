@@ -206,18 +206,9 @@ log "Storage directories configured"
 # Set Docker container environment variable for logging
 export DOCKER_CONTAINER=true
 
-# Ensure imports directory has YAML files
+# YAML samples are local-only and are not copied from the repository.
 if [ "$(find /var/www/storage/app/imports -name "*.yaml" | wc -l)" -eq 0 ]; then
-    log "Copying YAML samples to imports directory..."
-    if [ -d "/var/www/yaml-samples" ] && [ "$(ls -A /var/www/yaml-samples | grep -c "\.yaml$")" -gt 0 ]; then
-        cp /var/www/yaml-samples/*.yaml /var/www/storage/app/imports/
-        # Set appropriate permissions for copied files
-        chmod 666 /var/www/storage/app/imports/*.yaml
-        chown $HOST_UID:$HOST_GID /var/www/storage/app/imports/*.yaml
-        log "Copied $(find /var/www/storage/app/imports -name "*.yaml" | wc -l) YAML files to imports directory"
-    else
-        log "No YAML samples found in /var/www/yaml-samples"
-    fi
+    log "No YAML files found in imports directory"
 fi
 
 # Check that we're in testing environment

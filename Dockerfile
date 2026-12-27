@@ -88,15 +88,10 @@ RUN touch /var/www/storage/logs/laravel.log && \
     chmod 664 /var/www/storage/logs/laravel.log && \
     chown www-data:www-data /var/www/storage/logs/laravel.log
 
-# Copy YAML files to imports directory - try multiple sources
-# First try from storage/app/imports (local dev environment)
+# Copy YAML files to imports directory from local storage when present.
+# yaml-samples is intentionally not copied from git; production creates samples if needed.
 RUN if [ -d "storage/app/imports" ] && [ "$(ls -A storage/app/imports)" ]; then \
     cp -r storage/app/imports/*.yaml /var/www/storage/app/imports/ || true; \
-fi
-
-# Then try from yaml-samples directory (Git repository samples)
-RUN if [ -d "yaml-samples" ] && [ "$(ls -A yaml-samples)" ]; then \
-    cp -r yaml-samples/*.yaml /var/www/storage/app/imports/ || true; \
 fi
 
 # Copy configuration files
