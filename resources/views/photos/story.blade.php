@@ -77,7 +77,10 @@
                                     <dd class="col-sm-8">{{ $photo->metadata['photographer'] }}</dd>
                                 @endif
                                 
-                                @if($photo->metadata['date_taken'] ?? null)
+                                @if($photo->start_year)
+                                    <dt class="col-sm-4">Date Taken:</dt>
+                                    <dd class="col-sm-8">{{ $photo->human_readable_start_date }}</dd>
+                                @elseif($photo->metadata['date_taken'] ?? null)
                                     <dt class="col-sm-4">Date Taken:</dt>
                                     <dd class="col-sm-8">{{ $photo->metadata['date_taken'] }}</dd>
                                 @endif

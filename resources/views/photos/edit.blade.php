@@ -120,15 +120,43 @@
                             
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label for="date_taken" class="form-label">Date Taken</label>
-                                    <input type="date" 
-                                           class="form-control @error('metadata.date_taken') is-invalid @enderror" 
-                                           id="date_taken" 
-                                           name="metadata[date_taken]" 
-                                           value="{{ old('metadata.date_taken', $photo->metadata['date_taken'] ?? '') }}">
-                                    @error('metadata.date_taken')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
+                                    <label class="form-label">Date Taken</label>
+                                    <div class="row g-2">
+                                        <div class="col-4">
+                                            <input type="text"
+                                                   class="form-control @error('start_day') is-invalid @enderror"
+                                                   name="start_day"
+                                                   placeholder="DD"
+                                                   inputmode="numeric"
+                                                   value="{{ old('start_day', $photo->start_day) }}">
+                                            @error('start_day')
+                                                <div class="invalid-feedback">{{ $message }}</div>
+                                            @enderror
+                                        </div>
+                                        <div class="col-4">
+                                            <input type="text"
+                                                   class="form-control @error('start_month') is-invalid @enderror"
+                                                   name="start_month"
+                                                   placeholder="MM"
+                                                   inputmode="numeric"
+                                                   value="{{ old('start_month', $photo->start_month) }}">
+                                            @error('start_month')
+                                                <div class="invalid-feedback">{{ $message }}</div>
+                                            @enderror
+                                        </div>
+                                        <div class="col-4">
+                                            <input type="text"
+                                                   class="form-control @error('start_year') is-invalid @enderror"
+                                                   name="start_year"
+                                                   placeholder="YYYY"
+                                                   inputmode="numeric"
+                                                   value="{{ old('start_year', $photo->start_year) }}">
+                                            @error('start_year')
+                                                <div class="invalid-feedback">{{ $message }}</div>
+                                            @enderror
+                                        </div>
+                                    </div>
+                                    <div class="form-text">Leave the day or month blank when it is not known.</div>
                                 </div>
                             </div>
                         </div>

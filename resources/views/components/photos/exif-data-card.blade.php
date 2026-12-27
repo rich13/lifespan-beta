@@ -20,8 +20,10 @@
         $exifData['Software'] = $photo->metadata['software'];
     }
     
-    if ($photo->metadata['date_taken'] ?? null) {
-        $exifData['Date Taken'] = \Carbon\Carbon::parse($photo->metadata['date_taken'])->format('M d, Y H:i');
+    if ($photo->start_year) {
+        $exifData['Date Taken'] = $photo->human_readable_start_date;
+    } elseif ($photo->metadata['date_taken'] ?? null) {
+        $exifData['Date Taken'] = $photo->metadata['date_taken'];
     }
     
     if ($photo->metadata['coordinates'] ?? null) {

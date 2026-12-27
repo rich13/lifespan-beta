@@ -467,12 +467,25 @@ class PhotoController extends Controller
             abort(403, 'You do not have permission to edit this photo.');
         }
 
+        $dateError = $this->preparePhotoDateForUpdate($request, $photo);
+        if ($dateError) {
+            return $dateError;
+        }
+
         // Delegate to SpanController for the actual update logic
         $result = $this->spanController()->update($request, $photo);
 
-        // If it's a redirect response, redirect to the photo route instead of span route
-        if ($result instanceof \Illuminate\Http\RedirectResponse) {
-            return redirect()->route('photos.show', $photo);
+        // Validation failures must come back to the form. A successful save
+        // from SpanController redirects to the span editor, so send that to the photo.
+        if ($result instanceof RedirectResponse) {
+            $session = $result->getSession();
+            if ($session && $session->has('errors')) {
+                return $result;
+            }
+
+            return redirect()
+                ->route('photos.show', $photo)
+                ->with('status', 'Photo updated successfully');
         }
 
         return $result;
@@ -640,6 +653,69 @@ class PhotoController extends Controller
         }
 
         return $this->spanController()->showAtDate($request, $photo, $date);
+    }
+
+    /**
+     * Photos are a single moment. Day, month, and year are stored separately so a
+     * year-only or month-only date keeps that precision, and the end date matches the start.
+     */
+    private function preparePhotoDateForUpdate(Request $request, Span $photo): ?RedirectResponse
+    {
+        if (! $request->filled('state')) {
+            $request->merge(['state' => $photo->state]);
+        }
+
+        if (! $request->exists('start_year') && ! $request->exists('start_month') && ! $request->exists('start_day')) {
+            return null;
+        }
+
+        $year = $request->input('start_year');
+        $month = $request->input('start_month');
+        $day = $request->input('start_day');
+
+        $errors = [];
+        if (($month || $day) && ! $year) {
+            $errors['start_year'] = 'Enter a year before setting a month or day.';
+        }
+        if ($day && ! $month) {
+            $errors['start_day'] = 'Enter a month before setting a day.';
+        }
+        if ($errors !== []) {
+            return back()->withInput()->withErrors($errors);
+        }
+
+        $metadata = $request->input('metadata', []);
+        if (! is_array($metadata)) {
+            $metadata = [];
+        }
+        $metadata['year'] = $year ? (int) $year : null;
+        $metadata['month'] = $month ? (int) $month : null;
+        $metadata['day'] = $day ? (int) $day : null;
+        $metadata['date_taken'] = $this->formatPhotoDateTaken($year, $month, $day);
+
+        $request->merge([
+            'end_year' => $year,
+            'end_month' => $month,
+            'end_day' => $day,
+            'metadata' => $metadata,
+        ]);
+
+        return null;
+    }
+
+    private function formatPhotoDateTaken(mixed $year, mixed $month, mixed $day): ?string
+    {
+        if (! $year) {
+            return null;
+        }
+        if (! $month) {
+            return (string) (int) $year;
+        }
+        if (! $day) {
+            return sprintf('%04d-%02d', (int) $year, (int) $month);
+        }
+
+        return sprintf('%04d-%02d-%02d', (int) $year, (int) $month, (int) $day);
     }
 
     /**

@@ -20,6 +20,109 @@ class PhotoEditRouteTest extends TestCase
         $response->assertSee('Thatcher portrait');
     }
 
+    public function test_photo_edit_date_fields_follow_the_stored_precision(): void
+    {
+        $user = User::factory()->create();
+        $yearOnly = $this->photoOwnedBy($user, 'Year only photo');
+        $yearOnly->forceFill([
+            'start_year' => 1881,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => 1881,
+            'end_month' => null,
+            'end_day' => null,
+        ])->save();
+
+        $yearOnlyPage = $this->actingAs($user)->get(route('photos.edit', $yearOnly));
+        $yearOnlyPage->assertOk();
+        $yearOnlyPage->assertDontSee('name="metadata[date_taken]"', false);
+        $yearOnlyPage->assertDontSee('id="date_taken"', false);
+        $this->assertMatchesRegularExpression('/name="start_day"[^>]*value=""/', $yearOnlyPage->getContent());
+        $this->assertMatchesRegularExpression('/name="start_month"[^>]*value=""/', $yearOnlyPage->getContent());
+        $this->assertMatchesRegularExpression('/name="start_year"[^>]*value="1881"/', $yearOnlyPage->getContent());
+
+        $fullDate = $this->photoOwnedBy($user, 'Full date photo');
+        $fullDate->forceFill([
+            'start_year' => 1996,
+            'start_month' => 3,
+            'start_day' => 8,
+            'end_year' => 1996,
+            'end_month' => 3,
+            'end_day' => 8,
+        ])->save();
+
+        $fullDatePage = $this->actingAs($user)->get(route('photos.edit', $fullDate));
+        $fullDatePage->assertOk();
+        $this->assertMatchesRegularExpression('/name="start_day"[^>]*value="8"/', $fullDatePage->getContent());
+        $this->assertMatchesRegularExpression('/name="start_month"[^>]*value="3"/', $fullDatePage->getContent());
+        $this->assertMatchesRegularExpression('/name="start_year"[^>]*value="1996"/', $fullDatePage->getContent());
+    }
+
+    public function test_photo_date_can_be_saved_at_year_month_or_day_precision(): void
+    {
+        $user = User::factory()->create();
+        $photo = $this->datedPhoto($user, 'Precision photo', 1996, 3, 8);
+
+        $this->actingAs($user)->put(route('photos.update', $photo), $this->datePayload($photo, '', '', '1881'))
+            ->assertRedirect(route('photos.show', $photo));
+
+        $photo->refresh();
+        $this->assertSame(1881, $photo->start_year);
+        $this->assertNull($photo->start_month);
+        $this->assertNull($photo->start_day);
+        $this->assertSame('year', $photo->start_precision);
+        $this->assertSame(1881, $photo->end_year);
+        $this->assertNull($photo->end_month);
+        $this->assertNull($photo->end_day);
+        $this->assertSame('year', $photo->end_precision);
+        $this->assertSame('1881', $photo->metadata['date_taken']);
+        $this->assertSame('photo', $photo->metadata['subtype']);
+
+        $this->actingAs($user)->put(route('photos.update', $photo), $this->datePayload($photo, '', '6', '1881'))
+            ->assertRedirect(route('photos.show', $photo));
+
+        $photo->refresh();
+        $this->assertSame(6, $photo->start_month);
+        $this->assertNull($photo->start_day);
+        $this->assertSame('month', $photo->start_precision);
+        $this->assertSame(6, $photo->end_month);
+        $this->assertNull($photo->end_day);
+        $this->assertSame('month', $photo->end_precision);
+        $this->assertSame('1881-06', $photo->metadata['date_taken']);
+
+        $this->actingAs($user)->put(route('photos.update', $photo), $this->datePayload($photo, '8', '6', '1881'))
+            ->assertRedirect(route('photos.show', $photo));
+
+        $photo->refresh();
+        $this->assertSame(8, $photo->start_day);
+        $this->assertSame(6, $photo->start_month);
+        $this->assertSame(1881, $photo->start_year);
+        $this->assertSame('day', $photo->start_precision);
+        $this->assertSame(8, $photo->end_day);
+        $this->assertSame(6, $photo->end_month);
+        $this->assertSame('day', $photo->end_precision);
+        $this->assertSame('1881-06-08', $photo->metadata['date_taken']);
+    }
+
+    public function test_photo_date_rejects_a_day_without_a_month(): void
+    {
+        $user = User::factory()->create();
+        $photo = $this->datedPhoto($user, 'Invalid day photo', 1996, 3, 8);
+
+        $response = $this->actingAs($user)
+            ->from(route('photos.edit', $photo))
+            ->put(route('photos.update', $photo), $this->datePayload($photo, '8', '', '1996'));
+
+        $response->assertRedirect(route('photos.edit', $photo));
+        $response->assertSessionHasErrors('start_day');
+
+        $photo->refresh();
+        $this->assertSame(1996, $photo->start_year);
+        $this->assertSame(3, $photo->start_month);
+        $this->assertSame(8, $photo->start_day);
+        $this->assertSame('day', $photo->start_precision);
+    }
+
     public function test_guest_photo_edit_url_asks_for_login(): void
     {
         $photo = $this->photoOwnedBy(User::factory()->create(), 'Guest locked photo');
@@ -66,5 +169,42 @@ class PhotoEditRouteTest extends TestCase
             'updater_id' => $user->id,
             'access_level' => $accessLevel,
         ]);
+    }
+
+    private function datedPhoto(User $user, string $name, int $year, int $month, int $day): Span
+    {
+        $photo = $this->photoOwnedBy($user, $name);
+        $photo->forceFill([
+            'state' => 'complete',
+            'start_year' => $year,
+            'start_month' => $month,
+            'start_day' => $day,
+            'end_year' => $year,
+            'end_month' => $month,
+            'end_day' => $day,
+            'metadata' => [
+                'subtype' => 'photo',
+                'date_taken' => sprintf('%04d-%02d-%02d', $year, $month, $day),
+            ],
+        ])->save();
+
+        return $photo->fresh();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function datePayload(Span $photo, string $day, string $month, string $year): array
+    {
+        return [
+            'name' => $photo->name,
+            'description' => $photo->description,
+            'start_day' => $day,
+            'start_month' => $month,
+            'start_year' => $year,
+            'metadata' => [
+                'photographer' => 'Studio',
+            ],
+        ];
     }
 }
