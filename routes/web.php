@@ -9,12 +9,14 @@ use App\Http\Controllers\NoteController;
 use App\Http\Controllers\Auth\EmailFirstAuthController;
 use App\Http\Controllers\Auth\SessionBridgeController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\InfoController;
 use App\Http\Controllers\Admin\SpanController as AdminSpanController;
 
 use App\Http\Controllers\Admin\SpanAccessController;
 use App\Http\Controllers\Admin\SpanAccessManagerController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\SpanTypeController;
+use App\Http\Controllers\Admin\SpanConfigurationController;
 use App\Http\Controllers\Admin\ConnectionTypeController;
 use App\Http\Controllers\Admin\ConnectionController;
 use App\Http\Controllers\Admin\ImportController;
@@ -27,6 +29,7 @@ use App\Http\Controllers\FriendsController;
 use App\Http\Controllers\NewSpanController;
 use App\Http\Controllers\NewSpanModalController;
 use App\Http\Controllers\CollectionsController;
+use App\Http\Controllers\StoriesController;
 use App\Http\Controllers\FooterController;
 use App\Http\Middleware\SpanShowTimeoutMiddleware;
 use App\Http\Controllers\ExperimentalSpanController;
@@ -346,6 +349,8 @@ Route::post('/{span}/spanner/validate-connection', [SpanController::class, 'vali
 Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadsheetChanges'])->name('spans.spanner-preview')->middleware('timeout.prevention');
             Route::post('/{span}/editor/validate', [SpanController::class, 'validateYaml'])->name('spans.yaml-validate')->middleware('timeout.prevention');
             Route::post('/{span}/editor/apply', [SpanController::class, 'applyYaml'])->name('spans.yaml-apply')->middleware('timeout.prevention');
+            Route::post('/{span}/improve/connection', [\App\Http\Controllers\ConnectionImprovementController::class, 'research'])->name('spans.improve.connection')->middleware('timeout.prevention');
+            Route::post('/{span}/improve/connection/apply', [\App\Http\Controllers\ConnectionImprovementController::class, 'apply'])->name('spans.improve.connection.apply')->middleware('timeout.prevention');
             Route::get('/{span}/improve', [SpanController::class, 'improve'])->name('spans.improve')->middleware('timeout.prevention');
             Route::post('/{span}/improve/preview', [SpanController::class, 'previewImprovement'])->name('spans.improve.preview')->middleware('timeout.prevention');
             Route::post('/{span}/improve', [SpanController::class, 'improveWithAi'])->name('spans.improve.apply')->middleware('timeout.prevention');
@@ -583,20 +588,10 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                         ], 403);
                     }
 
-                    // Validate span types based on the actual parent/child relationship
-                    if (!$connectionType->isSpanTypeAllowed($parent->type_id, 'parent')) {
+                    if (!$connectionType->allowsConnection($parent, $child)) {
                         return response()->json([
                             'success' => false,
-                            'message' => "Invalid parent span type. Expected one of: " . 
-                                        implode(', ', $connectionType->getAllowedSpanTypes('parent'))
-                        ], 422);
-                    }
-
-                    if (!$connectionType->isSpanTypeAllowed($child->type_id, 'child')) {
-                        return response()->json([
-                            'success' => false,
-                            'message' => "Invalid child span type. Expected one of: " . 
-                                        implode(', ', $connectionType->getAllowedSpanTypes('child'))
+                            'message' => $connectionType->connectionRejectionMessage($parent, $child),
                         ], 422);
                     }
 
@@ -624,6 +619,29 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                     if ($validated['end_day']) $connectionSpanData['end_day'] = $validated['end_day'];
 
                     $connectionSpan = \App\Models\Span::create($connectionSpanData);
+
+                    if ($validated['predicate'] === 'part_of' && $connectionSpan->start_year !== null) {
+                        $overlaps = app(\App\Services\Connection\ConnectionConstraintService::class)->partOfPeriodConflicts(
+                            $parent->id,
+                            $child->id,
+                            [
+                                'start_year' => $connectionSpan->start_year,
+                                'start_month' => $connectionSpan->start_month,
+                                'start_day' => $connectionSpan->start_day,
+                                'end_year' => $connectionSpan->end_year,
+                                'end_month' => $connectionSpan->end_month,
+                                'end_day' => $connectionSpan->end_day,
+                            ]
+                        );
+                        if ($overlaps) {
+                            $connectionSpan->delete();
+
+                            return response()->json([
+                                'success' => false,
+                                'message' => 'Connection dates overlap with an existing connection',
+                            ], 422);
+                        }
+                    }
 
                     // Create the connection with parent/child in the correct order
                     $connection = \App\Models\Connection::create([
@@ -742,6 +760,21 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                     $updateData['end_year'] = $validated['end_year'] ?? null;
                     $updateData['end_month'] = $validated['end_month'] ?? null;
                     $updateData['end_day'] = $validated['end_day'] ?? null;
+
+                    if ($connection->type_id === 'part_of' && $updateData['start_year'] !== null) {
+                        $overlaps = app(\App\Services\Connection\ConnectionConstraintService::class)->partOfPeriodConflicts(
+                            $connection->parent_id,
+                            $connection->child_id,
+                            $updateData,
+                            $connection->id
+                        );
+                        if ($overlaps) {
+                            return response()->json([
+                                'success' => false,
+                                'message' => 'Connection dates overlap with an existing connection',
+                            ], 422);
+                        }
+                    }
 
                     $connectionSpan->update($updateData);
 
@@ -1152,6 +1185,14 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
         Route::get('/api/sets/{set}/membership/{item}', [\App\Http\Controllers\SetsController::class, 'checkMembership'])->name('sets.membership');
     });
 
+    // Stories routes (public viewing). A story has its own page.
+    Route::get('/stories', [StoriesController::class, 'index'])->name('stories.index');
+    Route::get('/stories/{span}/search', [StoriesController::class, 'search'])->name('stories.search');
+    Route::post('/stories/{span}/features', [StoriesController::class, 'addFeature'])->name('stories.features.store');
+    Route::patch('/stories/{span}/features/{connection}', [StoriesController::class, 'updateFeature'])->name('stories.features.update');
+    Route::get('/stories/{span}/edit', [StoriesController::class, 'edit'])->name('stories.edit');
+    Route::get('/stories/{span}', [StoriesController::class, 'show'])->name('stories.show');
+
     // Collections routes (public viewing)
     Route::get('/collections', [CollectionsController::class, 'index'])->name('collections.index');
     Route::get('/collections/{collection}', [CollectionsController::class, 'show'])->name('collections.show');
@@ -1202,6 +1243,7 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
         Route::post('/ai-yaml-generator/identify', [\App\Http\Controllers\AiYamlController::class, 'identifySpan'])->name('ai-yaml-generator.identify');
         Route::post('/ai-yaml-generator/improve', [\App\Http\Controllers\AiYamlController::class, 'improveYaml'])->name('ai-yaml-generator.improve');
         Route::post('/ai-yaml-generator/improve-schema', [\App\Http\Controllers\AiYamlController::class, 'improveYamlFromSchema'])->name('ai-yaml-generator.improve-schema');
+        Route::post('/ai-yaml-generator/improve-relationships', [\App\Http\Controllers\AiYamlController::class, 'improveYamlFromRelationships'])->name('ai-yaml-generator.improve-relationships');
 
         // Groups timeline routes (public-facing, not in settings)
         Route::get('/groups', [\App\Http\Controllers\GroupsController::class, 'index'])->name('groups.index');
@@ -1278,6 +1320,12 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
             Route::get('/', [DashboardController::class, 'index'])
                 ->name('dashboard');
 
+            Route::prefix('info')->name('info.')->group(function () {
+                Route::get('/', [InfoController::class, 'index'])->name('index');
+                Route::get('/statistics', [InfoController::class, 'statistics'])->name('statistics');
+                Route::get('/ontology', [InfoController::class, 'ontology'])->name('ontology');
+            });
+
             // Workers (queue health & control)
             Route::prefix('workers')->name('workers.')->group(function () {
                 Route::get('/', [App\Http\Controllers\Admin\WorkersController::class, 'index'])->name('index');
@@ -1318,6 +1366,9 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
             Route::post('/ai-yaml-generator/improve-organisation', [\App\Http\Controllers\AiYamlController::class, 'improveOrganisationYaml'])->name('ai-yaml-generator.improve-organisation');
             Route::get('/ai-yaml-generator/placeholders', [\App\Http\Controllers\AiYamlController::class, 'getPlaceholderSpans'])->name('ai-yaml-generator.placeholders');
 
+            // Stories (admin only)
+            Route::post('/stories', [StoriesController::class, 'store'])->name('stories.store');
+
             // Collections Management (admin only)
             Route::post('/collections', [CollectionsController::class, 'store'])->name('collections.store');
             Route::post('/collections/{collection}/add-item', [CollectionsController::class, 'addItem'])->name('collections.add-item');
@@ -1329,6 +1380,7 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                 // MusicBrainz Import
                 Route::prefix('musicbrainz')->name('musicbrainz.')->group(function () {
                     Route::get('/', [MusicBrainzImportController::class, 'index'])->name('index');
+                    Route::get('/catalogue', [MusicBrainzImportController::class, 'searchCatalogue'])->name('catalogue');
                     Route::get('/status', [MusicBrainzImportController::class, 'status'])->name('status');
                     Route::post('/import-background', [MusicBrainzImportController::class, 'startBackgroundImport'])->name('import-background');
                     Route::post('/cancel', [MusicBrainzImportController::class, 'cancelBackgroundImport'])->name('cancel');
@@ -1565,6 +1617,10 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                 ->name('osmdata.search-json');
             Route::post('/osmdata/update-span-from-json', [App\Http\Controllers\Admin\OsmDataController::class, 'updateSpanFromJson'])
                 ->name('osmdata.update-span-from-json');
+
+            // Span configuration overview, then the original type editors
+            Route::get('/span-configuration', [SpanConfigurationController::class, 'index'])
+                ->name('span-configuration');
 
             // Span Types Management
             Route::resource('span-types', SpanTypeController::class);

@@ -7,6 +7,7 @@
     <button type="button" class="btn btn-sm admin-tool-nav-btn admin-tool-nav-btn--data-quality" data-group="data-quality" aria-pressed="false">Data quality</button>
     <button type="button" class="btn btn-sm admin-tool-nav-btn admin-tool-nav-btn--configure" data-group="configure" aria-pressed="false">Configure</button>
     <button type="button" class="btn btn-sm admin-tool-nav-btn admin-tool-nav-btn--system" data-group="system" aria-pressed="false">System</button>
+    <button type="button" class="btn btn-sm admin-tool-nav-btn admin-tool-nav-btn--info" data-group="info" aria-pressed="false">Info</button>
 </nav>
 
 <div class="row admin-tool-groups">
@@ -359,6 +360,16 @@
 
     <x-admin.tool-section id="configure" icon="gear" title="Configure">
         <x-admin.tool-card
+            title="Span Configuration"
+            :url="route('admin.span-configuration')"
+            icon="grid"
+            button="View"
+            :badge="count($spanTypeStats) . ' types'"
+        >
+            See each span type and the connections it can take
+        </x-admin.tool-card>
+
+        <x-admin.tool-card
             title="Span Types"
             :url="route('admin.span-types.index')"
             icon="ui-checks"
@@ -432,6 +443,26 @@
             button="Start Prewarm"
         >
             Pre-populate the Wikipedia "On This Day" cache for every day of the year
+        </x-admin.tool-card>
+    </x-admin.tool-section>
+
+    <x-admin.tool-section id="info" icon="info-circle" title="Info">
+        <x-admin.tool-card
+            title="Statistics"
+            :url="route('admin.info.statistics')"
+            icon="bar-chart"
+            button="View"
+        >
+            Counts, averages, and charts for spans, connections, dates, and ownership
+        </x-admin.tool-card>
+
+        <x-admin.tool-card
+            title="Ontology"
+            :url="route('admin.info.ontology')"
+            icon="diagram-3"
+            button="View"
+        >
+            Diagram of every span type and the connection types that link them
         </x-admin.tool-card>
     </x-admin.tool-section>
 </div>

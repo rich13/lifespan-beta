@@ -721,14 +721,21 @@ Route::get('/connection-types', function (Request $request) {
     
     if ($spanType) {
         if ($mode === 'reverse') {
-            // In reverse mode, filter connection types where the span type is in the 'child' array
-            // This means the current span will be the object, and we need connection types
-            // that allow the current span type as a child
-            $types = \App\Models\ConnectionType::whereJsonContains('allowed_span_types->child', $spanType)->get();
+            // The current span will be the object. Include types that list it as a child,
+            // and types whose subject may feature any object (a story featuring a role).
+            $types = \App\Models\ConnectionType::all();
+            $direction = 'child';
         } else {
             // In forward mode, filter connection types where the span type is in the 'parent' array
             $types = \App\Models\ConnectionType::whereJsonContains('allowed_span_types->parent', $spanType)->get();
+            $direction = 'parent';
         }
+
+        $subtype = $request->query('subtype');
+        $subtype = is_string($subtype) && $subtype !== '' ? $subtype : null;
+        $types = $types
+            ->filter(fn ($type) => $type->appliesToSpanType($spanType, $subtype, $direction))
+            ->values();
     } else {
         // Return all connection types if no span type specified
         $types = \App\Models\ConnectionType::all();
@@ -826,7 +833,7 @@ Route::middleware('auth')->post('/spans/{span}/fetch-wikimedia-description', fun
             return false;
         }
         
-        $has01_01Problem = ($currentMonth === 1 && $currentDay === 1);
+        $has01_01Problem = ($currentPrecision !== 'day' && $currentMonth === 1 && $currentDay === 1);
         $currentPrecisionLevel = $currentPrecision === 'year' ? 1 : ($currentPrecision === 'month' ? 2 : 3);
         $newPrecisionLevel = $newPrecision === 'year' ? 1 : ($newPrecision === 'month' ? 2 : 3);
         
@@ -839,18 +846,27 @@ Route::middleware('auth')->post('/spans/{span}/fetch-wikimedia-description', fun
             'message' => 'Only administrators can fetch Wikidata descriptions.'
         ], 403);
     }
+
+    if (! $span->offersWikipediaDescriptionImport()) {
+        return response()->json([
+            'success' => false,
+            'message' => 'This span is not looked up on Wikipedia.'
+        ], 422);
+    }
     
     try {
-        $wikimediaService = new \App\Services\WikimediaService();
+        $wikimediaService = app(\App\Services\WikimediaService::class);
         $result = $wikimediaService->getDescriptionForSpan($span);
         
         if ($result) {
             $description = $result['description'];
             $wikipediaUrl = $result['wikipedia_url'] ?? null;
+            $fromWikipedia = (bool) ($result['from_wikipedia'] ?? false);
             $dates = $result['dates'] ?? null;
             
-            // Update the span with the new description
-            $span->update(['description' => $description]);
+            $span->updateWithWikipediaDescription([
+                'description' => $description,
+            ], $fromWikipedia);
             
             // Handle dates if available
             $dateNoteAdded = false;
@@ -928,7 +944,8 @@ Route::middleware('auth')->post('/spans/{span}/fetch-wikimedia-description', fun
                     'success' => true,
                     'message' => $message,
                     'description' => $description,
-                    'wikipedia_url' => $wikipediaUrl
+                    'wikipedia_url' => $wikipediaUrl,
+                    'from_wikipedia' => $fromWikipedia,
                 ]);
             } else {
                 // We got a description but no Wikipedia URL - add skip note
@@ -945,7 +962,8 @@ Route::middleware('auth')->post('/spans/{span}/fetch-wikimedia-description', fun
                     'success' => true,
                     'message' => $message,
                     'description' => $description,
-                    'wikipedia_url' => null
+                    'wikipedia_url' => null,
+                    'from_wikipedia' => $fromWikipedia,
                 ]);
             }
         } else {

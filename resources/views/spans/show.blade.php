@@ -159,16 +159,14 @@
                     </div>
                 </div>
                 
-                <!-- Description Card - Only show for public figures, not private individuals -->
-                @if(!($span->type_id === 'person' && $span->getMeta('subtype') === 'private_individual') && $span->type_id !== 'connection')
-                    <x-spans.cards.description-card :span="$span" />
+                <!-- Description Card - Hidden for private individuals -->
+                @if(!($span->type_id === 'person' && $span->getMeta('subtype') === 'private_individual'))
+                    <x-spans.cards.description-card :span="$span" :connectionForSpan="$connectionForSpan ?? null" />
                 @endif
                 
                 <!-- Related Connections Card - Show other connections between same subject/object (only for connection spans) -->
                 @if($span->type_id === 'connection')
                     <x-spans.cards.related-connections-card :span="$span" :connectionForSpan="$connectionForSpan ?? null" />
-                    <!-- Temporal Relations Card - Show other connections to same subject that overlap in time -->
-                    <x-spans.temporal-relations :span="$span" :connectionForSpan="$connectionForSpan ?? null" :precomputedConnections="$precomputedConnections ?? null" />
                 @endif
                 
                 <!-- Annotations Card - Show notes that annotate this span -->
@@ -307,6 +305,14 @@
 
             <div class="col-md-4">
                 <!-- Sidebar Content -->
+
+                @auth
+                    <x-spans.display.marker-reflection-card :span="$span" />
+                @endauth
+
+                @if($span->type_id === 'connection')
+                    <x-spans.temporal-relations :span="$span" :connectionForSpan="$connectionForSpan ?? null" :precomputedConnections="$precomputedConnections ?? null" />
+                @endif
                 
                 <!-- Album Tracks Card (only for albums) -->
                 @if($span->subtype === 'album')
@@ -350,9 +356,7 @@
                 @auth
                     @if($span->type_id === 'person')
                         <x-spans.display.compare-card :span="$span" :personalTimelineSeed="$personalTimelineSeed ?? null" />
-                        <x-spans.display.reflect-card :span="$span" />
                     @endif
-                    
                 @endauth
                 @if($span->type_id === 'person')
                     <x-spans.partials.family-relationships :span="$span" :familyData="$familyData ?? null" />

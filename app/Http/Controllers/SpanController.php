@@ -38,6 +38,7 @@ use InvalidArgumentException;
 use App\Models\Connection;
 use App\Models\ConnectionType as ConnectionTypeModel;
 use App\Models\SpanEpistemicRevision;
+use App\Services\WikipediaImportService;
 use App\Services\WikipediaOnThisDayService;
 use App\Models\ConnectionVersion;
 use App\Support\PrecomputedSpanConnections;
@@ -1003,6 +1004,12 @@ class SpanController extends Controller
             $span->clearTimelineCaches();
             $this->queueMusicBrainzDiscography($request, $span);
 
+            $createdIds = $result['created_span_ids'] ?? [];
+            if (! $merging) {
+                $createdIds[] = $span->id;
+            }
+            $this->importWikimediaForNewSpans($createdIds, $onProgress);
+
             return [
                 'success' => true,
                 'span_id' => $span->id,
@@ -1068,6 +1075,42 @@ class SpanController extends Controller
         ]);
     }
 
+    /**
+     * @param  list<string>  $spanIds
+     */
+    private function importWikimediaForNewSpans(array $spanIds, ?callable $onProgress): void
+    {
+        $spanIds = array_values(array_unique(array_filter($spanIds)));
+        if ($spanIds === [] || ! config('services.wikimedia.import_on_create', true)) {
+            return;
+        }
+
+        if ($onProgress) {
+            $onProgress([
+                'event' => 'status',
+                'message' => 'Fetching Wikipedia descriptions and images…',
+            ]);
+        }
+
+        $importer = app(WikipediaImportService::class);
+        foreach ($spanIds as $id) {
+            $created = Span::find($id);
+            if (! $created) {
+                continue;
+            }
+
+            try {
+                $importer->enrichCreatedSpan($created);
+            } catch (\Throwable $e) {
+                Log::warning('Wikipedia import failed for a new span', [
+                    'span_id' => $created->id,
+                    'span_name' => $created->name,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+    }
+
     private function queueMusicBrainzDiscography(Request $request, Span $span): void
     {
         if (!in_array($span->type_id, ['person', 'band'], true)) {
@@ -1117,6 +1160,13 @@ class SpanController extends Controller
                 return redirect()
                     ->route('spans.show', ['subject' => $subject->slug], 301)
                     ->with('status', session('status')); // Preserve flash message
+            }
+
+            // If this is a story span, redirect to the stories route
+            if ($subject->type_id === 'story') {
+                return redirect()
+                    ->route('stories.show', ['span' => $subject], 301)
+                    ->with('status', session('status'));
             }
 
             // If this is a set span, redirect to the sets route
@@ -5970,7 +6020,9 @@ class SpanController extends Controller
             return ConnectionType::where(function($query) use ($subject) {
                 $query->whereJsonContains('allowed_span_types->parent', $subject->type_id)
                       ->orWhereJsonContains('allowed_span_types->child', $subject->type_id);
-            })->orderBy('forward_predicate')->get();
+            })->orderBy('forward_predicate')->get()
+                ->filter(fn (ConnectionType $type) => $type->allowsSpan($subject, 'parent') || $type->allowsSpan($subject, 'child'))
+                ->values();
         });
 
         // Add connection counts for each type (cached per type)
@@ -6366,14 +6418,34 @@ class SpanController extends Controller
     {
         $this->authorize('update', $span);
 
-        $approach = $request->query('approach') === 'schema' ? 'schema' : 'classic';
+        if ($span->type_id === 'connection') {
+            return $this->connectionImprovementPage($span);
+        }
+
         $classicAvailable = AiYamlCreatorService::supportsAiImprovement($span->type_id);
         $schemaAvailable = SchemaGuidedImproveBrief::supports($span->type_id);
+        $relationshipsAvailable = $classicAvailable && $schemaAvailable;
+        $requested = $request->query('approach');
+
+        if ($requested === 'schema') {
+            $approach = 'schema';
+        } elseif ($requested === 'classic') {
+            $approach = 'classic';
+        } elseif ($requested === 'relationships') {
+            $approach = 'relationships';
+        } elseif ($relationshipsAvailable) {
+            $approach = 'relationships';
+        } else {
+            $approach = 'classic';
+        }
 
         if ($approach === 'schema' && !$schemaAvailable) {
             abort(404);
         }
         if ($approach === 'classic' && !$classicAvailable) {
+            abort(404);
+        }
+        if ($approach === 'relationships' && !$relationshipsAvailable) {
             abort(404);
         }
 
@@ -6393,6 +6465,34 @@ class SpanController extends Controller
             'approach' => $approach,
             'classicAvailable' => $classicAvailable,
             'schemaAvailable' => $schemaAvailable,
+            'relationshipsAvailable' => $relationshipsAvailable,
+        ]);
+    }
+
+    private function connectionImprovementPage(Span $span): View
+    {
+        $connection = Connection::query()
+            ->where('connection_span_id', $span->id)
+            ->with(['parent', 'child', 'type'])
+            ->first();
+
+        if (! $connection || ! $connection->parent || ! $connection->child || ! $connection->type || ! $span->short_id) {
+            abort(404);
+        }
+
+        $predicate = str_replace(' ', '-', $connection->type->forward_predicate);
+
+        return view('spans.improve-connection', [
+            'span' => $span,
+            'connection' => $connection,
+            'subjectSpan' => $connection->parent,
+            'objectSpan' => $connection->child,
+            'returnUrl' => route('spans.connection.by-id', [
+                'subject' => $connection->parent,
+                'predicate' => $predicate,
+                'object' => $connection->child,
+                'shortId' => $span->short_id,
+            ]),
         ]);
     }
 
@@ -6703,6 +6803,58 @@ class SpanController extends Controller
     }
 
     /**
+     * A source may be a URL string or an object with a url. Comparison needs a string.
+     *
+     * @param list<mixed> $sources
+     * @return list<string>
+     */
+    private function sourceLabels(array $sources): array
+    {
+        $labels = [];
+        foreach ($sources as $source) {
+            $label = $this->sourceLabel($source);
+            if ($label !== null && $label !== '') {
+                $labels[] = $label;
+            }
+        }
+
+        return array_values(array_unique($labels));
+    }
+
+    private function sourceLabel(mixed $source): ?string
+    {
+        if (is_string($source) || is_numeric($source)) {
+            return trim((string) $source);
+        }
+
+        if (!is_array($source)) {
+            return null;
+        }
+
+        foreach (['url', 'uri', 'href'] as $key) {
+            if (isset($source[$key]) && is_scalar($source[$key])) {
+                $label = trim((string) $source[$key]);
+                if ($label !== '') {
+                    return $label;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function connectionObjectName(mixed $object): string
+    {
+        if (is_array($object)) {
+            $name = $object['name'] ?? '';
+
+            return is_scalar($name) ? (string) $name : '';
+        }
+
+        return is_scalar($object) ? (string) $object : '';
+    }
+
+    /**
      * Create a structured diff between current and merged data (database format)
      */
     private function createStructuredDiff(array $currentData, array $mergedData): array
@@ -6796,8 +6948,8 @@ class SpanController extends Controller
         if (!is_array($mergedSources)) {
             $mergedSources = $mergedSources ? [$mergedSources] : [];
         }
-        $currentSources = array_values(array_filter($currentSources, fn ($s) => $s !== null && $s !== ''));
-        $mergedSources = array_values(array_filter($mergedSources, fn ($s) => $s !== null && $s !== ''));
+        $currentSources = $this->sourceLabels($currentSources);
+        $mergedSources = $this->sourceLabels($mergedSources);
 
         $addedSources = array_values(array_diff($mergedSources, $currentSources));
         $removedSources = array_values(array_diff($currentSources, $mergedSources));
@@ -6849,10 +7001,10 @@ class SpanController extends Controller
                 
                 // Compare connections by object name and key attributes
                 $currentObjects = array_map(function($conn) {
-                    return $conn['object'] ?? '';
+                    return $this->connectionObjectName($conn['object'] ?? '');
                 }, $current);
                 $mergedObjects = array_map(function($conn) {
-                    return $conn['object'] ?? '';
+                    return $this->connectionObjectName($conn['object'] ?? '');
                 }, $merged);
                 
                 $added = array_diff($mergedObjects, $currentObjects);
@@ -7013,6 +7165,9 @@ class SpanController extends Controller
         $currentSources = $currentData['sources'] ?? [];
         $mergedSources = $mergedData['sources'] ?? [];
         
+        $currentSources = $this->sourceLabels(is_array($currentSources) ? $currentSources : []);
+        $mergedSources = $this->sourceLabels(is_array($mergedSources) ? $mergedSources : []);
+
         $addedSources = array_diff($mergedSources, $currentSources);
         $removedSources = array_diff($currentSources, $mergedSources);
         
