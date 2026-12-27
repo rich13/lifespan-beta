@@ -45,6 +45,7 @@ class AdminRoutesTest extends TestCase
         $response->assertSee(route('admin.tools.plaque-residence-connections'), false);
         $response->assertSee(route('admin.tools.fix-private-individual-connections'), false);
         $response->assertSee(route('admin.osmdata.index'), false);
+        $response->assertSee(route('admin.span-configuration'), false);
         $response->assertSee(route('admin.import.simple-desert-island-discs.index'), false);
         $response->assertDontSee('name="person_search"', false);
     }
@@ -81,6 +82,27 @@ class AdminRoutesTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertViewIs('admin.span-types.index');
+    }
+
+    public function test_span_configuration_requires_admin(): void
+    {
+        $response = $this->actingAs($this->user)
+            ->get('/admin/span-configuration');
+
+        $response->assertStatus(403);
+    }
+
+    public function test_span_configuration_loads_for_admin(): void
+    {
+        $response = $this->actingAs($this->admin)
+            ->get('/admin/span-configuration');
+
+        $response->assertStatus(200);
+        $response->assertViewIs('admin.span-configuration.index');
+        $response->assertSee('Span Configuration', false);
+        $response->assertSee('Connections for', false);
+        $response->assertSee(route('admin.span-types.index'), false);
+        $response->assertSee(route('admin.connection-types.index'), false);
     }
 
     public function test_admin_spans_index_requires_admin(): void

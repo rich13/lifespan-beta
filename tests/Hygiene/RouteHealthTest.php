@@ -155,6 +155,7 @@ class RouteHealthTest extends \Tests\TestCase
             '/admin/spans/' . $this->testSpan->id . '/edit',
             '/admin/spans/' . $this->testSpan->id . '/access',
             '/admin/spans/' . $this->testSpan->id . '/permissions',
+            '/admin/span-configuration',
             '/admin/span-types',
             '/admin/span-types/' . $this->testSpanType->type_id,
             '/admin/span-types/' . $this->testSpanType->type_id . '/edit',
