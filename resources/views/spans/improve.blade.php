@@ -107,7 +107,7 @@
      data-span-name="{{ $span->name }}"
      data-span-type="{{ $span->type_id }}"
      data-approach="{{ $approach }}"
-     data-ai-improve-url="{{ $approach === 'schema' ? route('ai-yaml-generator.improve-schema') : route('ai-yaml-generator.improve') }}"
+     data-ai-improve-url="{{ $approach === 'schema' ? route('ai-yaml-generator.improve-schema') : ($approach === 'relationships' ? route('ai-yaml-generator.improve-relationships') : route('ai-yaml-generator.improve')) }}"
      data-preview-url="{{ route('spans.improve.preview', $span) }}"
      data-apply-url="{{ route('spans.improve.apply', $span) }}"
      data-show-url="{{ route('spans.show', $span) }}"
@@ -125,6 +125,8 @@
                         <small class="text-muted">
                             @if($approach === 'schema')
                                 Schema-guided trial: the live span and connection schema is sent with this {{ $span->type_id }}
+                            @elseif($approach === 'relationships')
+                                Relationships: the live relationships are sent with this {{ $span->type_id }}, and the research rules stay
                             @else
                                 Classic prompts: AI will research and suggest updates to this {{ $span->type_id }} span
                             @endif
@@ -138,8 +140,12 @@
                     <div class="border rounded px-3 py-2 mb-3 d-flex flex-wrap align-items-center gap-2" id="research-approach">
                         <span class="small text-muted">Research approach</span>
                         <div class="btn-group btn-group-sm" role="group" aria-label="Research approach">
+                            @if($relationshipsAvailable)
+                                <a href="{{ route('spans.improve', ['span' => $span, 'approach' => 'relationships']) }}"
+                                   class="btn {{ $approach === 'relationships' ? 'btn-success' : 'btn-outline-secondary' }}">Relationships</a>
+                            @endif
                             @if($classicAvailable)
-                                <a href="{{ route('spans.improve', $span) }}"
+                                <a href="{{ route('spans.improve', ['span' => $span, 'approach' => 'classic']) }}"
                                    class="btn {{ $approach === 'classic' ? 'btn-success' : 'btn-outline-secondary' }}">Classic</a>
                             @endif
                             @if($schemaAvailable)
@@ -150,6 +156,8 @@
                         <span class="small text-muted">
                             @if($approach === 'schema')
                                 Uses the live span and connection schema. The page reloads when you switch.
+                            @elseif($approach === 'relationships')
+                                Uses the live relationships. Classic keeps the handwritten prompts. The page reloads when you switch.
                             @else
                                 Uses the handwritten prompts. The page reloads when you switch.
                             @endif
@@ -166,6 +174,8 @@
                             <p class="text-muted small mb-0">
                                 @if($approach === 'schema')
                                     Using the live schema. This can take a little while — hang tight.
+                                @elseif($approach === 'relationships')
+                                    Using the live relationships. This can take a little while — hang tight.
                                 @else
                                     Using the classic prompts. This can take a little while — hang tight.
                                 @endif

@@ -216,6 +216,14 @@
                             </div>
                         </div>
                         <p class="small text-muted" id="confirm-summary"></p>
+                        <div class="border rounded px-3 py-2 mb-3 d-flex flex-wrap align-items-center gap-2" id="create-research-approach">
+                            <span class="small text-muted">Research approach</span>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Research approach">
+                                <button type="button" class="btn btn-success" id="approach-relationships" data-approach="relationships">Relationships</button>
+                                <button type="button" class="btn btn-outline-secondary" id="approach-classic" data-approach="classic">Classic</button>
+                            </div>
+                            <span class="small text-muted" id="create-approach-note">Uses the live relationships. Switch to Classic to use the handwritten prompts.</span>
+                        </div>
                         <div class="d-flex flex-wrap gap-2">
                             <button type="button" class="btn btn-primary" id="research-span-btn">
                                 <i class="bi bi-magic me-1"></i>Research this
@@ -239,7 +247,7 @@
                             </div>
                             <h2 class="h5 text-muted mb-2">AI is researching…</h2>
                             <p class="text-muted mb-1">Finding out about <strong id="researching-span-name"></strong></p>
-                            <p class="text-muted small mb-1">This can take a little while. Nothing is saved yet.</p>
+                            <p class="text-muted small mb-1" id="researching-approach">Using the live relationships. Nothing is saved yet.</p>
                             <p class="text-muted small mb-0 d-none" id="researching-musicbrainz"></p>
                         </div>
                     </div>
@@ -469,6 +477,7 @@ $(function () {
     const subtypeOptionsUrl = $page.data('subtype-options-url');
     const dateExploreBase = $page.data('date-explore-base') || '/date';
     const csrfToken = $('meta[name="csrf-token"]').attr('content');
+    let researchApproach = 'relationships';
     let aiTypes = [];
     let timelessTypes = [];
     try {
@@ -1346,6 +1355,11 @@ $(function () {
             return;
         }
         $('#researching-span-name').text(draft.name);
+        $('#researching-approach').text(
+            researchApproach === 'classic'
+                ? 'Using the handwritten prompts. Nothing is saved yet.'
+                : 'Using the live relationships. Nothing is saved yet.'
+        );
         showStage('researching');
         updateContext();
         clearMusicBrainzLookup();
@@ -1357,6 +1371,7 @@ $(function () {
                 name: draft.name,
                 span_type: draft.type,
                 disambiguation: draft.disambiguation,
+                approach: researchApproach,
                 _token: csrfToken
             },
             success: function (response) {
@@ -1431,6 +1446,8 @@ $(function () {
                         sawFailure = true;
                     }
                     markProgress(event);
+                } else if (event.event === 'status' && event.message) {
+                    $('#preview-lead').text(event.message);
                 } else if (event.event === 'complete') {
                     completedId = event.span_id;
                 } else if (event.event === 'error') {
@@ -1552,6 +1569,20 @@ $(function () {
         $('#create-query').val(draft.query);
         $('#create-hint').val(draft.hint);
         identify();
+    });
+    $('#create-research-approach').on('click', '[data-approach]', function () {
+        researchApproach = $(this).data('approach') === 'classic' ? 'classic' : 'relationships';
+        $('#approach-relationships')
+            .toggleClass('btn-success', researchApproach === 'relationships')
+            .toggleClass('btn-outline-secondary', researchApproach !== 'relationships');
+        $('#approach-classic')
+            .toggleClass('btn-success', researchApproach === 'classic')
+            .toggleClass('btn-outline-secondary', researchApproach !== 'classic');
+        $('#create-approach-note').text(
+            researchApproach === 'classic'
+                ? 'Uses the handwritten prompts. Switch to Relationships to use the live relationships.'
+                : 'Uses the live relationships. Switch to Classic to use the handwritten prompts.'
+        );
     });
     $('#research-span-btn').on('click', function () {
         research(false);

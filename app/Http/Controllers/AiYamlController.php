@@ -275,16 +275,25 @@ class AiYamlController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'span_type' => 'required|string|in:person,organisation,place,event,thing,band',
-            'disambiguation' => 'nullable|string|max:500'
+            'disambiguation' => 'nullable|string|max:500',
+            'approach' => 'nullable|string|in:classic,relationships',
         ]);
 
         try {
             $aiService = $this->getAiService();
-            $result = $aiService->generateYaml(
-                $validated['name'],
-                $validated['span_type'],
-                $validated['disambiguation'] ?? null
-            );
+            $approach = $validated['approach'] ?? 'classic';
+            $result = $approach === 'relationships'
+                ? $aiService->generateYamlFromRelationships(
+                    $validated['name'],
+                    $validated['span_type'],
+                    $validated['disambiguation'] ?? null
+                )
+                : $aiService->generateYaml(
+                    $validated['name'],
+                    $validated['span_type'],
+                    $validated['disambiguation'] ?? null
+                );
+            $result['approach'] = $approach;
 
             if (!$result['success']) {
                 // Send Slack notification for failed AI generation
@@ -468,6 +477,62 @@ class AiYamlController extends Controller
             return response()->json($result);
         } catch (\Exception $e) {
             Log::error('Error improving YAML from schema', [
+                'error' => $e->getMessage(),
+                'name' => $validated['name'] ?? 'unknown',
+                'span_type' => $validated['span_type'] ?? 'unknown',
+                'disambiguation' => $validated['disambiguation'] ?? null
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => 'An error occurred while improving the YAML'
+            ], 500);
+        }
+    }
+
+    /**
+     * Improve existing YAML from the live relationships, keeping the research rules.
+     * The handwritten per-type prompts are not used.
+     */
+    public function improveYamlFromRelationships(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'span_type' => 'required|string|in:person,organisation,place,event,thing,band',
+            'yaml' => 'required|string',
+            'disambiguation' => 'nullable|string|max:500'
+        ]);
+
+        try {
+            $aiService = $this->getAiService();
+            $result = $aiService->improveYamlFromRelationships(
+                $validated['name'],
+                $validated['yaml'],
+                $validated['span_type'],
+                $validated['disambiguation'] ?? null
+            );
+
+            if (!$result['success']) {
+                $this->slackService->notifyAiYamlGenerated($validated['name'], false, $result['error']);
+
+                return response()->json([
+                    'success' => false,
+                    'error' => $result['error']
+                ], 500);
+            }
+
+            $validation = $aiService->validateYaml($result['yaml']);
+            $result['valid'] = $validation['valid'];
+            $result['approach'] = 'relationships';
+            if (!$validation['valid']) {
+                $result['validation_error'] = $validation['error'];
+            }
+
+            $this->slackService->notifyAiYamlGenerated($validated['name'], true, null, $result['usage']);
+
+            return response()->json($result);
+        } catch (\Exception $e) {
+            Log::error('Error improving YAML from relationships', [
                 'error' => $e->getMessage(),
                 'name' => $validated['name'] ?? 'unknown',
                 'span_type' => $validated['span_type'] ?? 'unknown',

@@ -13,6 +13,13 @@ use Symfony\Component\Yaml\Yaml;
 
 class AiYamlCreatorService
 {
+    /**
+     * Claude Sonnet 5 counts adaptive thinking against max_tokens.
+     * 4096 was ending improvement YAML mid-value once thinking had used the budget.
+     * The model allows 128000 output tokens.
+     */
+    private const YAML_MAX_TOKENS = 32000;
+
     private Client $anthropic;
     private string $model;
 
@@ -51,7 +58,7 @@ class AiYamlCreatorService
                         'content' => $prompt
                     ]
                 ],
-                maxTokens: 4096
+                maxTokens: self::YAML_MAX_TOKENS
             );
 
             $yamlContent = $this->extractTextFromResponse($response);
@@ -79,6 +86,69 @@ class AiYamlCreatorService
                 'error' => $e->getMessage(),
                 'name' => $name,
                 'span_type' => $spanType,
+                'disambiguation' => $disambiguation
+            ]);
+
+            return [
+                'success' => false,
+                'error' => 'Failed to generate YAML: ' . $e->getMessage()
+            ];
+        }
+    }
+
+    /**
+     * Generate YAML with the handwritten research rules and the live relationships.
+     * The handwritten per-type prompts stay available through generateYaml().
+     */
+    public function generateYamlFromRelationships(string $name, string $spanType, string $disambiguation = null): array
+    {
+        if (!SchemaGuidedImproveBrief::supports($spanType)) {
+            return [
+                'success' => false,
+                'error' => "Relationship-guided generation is not available for span type '{$spanType}'.",
+            ];
+        }
+
+        $cacheKey = $this->getCacheKey($name, $disambiguation, $spanType) . '_relationships';
+
+        if (Cache::has($cacheKey)) {
+            return Cache::get($cacheKey);
+        }
+
+        try {
+            $response = $this->anthropic->messages->create(
+                model: $this->model,
+                system: $this->relationshipSystemPrompt($spanType),
+                messages: [
+                    [
+                        'role' => 'user',
+                        'content' => $this->buildPrompt($name, $spanType, $disambiguation)
+                    ]
+                ],
+                maxTokens: self::YAML_MAX_TOKENS
+            );
+
+            $yamlContent = $this->cleanYamlResponse($this->extractTextFromResponse($response));
+            $result = [
+                'success' => true,
+                'yaml' => $yamlContent,
+                'approach' => 'relationships',
+                'usage' => [
+                    'prompt_tokens' => $response->usage->inputTokens,
+                    'completion_tokens' => $response->usage->outputTokens,
+                    'total_tokens' => $response->usage->inputTokens + $response->usage->outputTokens
+                ]
+            ];
+
+            Cache::put($cacheKey, $result, now()->addHours(24));
+
+            return $result;
+        } catch (\Exception $e) {
+            Log::error('Anthropic API error for ' . $spanType, [
+                'error' => $e->getMessage(),
+                'name' => $name,
+                'span_type' => $spanType,
+                'approach' => 'relationships',
                 'disambiguation' => $disambiguation
             ]);
 
@@ -298,6 +368,40 @@ PROMPT;
     }
 
     /**
+     * Improve YAML with the handwritten research rules and the live relationships.
+     * Parallel to improveYaml(). The handwritten per-type prompts are not used.
+     */
+    public function improveYamlFromRelationships(string $name, string $existingYaml, string $spanType, string $disambiguation = null): array
+    {
+        if (!self::supportsAiImprovement($spanType) || !SchemaGuidedImproveBrief::supports($spanType)) {
+            return [
+                'success' => false,
+                'error' => "Relationship-guided improvement is not available for span type '{$spanType}'.",
+            ];
+        }
+
+        $cacheKey = $this->getCacheKey($name, $disambiguation, $spanType) . '_relationships_improve_' . md5($existingYaml);
+        $system = $this->relationshipSystemPrompt($spanType);
+
+        return $this->improveUntilStructurallyValid(
+            $cacheKey,
+            $name,
+            $spanType,
+            function (?string $validationError) use ($system, $name, $existingYaml, $spanType, $disambiguation) {
+                return $this->requestWithSystem(
+                    $system,
+                    $this->buildRelationshipImprovePrompt($name, $existingYaml, $spanType, $disambiguation, $validationError),
+                    $name,
+                    $spanType,
+                    $disambiguation,
+                    $validationError,
+                    'relationships'
+                );
+            }
+        );
+    }
+
+    /**
      * @param callable(?string): array{success: bool, yaml?: string, usage?: array<string, int>, error?: string} $request
      * @return array{success: bool, yaml?: string, usage?: array<string, int>, error?: string, retried_after_validation_error?: string}
      */
@@ -313,7 +417,7 @@ PROMPT;
             return $result;
         }
 
-        $validationError = $this->structuralValidationError($result['yaml'] ?? '');
+        $validationError = $this->improvementValidationError($result);
         if ($validationError === null) {
             $this->cacheImprovement($cacheKey, $result);
 
@@ -324,6 +428,7 @@ PROMPT;
             'name' => $name,
             'span_type' => $spanType,
             'validation_error' => $validationError,
+            'truncated' => !empty($result['truncated']),
         ]);
 
         $retry = $request($validationError);
@@ -334,7 +439,7 @@ PROMPT;
         $retry['usage'] = $this->mergeUsage($result['usage'] ?? [], $retry['usage'] ?? []);
         $retry['retried_after_validation_error'] = $validationError;
 
-        $retryError = $this->structuralValidationError($retry['yaml'] ?? '');
+        $retryError = $this->improvementValidationError($retry);
         if ($retryError === null) {
             $this->cacheImprovement($cacheKey, $retry);
 
@@ -401,10 +506,11 @@ PROMPT;
                         'content' => $userPrompt
                     ]
                 ],
-                maxTokens: 4096
+                maxTokens: self::YAML_MAX_TOKENS
             );
 
             $yamlContent = $this->extractTextFromResponse($response);
+            $truncated = $response->stopReason === 'max_tokens';
 
             Log::info('AI raw response for ' . $spanType . ' improvement', [
                 'name' => $name,
@@ -412,6 +518,10 @@ PROMPT;
                 'raw_content' => $yamlContent,
                 'content_length' => strlen($yamlContent),
                 'retry' => $validationError !== null,
+                'stop_reason' => $response->stopReason,
+                'output_tokens' => $response->usage->outputTokens,
+                'thinking_tokens' => $response->usage->outputTokensDetails->thinkingTokens ?? null,
+                'truncated' => $truncated,
             ]);
 
             $yamlContent = $this->cleanYamlResponse($yamlContent);
@@ -427,6 +537,7 @@ PROMPT;
             return [
                 'success' => true,
                 'yaml' => $yamlContent,
+                'truncated' => $truncated,
                 'usage' => [
                     'prompt_tokens' => $response->usage->inputTokens,
                     'completion_tokens' => $response->usage->outputTokens,
@@ -447,6 +558,21 @@ PROMPT;
                 'error' => 'Failed to improve YAML: ' . $e->getMessage()
             ];
         }
+    }
+
+    /**
+     * Structural failure for one model response.
+     * A max_tokens stop is incomplete even when the fragment still parses.
+     *
+     * @param  array{yaml?: string, truncated?: bool}  $result
+     */
+    private function improvementValidationError(array $result): ?string
+    {
+        if (!empty($result['truncated'])) {
+            return 'The response was cut off before the YAML finished. Return the complete YAML document. Do not stop in the middle of a key or a quoted value.';
+        }
+
+        return $this->structuralValidationError($result['yaml'] ?? '');
     }
 
     /**
@@ -664,6 +790,28 @@ PROMPT;
     }
 
     /**
+     * User prompt for the relationship improver. The live relationships are in the system prompt.
+     */
+    private function buildRelationshipImprovePrompt(string $name, string $existingYaml, string $spanType, ?string $disambiguation, ?string $validationError = null): string
+    {
+        $prompt = "Improve this {$spanType} span: {$name}";
+
+        if ($disambiguation) {
+            $prompt .= " (disambiguation: {$disambiguation})";
+        }
+
+        $prompt .= "\n\nExisting YAML:\n```yaml\n{$existingYaml}\n```\n\n";
+        $prompt .= "Add only facts you can verify. Respect the relationships in the system prompt. Preserve existing ids and connection_ids. Return the full YAML.";
+
+        if ($validationError !== null && $validationError !== '') {
+            $prompt .= "\n\nThe previous YAML was rejected by Lifespan validation:\n" . $validationError . "\n";
+            $prompt .= "Fix that error and return the full YAML again. Use only the relationships and metadata fields in the system prompt.\n";
+        }
+
+        return $prompt;
+    }
+
+    /**
      * Get the system prompt that defines the YAML structure and rules
      */
     private function getSystemPrompt(string $spanType): string
@@ -700,7 +848,16 @@ PROMPT;
      */
     private function getCommonRules(): string
     {
-        $rules = <<<'COMMON_RULES'
+        return $this->researchRules() . "\n\n" . $this->schemaCatalogueForPrompt();
+    }
+
+    /**
+     * Research craft shared by the handwritten prompts and the relationship prompt.
+     * The allowed relationships are not listed here.
+     */
+    private function researchRules(): string
+    {
+        return <<<'COMMON_RULES'
 ### CRITICAL RESPONSE FORMAT RULES:
 
 **RESPONSE FORMAT**: Return ONLY the YAML content. Do not include:
@@ -807,8 +964,27 @@ connections:
 - Cross-reference multiple sources before including information
 
 COMMON_RULES;
+    }
 
-        return $rules . "\n\n" . $this->schemaCatalogueForPrompt();
+    /**
+     * Handwritten research rules, plus the relationships read from Lifespan for this request.
+     */
+    public function relationshipSystemPrompt(string $spanType): string
+    {
+        return $this->researchRules()
+            . "\n\n"
+            . $this->relationshipInstruction()
+            . "\n\n"
+            . app(SchemaGuidedImproveBrief::class)->schemaFor($spanType);
+    }
+
+    private function relationshipInstruction(): string
+    {
+        return <<<'TEXT'
+### RELATIONSHIPS TO RESPECT
+
+Here are the relationships you should respect. They were read from Lifespan for this request. Use a connection only when this span and the other span match a relationship below. If a subtype rule excludes this span, omit that connection. Use only the metadata fields listed for this span.
+TEXT;
     }
 
     /**
@@ -1809,6 +1985,14 @@ You may include the following groups:
   - end: <YYYY, YYYY-MM, or null> (when their involvement ended)
   - metadata: {}
 
+- part_of: the organisation an infrastructure thing belongs to. Set metadata.subtype to infrastructure for a line, road, bridge, network, or similar piece of infrastructure. This thing is the subject ("Victoria line was part of London Underground"). Keep the body that designed or built it on created. London Transport created the Victoria line during construction. The Victoria line was part of London Underground from the day it opened, with end null while it still belongs.
+  - name: <organisation name>
+  - type: organisation
+  - start: <YYYY-MM-DD, YYYY-MM, or YYYY> (when it became part of that organisation)
+  - end: <YYYY-MM-DD, YYYY-MM, YYYY, or null>
+  - metadata: {}
+  Use part_of only when metadata.subtype is infrastructure.
+
 - contains: things that are contained within this thing:
   - name: <contained thing name>
   - type: thing
@@ -1897,6 +2081,14 @@ You may include the following groups:
   - start: <YYYY or YYYY-MM> (when they created it)
   - end: <YYYY, YYYY-MM, or null> (when their involvement ended)
   - metadata: {}
+
+- part_of: the organisation an infrastructure thing belongs to. Set metadata.subtype to infrastructure for a line, road, bridge, network, or similar piece of infrastructure. This thing is the subject ("Victoria line was part of London Underground"). Keep the body that designed or built it on created. London Transport created the Victoria line during construction. The Victoria line was part of London Underground from the day it opened, with end null while it still belongs.
+  - name: <organisation name>
+  - type: organisation
+  - start: <YYYY-MM-DD, YYYY-MM, or YYYY> (when it became part of that organisation)
+  - end: <YYYY-MM-DD, YYYY-MM, YYYY, or null>
+  - metadata: {}
+  Use part_of only when metadata.subtype is infrastructure.
 
 - contains: things that are contained within this thing:
   - name: <contained thing name>

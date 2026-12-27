@@ -275,6 +275,72 @@ YAML;
         $this->assertSame(2, $service->calls);
     }
 
+    public function test_improve_yaml_retries_a_cut_off_response_as_incomplete_rather_than_a_quote_error(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        Cache::flush();
+
+        $cutOff = <<<'YAML'
+name: Billie Eilish
+type: person
+state: placeholder
+metadata:
+  aliases:
+    - "بیل
+YAML;
+
+        $valid = <<<'YAML'
+name: Billie Eilish
+type: person
+state: placeholder
+connections:
+  residence:
+    - name: Los Angeles
+      type: place
+YAML;
+
+        $service = new class($cutOff, $valid) extends AiYamlCreatorService {
+            /** @var list<string|null> */
+            public array $validationErrors = [];
+
+            public function __construct(
+                private string $cutOffYaml,
+                private string $validYaml
+            ) {
+                parent::__construct();
+            }
+
+            protected function requestYamlImprovement(
+                string $name,
+                string $existingYaml,
+                string $spanType,
+                ?string $disambiguation,
+                ?string $validationError
+            ): array {
+                $this->validationErrors[] = $validationError;
+
+                return [
+                    'success' => true,
+                    'yaml' => $validationError === null ? $this->cutOffYaml : $this->validYaml,
+                    'truncated' => $validationError === null,
+                    'usage' => [
+                        'prompt_tokens' => 10,
+                        'completion_tokens' => 5,
+                        'total_tokens' => 15,
+                    ],
+                ];
+            }
+        };
+
+        $result = $service->improveYaml('Billie Eilish', "name: Billie Eilish\ntype: person\nstate: placeholder\n", 'person');
+
+        $this->assertTrue($result['success']);
+        $this->assertCount(2, $service->validationErrors);
+        $this->assertNull($service->validationErrors[0]);
+        $this->assertStringContainsString('cut off before the YAML finished', (string) $service->validationErrors[1]);
+        $this->assertStringNotContainsString('Malformed inline YAML', (string) $service->validationErrors[1]);
+    }
+
     public function test_parse_identification_reads_json_and_drops_unsupported_types(): void
     {
         Config::set('services.anthropic.api_key', 'test-key');
@@ -365,6 +431,24 @@ JSON;
         $this->assertStringContainsString('has_pet', (string) $service->system);
         $this->assertStringContainsString('dog', (string) $service->system);
         $this->assertStringNotContainsString('comprehensive biographical research assistant', (string) $service->system);
+    }
+
+    public function test_relationship_prompt_reads_part_of_subtypes_and_leaves_the_classic_prompt_unchanged(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        $service = new AiYamlCreatorService();
+
+        $prompt = $service->relationshipSystemPrompt('thing');
+
+        $this->assertStringContainsString('Here are the relationships you should respect.', $prompt);
+        $this->assertStringContainsString('connections.part_of:', $prompt);
+        $this->assertStringContainsString('must have subtype infrastructure, vehicle, device.', $prompt);
+        $this->assertStringContainsString('metadata.subtype:', $prompt);
+        $this->assertStringNotContainsString('Use part_of only when metadata.subtype is infrastructure.', $prompt);
+        $this->assertStringNotContainsString('creator: person, organisation, or band that created this thing', $prompt);
+
+        $classic = (new \ReflectionMethod(AiYamlCreatorService::class, 'getThingSystemPrompt'))->invoke($service);
+        $this->assertStringContainsString('Use part_of only when metadata.subtype is infrastructure.', $classic);
     }
 
     public function test_person_prompts_ask_for_events_organisation_subtypes_and_real_employers(): void

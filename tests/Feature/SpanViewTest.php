@@ -68,6 +68,9 @@ class SpanViewTest extends TestCase
         $response->assertStatus(200);
         $response->assertViewIs('spans.create');
         $response->assertSee('What do you want to create?', false);
+        $response->assertSee('id="approach-relationships"', false);
+        $response->assertSee('id="approach-classic"', false);
+        $response->assertSee('Uses the live relationships. Switch to Classic to use the handwritten prompts.', false);
         $response->assertSee('id="create-span-page"', false);
         $response->assertSee('id="identifying-existing"', false);
         $response->assertSee('id="query-existing-notice"', false);

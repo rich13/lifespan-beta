@@ -488,6 +488,66 @@ YAML;
         );
     }
 
+    public function test_preview_keeps_a_proposed_start_date_when_sources_are_objects(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $existingSpan = Span::factory()->create([
+            'name' => 'National Aeronautics and Space Administration',
+            'type_id' => 'organisation',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+            'start_year' => null,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+            'sources' => ['https://en.wikipedia.org/wiki/NASA'],
+        ]);
+
+        $improvedYaml = <<<'YAML'
+name: National Aeronautics and Space Administration
+type: organisation
+state: placeholder
+start: '1958-10-01'
+metadata:
+  subtype: agency
+connections:
+  located:
+    - name: "Washington, D.C."
+      type: place
+sources:
+  - url: 'https://en.wikipedia.org/wiki/NASA'
+    type: web
+    title: Wikipedia
+  - url: 'https://www.nasa.gov/'
+    type: web
+    title: Official website
+YAML;
+
+        $response = $this->postJson("/spans/{$existingSpan->id}/improve/preview", [
+            'ai_yaml' => $improvedYaml,
+        ]);
+
+        $response->assertOk();
+        $data = $response->json();
+
+        $startYear = collect($data['diff']['basic_fields'] ?? [])->firstWhere('field', 'start_year');
+        $this->assertNotNull($startYear);
+        $this->assertSame(1958, $startYear['new']);
+
+        $subject = $data['span_effects']['updated'][0];
+        $this->assertSame('1958-10-01', $subject['card']['start']['link'] ?? null);
+        $this->assertNull($subject['card']['end']);
+
+        $place = collect($data['span_effects']['created'])->firstWhere('name', 'Washington, D.C.');
+        $this->assertNotNull($place);
+        $this->assertContains('No dates found for this connection', $place['card']['notes'] ?? []);
+    }
+
     public function test_preview_does_not_report_unchanged_slug_and_dates_as_new()
     {
         $user = User::factory()->create();
@@ -1052,13 +1112,19 @@ YAML;
         $response->assertStatus(200)
             ->assertSee('Improve ' . $span->name, false)
             ->assertSee('AI is researching', false)
-            ->assertSee('Classic prompts', false)
+            ->assertSee('Relationships: the live relationships are sent', false)
             ->assertSee('Research approach', false)
+            ->assertSee('>Classic<', false)
             ->assertSee(route('spans.improve.apply', $span), false)
-            ->assertSee(route('ai-yaml-generator.improve'), false)
+            ->assertSee('data-ai-improve-url="' . route('ai-yaml-generator.improve-relationships') . '"', false)
             ->assertDontSee(route('ai-yaml-generator.improve-schema'), false)
             ->assertDontSee('Other ways to improve', false)
             ->assertDontSee('Prefer to edit by hand', false);
+
+        $this->get(route('spans.improve', ['span' => $span, 'approach' => 'classic']))
+            ->assertStatus(200)
+            ->assertSee('Classic prompts', false)
+            ->assertSee('data-ai-improve-url="' . route('ai-yaml-generator.improve') . '"', false);
     }
 
     public function test_schema_guided_improve_page_is_available_beside_the_classic_prompts(): void
