@@ -76,15 +76,15 @@
 
                     <div class="row mb-4">
                         <div class="col-12">
-                            <label for="artistSelect" class="form-label">Or import one artist</label>
+                            <label for="artistSearch" class="form-label">Or import one artist</label>
                             <div class="row align-items-end">
                                 <div class="col-md-8 mb-2">
-                                    <select id="artistSelect" class="form-select">
-                                        <option value="">Select an artist…</option>
-                                        @foreach($allArtists as $artist)
-                                            <option value="{{ $artist->id }}">{{ $artist->name }}</option>
-                                        @endforeach
-                                    </select>
+                                    <div class="artist-search">
+                                        <input type="text" class="form-control" id="artistSearch" placeholder="Search musicians and bands…" autocomplete="off">
+                                        <input type="hidden" id="artistId" value="">
+                                        <div id="artistSearchResults" class="list-group artist-search-results d-none"></div>
+                                    </div>
+                                    <p class="form-text mb-0">Find a musician or band already in the catalogue.</p>
                                 </div>
                                 <div class="col-md-4 mb-2">
                                     <button type="button" class="btn btn-outline-primary w-100" id="importOneBtn" disabled>
@@ -157,6 +157,19 @@
     max-height: 16rem;
     overflow-y: auto;
 }
+.artist-search {
+    position: relative;
+}
+.artist-search-results {
+    position: absolute;
+    z-index: 20;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: 16rem;
+    overflow-y: auto;
+    box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+}
 </style>
 @endpush
 
@@ -164,6 +177,9 @@
 <script>
 let backgroundJobPollInterval = null;
 let statusRequest = null;
+let artistSearchTimer = null;
+let artistSearchRequest = null;
+let selectedArtistName = '';
 
 $(document).ready(function() {
     $.ajaxSetup({
@@ -174,8 +190,50 @@ $(document).ready(function() {
 
     loadImportStatus();
 
-    $('#artistSelect').on('change', function() {
-        $('#importOneBtn').prop('disabled', !$(this).val());
+    $('#artistSearch').on('input', function() {
+        const query = $.trim($(this).val());
+        if (query !== selectedArtistName) {
+            $('#artistId').val('');
+            selectedArtistName = '';
+            $('#importOneBtn').prop('disabled', true);
+        }
+        clearTimeout(artistSearchTimer);
+        if (query.length < 2) {
+            hideArtistResults();
+            return;
+        }
+        artistSearchTimer = setTimeout(function() {
+            searchCatalogueArtists(query);
+        }, 300);
+    });
+
+    $('#artistSearch').on('keydown', function(event) {
+        if (event.key === 'Escape') {
+            hideArtistResults();
+        }
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            const $first = $('#artistSearchResults .artist-search-result').first();
+            if ($first.length) {
+                $first.trigger('click');
+            }
+        }
+    });
+
+    $('#artistSearchResults').on('click', '.artist-search-result', function() {
+        const id = $(this).data('artistId');
+        const name = $(this).data('artistName');
+        $('#artistId').val(id);
+        selectedArtistName = name;
+        $('#artistSearch').val(name);
+        hideArtistResults();
+        $('#importOneBtn').prop('disabled', false);
+    });
+
+    $(document).on('click', function(event) {
+        if (!$(event.target).closest('.artist-search').length) {
+            hideArtistResults();
+        }
     });
 
     $('#importBackgroundBtn').click(function() {
@@ -183,7 +241,7 @@ $(document).ready(function() {
     });
 
     $('#importOneBtn').click(function() {
-        const artistId = $('#artistSelect').val();
+        const artistId = $('#artistId').val();
         if (!artistId) {
             return;
         }
@@ -206,6 +264,50 @@ $(document).ready(function() {
     $('#previewUrlBtn').click(previewReleaseUrl);
     $('#importUrlBtn').click(importReleaseUrl);
 });
+
+function searchCatalogueArtists(query) {
+    if (artistSearchRequest) {
+        artistSearchRequest.abort();
+    }
+    artistSearchRequest = $.get('{{ route("admin.import.musicbrainz.catalogue") }}', { q: query })
+        .done(function(response) {
+            if ($.trim($('#artistSearch').val()) !== query) {
+                return;
+            }
+            renderArtistResults(response.artists || []);
+        })
+        .fail(function(xhr) {
+            if (xhr.statusText === 'abort') {
+                return;
+            }
+            $('#artistSearchResults')
+                .removeClass('d-none')
+                .html('<div class="list-group-item text-danger">Search failed</div>');
+        });
+}
+
+function renderArtistResults(artists) {
+    const $results = $('#artistSearchResults').empty();
+    if (!artists.length) {
+        $results.removeClass('d-none').html('<div class="list-group-item text-muted">No musicians or bands found</div>');
+        return;
+    }
+    artists.forEach(function(artist) {
+        const detail = [artist.type_label, artist.years].filter(Boolean).join(' · ');
+        const $button = $('<button type="button" class="list-group-item list-group-item-action artist-search-result"></button>');
+        $button.append($('<span class="d-block"></span>').text(artist.name));
+        if (detail) {
+            $button.append($('<span class="d-block small text-muted"></span>').text(detail));
+        }
+        $button.data('artistId', artist.id).data('artistName', artist.name);
+        $results.append($button);
+    });
+    $results.removeClass('d-none');
+}
+
+function hideArtistResults() {
+    $('#artistSearchResults').addClass('d-none').empty();
+}
 
 function startBackgroundImport(artistId) {
     const $btn = artistId ? $('#importOneBtn') : $('#importBackgroundBtn');
@@ -270,7 +372,7 @@ function loadImportStatus(force) {
             const running = data.is_importing;
             $('#cancelImportBtn').toggleClass('d-none', !running);
             $('#importBackgroundBtn').prop('disabled', running);
-            $('#importOneBtn').prop('disabled', running || !$('#artistSelect').val());
+            $('#importOneBtn').prop('disabled', running || !$('#artistId').val());
 
             if (running) {
                 startBackgroundJobPolling();

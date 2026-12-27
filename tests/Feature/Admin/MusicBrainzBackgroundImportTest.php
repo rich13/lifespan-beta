@@ -40,8 +40,106 @@ class MusicBrainzBackgroundImportTest extends TestCase
             ->get(route('admin.import.musicbrainz.index'))
             ->assertOk()
             ->assertSee('Import all in background')
+            ->assertSee('id="artistSearch"', false)
             ->assertSee('id="mbActivityLog"', false)
-            ->assertSee('The Beatles');
+            ->assertDontSee('The Beatles');
+    }
+
+    public function test_catalogue_search_finds_bands_and_musicians_only(): void
+    {
+        $musicianRole = Span::create([
+            'name' => 'Musician',
+            'type_id' => 'role',
+            'state' => 'complete',
+            'access_level' => 'public',
+            'owner_id' => $this->admin->id,
+            'updater_id' => $this->admin->id,
+        ]);
+
+        $musician = Span::create([
+            'name' => 'Kate Bush',
+            'type_id' => 'person',
+            'state' => 'complete',
+            'access_level' => 'public',
+            'owner_id' => $this->admin->id,
+            'updater_id' => $this->admin->id,
+            'start_year' => 1958,
+            'end_year' => null,
+        ]);
+
+        $roleSpan = Span::create([
+            'name' => 'Kate Bush has role Musician',
+            'type_id' => 'connection',
+            'state' => 'complete',
+            'access_level' => 'public',
+            'owner_id' => $this->admin->id,
+            'updater_id' => $this->admin->id,
+            'start_year' => 1958,
+        ]);
+
+        Connection::create([
+            'type_id' => 'has_role',
+            'parent_id' => $musician->id,
+            'child_id' => $musicianRole->id,
+            'connection_span_id' => $roleSpan->id,
+        ]);
+
+        Span::create([
+            'name' => 'Kate Middleton',
+            'type_id' => 'person',
+            'state' => 'complete',
+            'access_level' => 'public',
+            'owner_id' => $this->admin->id,
+            'updater_id' => $this->admin->id,
+            'start_year' => 1982,
+        ]);
+
+        Span::create([
+            'name' => 'Catalogue Search Band',
+            'type_id' => 'band',
+            'state' => 'complete',
+            'access_level' => 'public',
+            'owner_id' => $this->admin->id,
+            'updater_id' => $this->admin->id,
+            'start_year' => 1960,
+        ]);
+
+        Span::create([
+            'name' => 'Catalogue Search Society',
+            'type_id' => 'organisation',
+            'state' => 'complete',
+            'access_level' => 'public',
+            'owner_id' => $this->admin->id,
+            'updater_id' => $this->admin->id,
+            'start_year' => 1950,
+        ]);
+
+        // setUp creates "The Beatles" on every test in this class, and the database
+        // is only truncated between classes, so a name shared with earlier tests is not unique.
+        $bands = $this->actingAs($this->admin)
+            ->getJson(route('admin.import.musicbrainz.catalogue', ['q' => 'Catalogue Search']))
+            ->assertOk()
+            ->json('artists');
+
+        $this->assertCount(1, $bands);
+        $this->assertSame('Catalogue Search Band', $bands[0]['name']);
+        $this->assertSame('band', $bands[0]['type']);
+        $this->assertSame('Band', $bands[0]['type_label']);
+        $this->assertSame('1960', $bands[0]['years']);
+
+        $people = $this->actingAs($this->admin)
+            ->getJson(route('admin.import.musicbrainz.catalogue', ['q' => 'Kate']))
+            ->assertOk()
+            ->json('artists');
+
+        $this->assertCount(1, $people);
+        $this->assertSame('Kate Bush', $people[0]['name']);
+        $this->assertSame('Musician', $people[0]['type_label']);
+        $this->assertSame('1958', $people[0]['years']);
+
+        $this->actingAs($this->admin)
+            ->getJson(route('admin.import.musicbrainz.catalogue', ['q' => 'a']))
+            ->assertUnprocessable();
     }
 
     public function test_background_import_can_be_started_and_cancelled(): void

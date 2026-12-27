@@ -28,10 +28,28 @@ class MusicBrainzImportController extends Controller
         $withMusicBrainz = $this->musicBrainzService->matchedCatalogueArtistIds($allArtists)->count();
 
         return view('admin.import.musicbrainz.index', [
-            'allArtists' => $allArtists,
             'artistCount' => $allArtists->count(),
             'withMusicBrainz' => $withMusicBrainz,
             'readyCount' => $allArtists->count() - $withMusicBrainz,
+        ]);
+    }
+
+    public function searchCatalogue(Request $request)
+    {
+        $validated = $request->validate([
+            'q' => 'required|string|min:2|max:200',
+        ]);
+
+        $artists = $this->musicBrainzService->searchCatalogueArtists($validated['q']);
+
+        return response()->json([
+            'artists' => $artists->map(fn (Span $artist) => [
+                'id' => $artist->id,
+                'name' => $artist->name,
+                'type' => $artist->type_id,
+                'type_label' => $artist->type_id === 'band' ? 'Band' : 'Musician',
+                'years' => $this->catalogueYearLabel($artist),
+            ])->values(),
         ]);
     }
 
@@ -166,6 +184,20 @@ class MusicBrainzImportController extends Controller
         }
 
         return $stats;
+    }
+
+    private function catalogueYearLabel(Span $artist): ?string
+    {
+        $start = $artist->start_year;
+        $end = $artist->end_year;
+        if (! $start && ! $end) {
+            return null;
+        }
+        if ($start && $end) {
+            return $start.'–'.$end;
+        }
+
+        return (string) ($start ?: $end);
     }
 
     public function search(Request $request)

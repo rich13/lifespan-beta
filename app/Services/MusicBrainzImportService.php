@@ -1357,10 +1357,7 @@ class MusicBrainzImportService
     {
         $bands = Span::where('type_id', 'band')->orderBy('name')->get();
 
-        $musicianRole = Span::where('name', 'Musician')
-            ->where('type_id', 'role')
-            ->first()
-            ?? Span::where('name', 'Musician')->first();
+        $musicianRole = $this->musicianRoleSpan();
 
         $musicians = collect();
         if ($musicianRole) {
@@ -1373,6 +1370,61 @@ class MusicBrainzImportService
         }
 
         return $bands->concat($musicians)->unique('id')->sortBy('name')->values();
+    }
+
+    /**
+     * Live search of catalogue artists: bands, and people who hold the Musician role.
+     *
+     * @return Collection<int, Span>
+     */
+    public function searchCatalogueArtists(string $query, int $limit = 15): Collection
+    {
+        $query = trim($query);
+        if (mb_strlen($query) < 2) {
+            return collect();
+        }
+
+        $contains = '%'.$this->escapeLike($query).'%';
+        $bands = Span::query()
+            ->where('type_id', 'band')
+            ->where('name', 'ilike', $contains)
+            ->orderBy('name')
+            ->limit($limit)
+            ->get(['id', 'name', 'type_id', 'start_year', 'end_year']);
+
+        $musicians = collect();
+        $musicianRole = $this->musicianRoleSpan();
+        if ($musicianRole) {
+            $musicians = Span::query()
+                ->where('type_id', 'person')
+                ->where('name', 'ilike', $contains)
+                ->whereHas('connectionsAsSubject', function ($builder) use ($musicianRole) {
+                    $builder->where('child_id', $musicianRole->id)
+                        ->where('type_id', 'has_role');
+                })
+                ->orderBy('name')
+                ->limit($limit)
+                ->get(['id', 'name', 'type_id', 'start_year', 'end_year']);
+        }
+
+        return $bands->concat($musicians)
+            ->unique('id')
+            ->sortBy(fn (Span $span) => mb_strtolower($span->name))
+            ->take($limit)
+            ->values();
+    }
+
+    private function musicianRoleSpan(): ?Span
+    {
+        return Span::where('name', 'Musician')
+            ->where('type_id', 'role')
+            ->first()
+            ?? Span::where('name', 'Musician')->first();
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
     }
 
     /**
