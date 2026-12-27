@@ -64,15 +64,16 @@ Thumbs.db
 /thinking/
 /uncommitted_tmp
 temp/
-/docs
 
 # New backups directory
 /backups
 
 # Internal/private - not for public repo
+/docs
 /plans
 /yaml-samples
 basic-spec.md
+SECURITY_AUDIT_REPORT.md
 /db-dumps
 /imports
 

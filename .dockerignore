@@ -14,6 +14,12 @@ tests
 phpunit.xml
 README.md
 docs
+plans
+yaml-samples
+db-dumps
+imports
+basic-spec.md
+SECURITY_AUDIT_REPORT.md
 
 # Dependencies
 /vendor
