@@ -61,7 +61,8 @@
                         : 'Thing';
                     $subtypeIcon = \App\Support\BootstrapIconMap::suffix(
                         $subtype ? 'subtype' : 'span',
-                        $subtype ?: 'thing'
+                        $subtype ?: ($work->type_id ?: 'thing'),
+                        $subtype ? $work->type_id : null
                     );
 
                     $workDate = $work->human_readable_start_date;

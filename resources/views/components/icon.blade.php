@@ -8,6 +8,7 @@
     'parent' => null,         // Parent span from connection - if provided, shows parent span icon
     'child' => null,          // Child span from connection - if provided, shows child span icon
     'preferSubtype' => true,  // For thing spans, prefer subtype icon over type icon
+    'spanType' => null,       // Span type for category=subtype lookups
 ])
 
 @php
@@ -30,6 +31,7 @@
         
         // For thing spans, check if we should use subtype
         if ($type === 'thing' && $preferSubtype && isset($span->metadata['subtype'])) {
+            $spanType = $span->type_id;
             $type = $span->metadata['subtype'];
             $category = 'subtype';
         }
@@ -40,6 +42,7 @@
         
         // For thing spans, check if we should use subtype
         if ($type === 'thing' && $preferSubtype && isset($parent->metadata['subtype'])) {
+            $spanType = $parent->type_id;
             $type = $parent->metadata['subtype'];
             $category = 'subtype';
         }
@@ -50,6 +53,7 @@
         
         // For thing spans, check if we should use subtype
         if ($type === 'thing' && $preferSubtype && isset($child->metadata['subtype'])) {
+            $spanType = $child->type_id;
             $type = $child->metadata['subtype'];
             $category = 'subtype';
         }
@@ -58,7 +62,7 @@
         $category = 'connection';
     }
     
-    $iconName = \App\Support\BootstrapIconMap::suffix($category, $type);
+    $iconName = \App\Support\BootstrapIconMap::suffix($category, $type, $spanType);
 @endphp
 
 <i class="{{ $iconClass }} bi-{{ $iconName }}"></i>

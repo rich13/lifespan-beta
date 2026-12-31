@@ -183,7 +183,7 @@
                                             @elseif($isConnectionExplorer)
                                                 <x-icon type="{{ $row->subtype_key }}" category="connection" />
                                             @else
-                                                <x-icon type="{{ $row->subtype_key }}" category="subtype" />
+                                                <x-icon type="{{ $row->subtype_key }}" category="subtype" span-type="{{ $spanType->type_id }}" />
                                             @endif
                                         </span>
                                         <span class="text-truncate">{{ $stLabel }}</span>

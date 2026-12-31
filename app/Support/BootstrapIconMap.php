@@ -7,6 +7,10 @@ namespace App\Support;
 /**
  * Bootstrap Icons suffixes (the part after "bi-") for span types, connections, subtypes, etc.
  * Single source for the x-icon Blade component and client-side scripts.
+ *
+ * Subtype icons are keyed by span type first, so the same subtype name can mean
+ * different things on different types (for example thing/programme vs a later
+ * project/programme).
  */
 final class BootstrapIconMap
 {
@@ -38,6 +42,8 @@ final class BootstrapIconMap
         'name' => 'type',
         'geometry' => 'pentagon',
         'animal' => 'bug',
+        'project' => 'bullseye',
+        'journey' => 'signpost-split',
     ];
 
     /** @var array<string, string> */
@@ -61,52 +67,77 @@ final class BootstrapIconMap
         'at_organisation' => 'building',
         'features' => 'box-arrow-in-down-right',
         'located' => 'geo-alt',
+        'run_by' => 'building-check',
+        'aboard' => 'truck',
     ];
 
-    /** @var array<string, string> */
+    /**
+     * @var array<string, array<string, string>>
+     */
     private const SUBTYPE = [
-        'track' => 'music-note-beamed',
-        'album' => 'disc',
-        'film' => 'camera-video',
-        'programme' => 'tv',
-        'play' => 'theater',
-        'book' => 'book',
-        'poem' => 'file-text',
-        'photo' => 'image',
-        'sculpture' => 'gem',
-        'painting' => 'palette',
-        'performance' => 'mic',
-        'video' => 'camera-video',
-        'article' => 'file-text',
-        'paper' => 'file-earmark-text',
-        'product' => 'box',
-        'vehicle' => 'car-front',
-        'tool' => 'wrench',
-        'device' => 'cpu',
-        'artifact' => 'archive',
-        'plaque' => 'award',
-        'series' => 'collection',
-        'episode' => 'tv',
-        'other' => 'box',
-        'broadcaster' => 'broadcast',
-        'educational' => 'mortarboard',
-        'government' => 'building',
-        'military' => 'shield',
-        'museum' => 'building',
-        'gallery' => 'image',
-        'theatre' => 'theater',
-        'hospital' => 'heart-pulse',
-        'tech company' => 'cpu',
-        'law firm' => 'scale',
-        'union' => 'people',
-        'newspaper' => 'newspaper',
-        'web platform' => 'globe',
-        'transport' => 'truck',
-        'professional' => 'briefcase',
-        'creative' => 'palette',
-        'musicians' => 'music-note',
-        'public_figure' => 'person-badge',
-        'private_individual' => 'person',
+        'thing' => [
+            'track' => 'music-note-beamed',
+            'album' => 'disc',
+            'film' => 'camera-video',
+            'programme' => 'tv',
+            'play' => 'theater',
+            'book' => 'book',
+            'poem' => 'file-text',
+            'photo' => 'image',
+            'sculpture' => 'gem',
+            'painting' => 'palette',
+            'performance' => 'mic',
+            'video' => 'camera-video',
+            'article' => 'file-text',
+            'paper' => 'file-earmark-text',
+            'product' => 'box',
+            'vehicle' => 'car-front',
+            'tool' => 'wrench',
+            'device' => 'cpu',
+            'artifact' => 'archive',
+            'plaque' => 'award',
+            'series' => 'collection',
+            'episode' => 'tv',
+            'other' => 'box',
+        ],
+        'organisation' => [
+            'broadcaster' => 'broadcast',
+            'educational' => 'mortarboard',
+            'government' => 'building',
+            'military' => 'shield',
+            'museum' => 'building',
+            'gallery' => 'image',
+            'theatre' => 'theater',
+            'hospital' => 'heart-pulse',
+            'tech company' => 'cpu',
+            'law firm' => 'scale',
+            'union' => 'people',
+            'newspaper' => 'newspaper',
+            'web platform' => 'globe',
+            'transport' => 'truck',
+        ],
+        'role' => [
+            'professional' => 'briefcase',
+            'creative' => 'palette',
+            'military' => 'shield',
+        ],
+        'person' => [
+            'musicians' => 'music-note',
+            'public_figure' => 'person-badge',
+            'private_individual' => 'person',
+        ],
+        'project' => [
+            'programme' => 'rocket-takeoff',
+        ],
+        'journey' => [
+            'voyage' => 'water',
+            'overland' => 'signpost',
+            'flight' => 'airplane',
+            'spaceflight' => 'rocket',
+        ],
+        'place' => [
+            'celestial_body' => 'moon-stars',
+        ],
     ];
 
     /** @var array<string, string> */
@@ -149,9 +180,10 @@ final class BootstrapIconMap
         'shield-fill-check' => 'shield-fill-check',
     ];
 
-    public static function suffix(string $category, ?string $type): string
+    public static function suffix(string $category, ?string $type, ?string $spanType = null): string
     {
         $normalised = self::normaliseType($type);
+        $normalisedSpanType = self::normaliseType($spanType);
 
         return match ($category) {
             'span' => $normalised === null
@@ -160,9 +192,7 @@ final class BootstrapIconMap
             'connection' => $normalised === null
                 ? self::DEFAULT_CONNECTION
                 : (self::CONNECTION[$normalised] ?? self::DEFAULT_CONNECTION),
-            'subtype' => $normalised === null
-                ? self::DEFAULT_SUBTYPE
-                : (self::SUBTYPE[$normalised] ?? self::DEFAULT_SUBTYPE),
+            'subtype' => self::subtypeSuffix($normalised, $normalisedSpanType),
             'status' => $normalised === null
                 ? self::DEFAULT_STATUS
                 : (self::STATUS[$normalised] ?? self::DEFAULT_STATUS),
@@ -184,6 +214,7 @@ final class BootstrapIconMap
             'span' => self::SPAN,
             'connection' => self::CONNECTION,
             'subtype' => self::SUBTYPE,
+            'subtypeFallback' => self::uniqueSubtypeFallbacks(),
             'status' => self::STATUS,
             'action' => self::ACTION,
             'defaults' => [
@@ -196,9 +227,49 @@ final class BootstrapIconMap
         ];
     }
 
-    public static function biClass(string $category, ?string $type): string
+    public static function biClass(string $category, ?string $type, ?string $spanType = null): string
     {
-        return 'bi-'.self::suffix($category, $type);
+        return 'bi-'.self::suffix($category, $type, $spanType);
+    }
+
+    private static function subtypeSuffix(?string $subtype, ?string $spanType): string
+    {
+        if ($subtype === null) {
+            return self::DEFAULT_SUBTYPE;
+        }
+
+        if ($spanType !== null) {
+            return self::SUBTYPE[$spanType][$subtype] ?? self::DEFAULT_SUBTYPE;
+        }
+
+        return self::uniqueSubtypeFallbacks()[$subtype] ?? self::DEFAULT_SUBTYPE;
+    }
+
+    /**
+     * Subtype names that map to one icon across every span type.
+     *
+     * @return array<string, string>
+     */
+    private static function uniqueSubtypeFallbacks(): array
+    {
+        $iconsBySubtype = [];
+        $ambiguous = [];
+
+        foreach (self::SUBTYPE as $icons) {
+            foreach ($icons as $subtype => $icon) {
+                if (isset($ambiguous[$subtype])) {
+                    continue;
+                }
+                if (isset($iconsBySubtype[$subtype]) && $iconsBySubtype[$subtype] !== $icon) {
+                    unset($iconsBySubtype[$subtype]);
+                    $ambiguous[$subtype] = true;
+                    continue;
+                }
+                $iconsBySubtype[$subtype] = $icon;
+            }
+        }
+
+        return $iconsBySubtype;
     }
 
     private static function normaliseType(?string $type): ?string
