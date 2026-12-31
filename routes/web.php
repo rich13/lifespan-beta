@@ -2362,7 +2362,7 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
 
 
         });
-
+        
         // User's groups and note creation
         Route::get('/user/groups', function (Request $request) {
             $user = auth()->user();
@@ -2537,6 +2537,7 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                 ], 500);
             }
         })->name('notes.create');
+
     });
 
     // Auth routes - Email First Flow
