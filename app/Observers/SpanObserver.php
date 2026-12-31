@@ -8,6 +8,7 @@ use App\Services\Lifespan\EpistemicRevisionRecorder;
 use App\Services\PublicSpanCache;
 use App\Services\RelationshipConnectionEndDateService;
 use App\Services\SlackNotificationService;
+use App\Services\StoryAccessService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -25,6 +26,10 @@ class SpanObserver
      */
     public function saving(Span $span): void
     {
+        if ($span->exists && $span->isDirty('access_level')) {
+            app(StoryAccessService::class)->assertCanChangeAccess($span, (string) $span->access_level);
+        }
+
         // Check if this is a personal span being created/updated
         if ($span->is_personal_span) {
             // Ensure no other spans for the same owner are marked as personal spans
@@ -87,6 +92,10 @@ class SpanObserver
                 ->where('id', $span->owner_id)
                 ->update(['personal_span_id' => $span->id]);
             app(\App\Services\PersonalSpanCache::class)->forgetForSpan($span);
+        }
+
+        if ($span->type_id === 'story' && $span->wasChanged('access_level')) {
+            app(StoryAccessService::class)->syncFeatureConnectionAccess($span);
         }
         
         // Handle public figure connection access

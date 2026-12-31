@@ -4,9 +4,11 @@ namespace App\Observers;
 
 use App\Jobs\WarmPublicSpanPagesJob;
 use App\Models\Connection;
+use App\Models\Span;
 use App\Services\Lifespan\EpistemicRevisionRecorder;
 use App\Services\PublicSpanCache;
 use App\Services\RelationshipConnectionEndDateService;
+use App\Services\StoryAccessService;
 use Illuminate\Support\Facades\Log;
 
 class ConnectionObserver
@@ -15,6 +17,22 @@ class ConnectionObserver
         protected PublicSpanCache $publicSpanCache,
         protected EpistemicRevisionRecorder $epistemicRevisionRecorder
     ) {}
+
+    /**
+     * Handle the Connection "creating" event.
+     */
+    public function creating(Connection $connection): void
+    {
+        if ($connection->type_id !== 'features') {
+            return;
+        }
+
+        $parent = $connection->parent ?? Span::find($connection->parent_id);
+        $child = $connection->child ?? Span::find($connection->child_id);
+        if ($parent?->type_id === 'story' && $child) {
+            app(StoryAccessService::class)->assertCanFeature($parent, $child);
+        }
+    }
 
     /**
      * Handle the Connection "created" event.

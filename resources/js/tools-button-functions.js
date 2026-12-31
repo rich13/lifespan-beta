@@ -559,6 +559,40 @@ window.confirmDeleteConnection = function(button) {
     });
 }
 
+function applyAccessLevelAppearance(button, level) {
+    const label = level.charAt(0).toUpperCase() + level.slice(1);
+    const iconName = level === 'public' ? 'globe' : (level === 'private' ? 'lock' : 'people');
+    const isBadge = button.classList.contains('badge');
+
+    if (isBadge) {
+        button.classList.remove('bg-primary', 'bg-danger', 'bg-warning', 'bg-info', 'bg-success', 'bg-secondary');
+        if (level === 'public') {
+            button.classList.add('bg-primary');
+        } else if (level === 'private') {
+            button.classList.add('bg-danger');
+        } else if (level === 'shared') {
+            button.classList.add('bg-info');
+        } else {
+            button.classList.add('bg-secondary');
+        }
+        button.textContent = label;
+        return;
+    }
+
+    button.classList.remove('btn-primary', 'btn-success', 'btn-danger', 'btn-warning', 'btn-info', 'btn-secondary');
+    if (level === 'public') {
+        button.classList.add('btn-success');
+    } else if (level === 'private') {
+        button.classList.add('btn-danger');
+    } else if (level === 'shared') {
+        button.classList.add('btn-info');
+    } else {
+        button.classList.add('btn-secondary');
+    }
+    button.innerHTML = `<i class="bi bi-${iconName} me-1"></i>${label}`;
+    button.setAttribute('title', `Access: ${label}`);
+}
+
 // Update access level via modal
 window.updateAccessLevel = function(newLevel) {
     const button = window.currentAccessLevelButton;
@@ -573,43 +607,7 @@ window.updateAccessLevel = function(newLevel) {
     
     console.log('Updating access level:', { modelId, modelClass, currentLevel, newLevel });
     
-    // Update button/badge appearance immediately for responsive feedback
-    const icon = button.querySelector('i');
-    const isBadge = button.classList.contains('badge');
-    console.log('Updating access visual. isBadge:', isBadge, 'newLevel:', newLevel);
-
-    if (isBadge) {
-        // Badge style (photos grid)
-        button.classList.remove('bg-primary', 'bg-danger', 'bg-warning', 'bg-info', 'bg-success', 'bg-secondary');
-        if (newLevel === 'public') {
-            button.classList.add('bg-primary');
-        } else if (newLevel === 'private') {
-            button.classList.add('bg-danger');
-        } else if (newLevel === 'shared') {
-            button.classList.add('bg-info');
-        } else {
-            button.classList.add('bg-secondary');
-        }
-        // Update text label
-        button.textContent = newLevel.charAt(0).toUpperCase() + newLevel.slice(1);
-    } else {
-        // Button style (status/tools)
-        button.classList.remove('btn-success', 'btn-danger', 'btn-warning', 'btn-info', 'btn-secondary');
-        if (newLevel === 'public') {
-            button.classList.add('btn-success');
-            if (icon) icon.className = 'bi bi-globe';
-        } else if (newLevel === 'private') {
-            button.classList.add('btn-danger');
-            if (icon) icon.className = 'bi bi-lock';
-        } else if (newLevel === 'shared') {
-            button.classList.add('btn-info');
-            if (icon) icon.className = 'bi bi-people';
-        } else {
-            button.classList.add('btn-secondary');
-        }
-        // Update text
-        button.innerHTML = `<i class="bi bi-${newLevel === 'public' ? 'globe' : (newLevel === 'private' ? 'lock' : 'people')} me-1"></i>${newLevel.charAt(0).toUpperCase() + newLevel.slice(1)}`;
-    }
+    applyAccessLevelAppearance(button, newLevel);
     
     // Add click feedback animation
     button.style.transform = 'scale(0.95)';
@@ -618,7 +616,8 @@ window.updateAccessLevel = function(newLevel) {
     }, 150);
     
     // Send AJAX request to update access level
-    fetch('/admin/spans/' + modelId + '/access-level', {
+    const accessUrl = button.getAttribute('data-access-url') || ('/admin/spans/' + modelId + '/access-level');
+    fetch(accessUrl, {
         method: 'PUT',
         headers: {
             'Content-Type': 'application/json',
@@ -645,49 +644,13 @@ window.updateAccessLevel = function(newLevel) {
             }, 300);
         } else {
             console.error('Failed to update access level:', data.message);
-            // Revert changes on failure
-            if (isBadge) {
-                // revert badge style/text
-                button.classList.remove('bg-primary', 'bg-danger', 'bg-warning', 'bg-info', 'bg-success', 'bg-secondary');
-                if (currentLevel === 'public') button.classList.add('bg-primary');
-                else if (currentLevel === 'private') button.classList.add('bg-danger');
-                else if (currentLevel === 'shared') button.classList.add('bg-info');
-                else button.classList.add('bg-secondary');
-                button.textContent = currentLevel.charAt(0).toUpperCase() + currentLevel.slice(1);
-            } else {
-                // revert button style/icon
-                button.classList.remove('btn-success', 'btn-danger', 'btn-warning', 'btn-info', 'btn-secondary');
-                if (currentLevel === 'public') {
-                    button.classList.add('btn-success');
-                    if (icon) icon.className = 'bi bi-globe';
-                } else if (currentLevel === 'private') {
-                    button.classList.add('btn-danger');
-                    if (icon) icon.className = 'bi bi-lock';
-                } else if (currentLevel === 'shared') {
-                    button.classList.add('btn-info');
-                    if (icon) icon.className = 'bi bi-people';
-                } else {
-                    button.classList.add('btn-secondary');
-                }
-            }
-            button.setAttribute('title', `Access: ${currentLevel.charAt(0).toUpperCase() + currentLevel.slice(1)}`);
+            applyAccessLevelAppearance(button, currentLevel);
             alert('Failed to update access level: ' + (data.message || 'Unknown error'));
         }
     })
     .catch(error => {
         console.error('Error updating access level:', error);
-        // Revert changes on error
-        if (isBadge) {
-            button.classList.remove('bg-primary', 'bg-danger', 'bg-warning', 'bg-info', 'bg-success', 'bg-secondary');
-            if (currentLevel === 'public') button.classList.add('bg-primary');
-            else if (currentLevel === 'private') button.classList.add('bg-danger');
-            else if (currentLevel === 'shared') button.classList.add('bg-info');
-            else button.classList.add('bg-secondary');
-            button.textContent = currentLevel.charAt(0).toUpperCase() + currentLevel.slice(1);
-        } else {
-            button.classList.remove('btn-primary', 'btn-info', 'btn-danger', 'btn-success', 'btn-secondary');
-            button.classList.add(btnClasses);
-        }
+        applyAccessLevelAppearance(button, currentLevel);
         alert('Error updating access level');
     });
 }
@@ -777,7 +740,8 @@ window.openGroupPermissionsModal = function(button) {
     window.currentGroupPermissionsButton = button;
     
     // Fetch groups and their permissions
-    fetch(`/admin/spans/${spanId}/group-permissions`, {
+    const groupsUrl = button.getAttribute('data-groups-url') || (`/admin/spans/${spanId}/group-permissions`);
+    fetch(groupsUrl, {
         method: 'GET',
         headers: {
             'Content-Type': 'application/json',
@@ -848,7 +812,8 @@ window.updateGroupPermissions = function() {
     
     console.log('Updating group permissions:', { spanId, selectedGroups });
     
-    fetch(`/admin/spans/${spanId}/group-permissions`, {
+    const groupsUrl = button.getAttribute('data-groups-url') || (`/admin/spans/${spanId}/group-permissions`);
+    fetch(groupsUrl, {
         method: 'PUT',
         headers: {
             'Content-Type': 'application/json',

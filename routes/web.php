@@ -1211,7 +1211,7 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
         Route::get('/api/sets/{set}/membership/{item}', [\App\Http\Controllers\SetsController::class, 'checkMembership'])->name('sets.membership');
     });
 
-    // Stories routes (public viewing). A story has its own page.
+    // Stories routes. Viewing follows each story's access level.
     Route::get('/stories', [StoriesController::class, 'index'])->name('stories.index');
     Route::get('/stories/{span}/search', [StoriesController::class, 'search'])->name('stories.search');
     Route::post('/stories/{span}/features', [StoriesController::class, 'addFeature'])->name('stories.features.store');
@@ -1231,6 +1231,10 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
     Route::middleware(['auth', 'verified', 'profile.complete'])->group(function () {
         // Connection Management (for regular users) - must be before wildcard routes
         Route::delete('/connections/{connection}', [\App\Http\Controllers\ConnectionController::class, 'destroy'])->name('connections.destroy');
+        Route::post('/stories', [StoriesController::class, 'store'])->name('stories.store');
+        Route::put('/stories/{span}/access-level', [StoriesController::class, 'updateAccessLevel'])->name('stories.access-level.update');
+        Route::get('/stories/{span}/group-permissions', [StoriesController::class, 'groupPermissions'])->name('stories.group-permissions.get');
+        Route::put('/stories/{span}/group-permissions', [StoriesController::class, 'updateGroupPermissions'])->name('stories.group-permissions.update');
         // Profile routes
         Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
         Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -1763,12 +1767,23 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                 ->name('span-access.share-with-groups-bulk');
             
             // Access level update API
-            Route::put('/spans/{span}/access-level', function (Request $request, $span) {
+            Route::put('/spans/{span}/access-level', function (Request $request, \App\Models\Span $span) {
                 $request->validate([
                     'access_level' => 'required|in:public,private,shared'
                 ]);
-                
-                $span->update(['access_level' => $request->access_level]);
+
+                try {
+                    $span->update(['access_level' => $request->access_level]);
+                } catch (\App\Exceptions\StoryAccessClashException $e) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $e->getMessage(),
+                    ], 422);
+                }
+
+                if ($span->type_id === 'story') {
+                    app(\App\Services\StoryAccessService::class)->syncFeatureConnectionAccess($span->fresh());
+                }
                 
                 return response()->json([
                     'success' => true,
@@ -1778,7 +1793,7 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
             })->name('spans.access-level.update');
 
             // Group permissions GET/PUT API
-            Route::get('/spans/{span}/group-permissions', function (Request $request, $span) {
+            Route::get('/spans/{span}/group-permissions', function (Request $request, \App\Models\Span $span) {
                 $user = auth()->user();
                 if (!$user || !$span->isEditableBy($user)) {
                     return response()->json([
@@ -1810,7 +1825,7 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                 ]);
             })->name('spans.group-permissions.get');
 
-            Route::put('/spans/{span}/group-permissions', function (Request $request, $span) {
+            Route::put('/spans/{span}/group-permissions', function (Request $request, \App\Models\Span $span) {
                 $user = auth()->user();
                 if (!$user || !$span->isEditableBy($user)) {
                     return response()->json([
@@ -1829,6 +1844,21 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                 
                 // Only allow updating permissions for groups the user is a member of
                 $validGroupIds = array_intersect($request->groups, $userGroupIds);
+                $remainingGroupIds = $span->spanPermissions()
+                    ->whereNotNull('group_id')
+                    ->whereNotIn('group_id', $userGroupIds)
+                    ->pluck('group_id')
+                    ->all();
+                $newGroupIds = array_values(array_unique(array_merge($remainingGroupIds, $validGroupIds)));
+
+                try {
+                    app(\App\Services\StoryAccessService::class)->assertCanChangeGroups($span, $newGroupIds);
+                } catch (\App\Exceptions\StoryAccessClashException $e) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $e->getMessage(),
+                    ], 422);
+                }
 
                 // Remove all existing permissions for this span from user's groups
                 \App\Models\SpanPermission::where('span_id', $span->id)
@@ -1843,6 +1873,10 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                     ], [
                         'permission_type' => 'view'
                     ]);
+                }
+
+                if ($span->type_id === 'story') {
+                    app(\App\Services\StoryAccessService::class)->syncFeatureConnectionAccess($span->fresh());
                 }
 
                 return response()->json([

@@ -1,4 +1,4 @@
-@props(['span'])
+@props(['span', 'accessUrl' => null, 'groupsUrl' => null])
 
 <style>
     .status-disabled {
@@ -44,6 +44,9 @@
                         data-model-id="{{ $span->id }}"
                         data-model-class="App\\Models\\Span"
                         data-current-level="{{ $level }}"
+                        @if($accessUrl)
+                            data-access-url="{{ $accessUrl }}"
+                        @endif
                         onclick="openAccessLevelModal(this)"
                     @endif>
                 <i class="bi bi-{{ $icon }} me-1"></i>{{ ucfirst($level) }}
@@ -72,6 +75,9 @@
                         data-bs-title="Shared with: {{ $groupsList }}"
                         @if($canChangeAccess)
                             data-span-id="{{ $span->id }}"
+                            @if($groupsUrl)
+                                data-groups-url="{{ $groupsUrl }}"
+                            @endif
                             onclick="openGroupPermissionsModal(this)"
                         @endif>
                     <i class="bi bi-people me-1"></i>{{ $sharedGroupsCount }} {{ $sharedGroupsCount === 1 ? 'group' : 'groups' }}

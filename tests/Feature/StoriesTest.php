@@ -20,10 +20,10 @@ class StoriesTest extends TestCase
             ->get(route('stories.index'))
             ->assertOk()
             ->assertSee('The Railway Story')
+            ->assertSee('A Private Story')
             ->assertSee('Stories')
             ->assertSee(route('stories.index'), false)
-            ->assertDontSee('A Private Story')
-            ->assertDontSee('New Story');
+            ->assertSee('New Story');
 
         $this->assertSame('story', $public->type_id);
         $this->assertTrue($private->type->isTimeless());
@@ -47,6 +47,7 @@ class StoriesTest extends TestCase
         $response = $this->actingAs($admin)->post(route('admin.stories.store'), [
             'name' => 'Desert Island Discs',
             'description' => 'A story about castaways.',
+            'access_level' => 'public',
         ]);
 
         $story = Span::where('type_id', 'story')->where('name', 'Desert Island Discs')->first();
@@ -57,15 +58,21 @@ class StoriesTest extends TestCase
         $response->assertRedirect(route('stories.show', $story));
     }
 
-    public function test_a_non_admin_cannot_create_a_story(): void
+    public function test_a_non_admin_can_create_a_private_story(): void
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)
-            ->post(route('admin.stories.store'), ['name' => 'Not Allowed'])
-            ->assertForbidden();
+        $response = $this->actingAs($user)
+            ->post(route('stories.store'), [
+                'name' => 'A Family Story',
+                'description' => 'Kept at home.',
+            ]);
 
-        $this->assertNull(Span::where('name', 'Not Allowed')->first());
+        $story = Span::where('type_id', 'story')->where('name', 'A Family Story')->first();
+        $this->assertNotNull($story);
+        $this->assertSame('private', $story->access_level);
+        $this->assertSame($user->id, $story->owner_id);
+        $response->assertRedirect(route('stories.show', $story));
     }
 
     public function test_a_story_can_feature_any_span_and_a_thing_cannot(): void
@@ -128,7 +135,16 @@ class StoriesTest extends TestCase
         $place = $this->span($user, 'Not A Story', 'place');
 
         $this->feature($user, $story, $person);
-        $this->feature($user, $story, $hidden);
+
+        $this->actingAs($user)
+            ->postJson(route('stories.features.store', $story), [
+                'kind' => 'span',
+                'id' => $hidden->id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonFragment(['success' => false]);
+
+        auth()->logout();
 
         $this->get(route('stories.show', $story))
             ->assertOk()
@@ -344,6 +360,7 @@ class StoriesTest extends TestCase
         $this->assertNotNull($thingFeatures);
         $this->assertNotContains('role', $thingFeatures['allowed_span_types']['child']);
         $this->assertContains('person', $thingFeatures['allowed_span_types']['child']);
+        $this->assertContains('collection', $thingFeatures['allowed_span_types']['child']);
     }
 
     private function feature(User $user, Span $story, Span $featured): Connection

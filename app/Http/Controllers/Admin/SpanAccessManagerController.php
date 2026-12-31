@@ -152,9 +152,13 @@ class SpanAccessManagerController extends Controller
     public function makePublic(Request $request, $spanId)
     {
         $span = Span::findOrFail($spanId);
-        
-        $span->access_level = 'public';
-        $span->save();
+
+        try {
+            $span->access_level = 'public';
+            $span->save();
+        } catch (\App\Exceptions\StoryAccessClashException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
 
         // Remove all existing permissions when making public
         $span->spanPermissions()->delete();
@@ -230,9 +234,13 @@ class SpanAccessManagerController extends Controller
     public function makePrivate(Request $request, $spanId)
     {
         $span = Span::findOrFail($spanId);
-        
-        $span->access_level = 'private';
-        $span->save();
+
+        try {
+            $span->access_level = 'private';
+            $span->save();
+        } catch (\App\Exceptions\StoryAccessClashException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
 
         // Remove all existing permissions when making private
         $span->spanPermissions()->delete();
@@ -386,6 +394,14 @@ class SpanAccessManagerController extends Controller
         ]);
 
         $spanIds = explode(',', $validated['span_ids']);
+
+        $storyAccess = app(\App\Services\StoryAccessService::class);
+        foreach (Span::whereIn('id', $spanIds)->get() as $span) {
+            $clash = $storyAccess->accessChangeClashMessage($span, 'private');
+            if ($clash !== null) {
+                return redirect()->back()->with('error', $clash);
+            }
+        }
         
         // Update all selected spans to private
         $count = Span::whereIn('id', $spanIds)
@@ -452,6 +468,14 @@ class SpanAccessManagerController extends Controller
 
         $spanIds = explode(',', $validated['span_ids']);
         $groupIds = explode(',', $validated['group_ids']);
+
+        $storyAccess = app(\App\Services\StoryAccessService::class);
+        foreach (Span::whereIn('id', $spanIds)->get() as $span) {
+            $clash = $storyAccess->accessChangeClashMessage($span, 'shared', $groupIds);
+            if ($clash !== null) {
+                return redirect()->back()->with('error', $clash);
+            }
+        }
 
         // Update spans to shared access level (including placeholders)
         $count = Span::whereIn('id', $spanIds)

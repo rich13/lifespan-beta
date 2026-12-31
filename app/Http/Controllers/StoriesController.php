@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\StoryAccessClashException;
 use App\Models\Connection;
 use App\Models\Span;
+use App\Services\StoryAccessService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -11,19 +13,25 @@ use Illuminate\Support\Str;
 
 class StoriesController extends Controller
 {
+    public function __construct(
+        private readonly StoryAccessService $storyAccess
+    ) {}
+
     /**
-     * List public stories.
+     * List stories the current viewer can see.
      */
     public function index()
     {
+        $user = Auth::user();
         $stories = Span::query()
             ->where('type_id', 'story')
-            ->where('access_level', 'public')
-            ->withCount(['connectionsAsSubject as featured_count' => function ($query) {
-                $query->where('type_id', 'features');
-            }])
+            ->viewableBy($user)
             ->orderBy('name')
             ->get();
+
+        $stories->each(function (Span $story) {
+            $story->featured_count = $this->featuredSteps($story)->count();
+        });
 
         return view('stories.index', compact('stories'));
     }
@@ -43,6 +51,9 @@ class StoriesController extends Controller
         }
 
         if (!$span->isAccessibleBy(Auth::user())) {
+            if (!Auth::check()) {
+                return redirect()->route('login');
+            }
             abort(403);
         }
 
@@ -94,14 +105,17 @@ class StoriesController extends Controller
             ->where('name', 'ilike', $like)
             ->with('type')
             ->orderBy('name')
-            ->limit(8)
+            ->limit(24)
             ->get()
+            ->filter(fn (Span $result) => $this->storyAccess->targetIsVisibleToStoryAudience($span, $result))
+            ->take(8)
             ->map(fn (Span $result) => [
                 'kind' => 'span',
                 'id' => $result->id,
                 'name' => $result->name,
                 'type_name' => $result->type->name ?? ucfirst($result->type_id),
-            ]);
+            ])
+            ->values();
 
         $connections = Connection::query()
             ->whereHas('connectionSpan', fn ($query) => $query->viewableBy($user))
@@ -120,8 +134,13 @@ class StoriesController extends Controller
                 });
             })
             ->with(['connectionSpan', 'type'])
-            ->limit(8)
+            ->limit(24)
             ->get()
+            ->filter(function (Connection $connection) use ($span) {
+                return $connection->connectionSpan
+                    && $this->storyAccess->targetIsVisibleToStoryAudience($span, $connection->connectionSpan);
+            })
+            ->take(8)
             ->map(function (Connection $connection) {
                 $name = $connection->connectionSpan?->name;
                 if (!$name) {
@@ -167,6 +186,15 @@ class StoriesController extends Controller
             ], 422);
         }
 
+        try {
+            $this->storyAccess->assertCanFeature($span, $target);
+        } catch (StoryAccessClashException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
         $connection = DB::transaction(function () use ($span, $target) {
             $existing = $this->storyFeatures($span);
             if ($existing->isNotEmpty()) {
@@ -180,7 +208,7 @@ class StoriesController extends Controller
                 'owner_id' => Auth::id(),
                 'updater_id' => Auth::id(),
                 'state' => 'complete',
-                'access_level' => 'public',
+                'access_level' => $span->access_level,
                 'metadata' => [
                     'timeless' => true,
                     'position' => $position,
@@ -195,6 +223,8 @@ class StoriesController extends Controller
             ]);
             $created->setRelation('connectionSpan', $connectionSpan);
             $created->story_position = $position;
+
+            $this->storyAccess->syncFeatureConnectionAccess($span);
 
             return $created;
         });
@@ -252,17 +282,18 @@ class StoriesController extends Controller
     }
 
     /**
-     * Create a public story. Administrators only, matching collections.
+     * Create a story. Any signed-in user can do this.
      */
     public function store(Request $request)
     {
-        if (!Auth::check() || !Auth::user()->is_admin) {
-            abort(403, 'Only administrators can create stories.');
+        if (!Auth::check()) {
+            abort(403);
         }
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
+            'access_level' => 'nullable|in:public,private,shared',
         ]);
 
         $story = Span::create([
@@ -272,11 +303,113 @@ class StoriesController extends Controller
             'owner_id' => Auth::id(),
             'updater_id' => Auth::id(),
             'state' => 'complete',
-            'access_level' => 'public',
+            'access_level' => $validated['access_level'] ?? 'private',
         ]);
 
         return redirect()->route('stories.show', $story)
             ->with('success', 'Story created successfully.');
+    }
+
+    public function updateAccessLevel(Request $request, Span $span)
+    {
+        $this->ensureEditableStory($span);
+
+        $validated = $request->validate([
+            'access_level' => 'required|in:public,private,shared',
+        ]);
+
+        try {
+            $span->update(['access_level' => $validated['access_level']]);
+        } catch (StoryAccessClashException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        $this->storyAccess->syncFeatureConnectionAccess($span->fresh());
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Access level updated successfully',
+            'access_level' => $span->access_level,
+        ]);
+    }
+
+    public function groupPermissions(Span $span)
+    {
+        $this->ensureEditableStory($span);
+
+        $user = Auth::user();
+        $userGroups = $user->groups()->with('spanPermissions')->get();
+
+        $groups = $userGroups->map(function ($group) use ($span) {
+            $hasPermission = $group->spanPermissions()
+                ->where('span_id', $span->id)
+                ->where('permission_type', 'view')
+                ->exists();
+
+            return [
+                'id' => $group->id,
+                'name' => $group->name,
+                'user_count' => $group->users()->count(),
+                'has_permission' => $hasPermission,
+            ];
+        });
+
+        return response()->json([
+            'success' => true,
+            'groups' => $groups,
+        ]);
+    }
+
+    public function updateGroupPermissions(Request $request, Span $span)
+    {
+        $this->ensureEditableStory($span);
+
+        $request->validate([
+            'groups' => 'required|array',
+            'groups.*' => 'uuid|exists:groups,id',
+        ]);
+
+        $user = Auth::user();
+        $userGroupIds = $user->groups()->pluck('id')->toArray();
+        $validGroupIds = array_values(array_intersect($request->groups, $userGroupIds));
+        $remainingGroupIds = $span->spanPermissions()
+            ->whereNotNull('group_id')
+            ->whereNotIn('group_id', $userGroupIds)
+            ->pluck('group_id')
+            ->all();
+        $newGroupIds = array_values(array_unique(array_merge($remainingGroupIds, $validGroupIds)));
+
+        try {
+            $this->storyAccess->assertCanChangeGroups($span, $newGroupIds);
+        } catch (StoryAccessClashException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        \App\Models\SpanPermission::where('span_id', $span->id)
+            ->whereIn('group_id', $userGroupIds)
+            ->delete();
+
+        foreach ($validGroupIds as $groupId) {
+            \App\Models\SpanPermission::firstOrCreate([
+                'span_id' => $span->id,
+                'group_id' => $groupId,
+            ], [
+                'permission_type' => 'view',
+            ]);
+        }
+
+        $this->storyAccess->syncFeatureConnectionAccess($span->fresh());
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Group permissions updated successfully',
+        ]);
     }
 
     private function storyView(Span $span, bool $editing)
@@ -329,7 +462,7 @@ class StoriesController extends Controller
     private function featuredSteps(Span $story)
     {
         return $this->storyFeatures($story)
-            ->filter(fn (Connection $connection) => $connection->child && $connection->child->isAccessibleBy(Auth::user()))
+            ->filter(fn (Connection $connection) => $this->storyAccess->featureIsVisibleToViewer($connection, Auth::user()))
             ->values()
             ->each(function (Connection $connection, int $index) {
                 $stored = $connection->connectionSpan?->getMeta('position');

@@ -42,10 +42,23 @@
 @section('content')
 <div class="container-fluid">
     <div class="mb-4">
-        <h1 class="h3 mb-2">{{ $story->name }}</h1>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h1 class="h3 mb-0">{{ $story->name }}</h1>
+            <x-spans.partials.status
+                :span="$story"
+                :access-url="route('stories.access-level.update', $story)"
+                :groups-url="route('stories.group-permissions.get', $story)"
+            />
+        </div>
         @if($story->description)
             <p class="text-muted mb-0">{{ $story->description }}</p>
         @endif
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-md-4">
+            <x-spans.cards.echo-card :span="$story" />
+        </div>
     </div>
 
     <div class="row g-4">
