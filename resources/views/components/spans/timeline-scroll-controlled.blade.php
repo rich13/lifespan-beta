@@ -51,6 +51,7 @@
         var currentUserSpanId = '{{ $currentUserSpanId }}';
         var timeTravelDate = @json($timeTravelDate);
         var spanName = @json($span->name ?? 'Unknown');
+        var currentSpanTypeId = @json($span->type_id);
 
         var currentTimelineData = null;
         var allTimelineData = null;
@@ -166,9 +167,123 @@
                 'residence': '#007bff', 'employment': '#28a745', 'education': '#ffc107', 'membership': '#dc3545',
                 'family': '#6f42c1', 'relationship': '#fd7e14', 'travel': '#20c997', 'participation': '#e83e8c',
                 'ownership': '#6c757d', 'created': '#17a2b8', 'contains': '#6610f2', 'has_role': '#fd7e14',
-                'at_organisation': '#20c997', 'life': '#000000'
+                'at_organisation': '#20c997', 'life': '#000000', 'event': '#17596d', 'journey': '#0e7490'
             };
             return fallbackColors[typeId] || '#6c757d';
+        }
+
+        function timelineSpanTypeId(timeline, timelineSpan) {
+            if (timelineSpan && timelineSpan.type_id) return timelineSpan.type_id;
+            if (timeline && timeline.isCurrentSpan) return currentSpanTypeId;
+            return null;
+        }
+
+        function lifeBarAppearance(timeline, timelineSpan, hasConnections) {
+            var spanTypeId = timelineSpanTypeId(timeline, timelineSpan);
+            if (spanTypeId === 'event' || spanTypeId === 'journey') {
+                var spanColour = getConnectionColor(spanTypeId);
+                return {
+                    fill: spanColour,
+                    stroke: spanColour,
+                    strokeWidth: 1,
+                    opacity: 0.95,
+                    minWidth: 3
+                };
+            }
+
+            return {
+                fill: '#000000',
+                stroke: 'white',
+                strokeWidth: hasConnections ? 2 : 3,
+                opacity: hasConnections ? 0.3 : 0.7,
+                minWidth: 2
+            };
+        }
+
+        function fractionalYear(year, month, day) {
+            var utc = Date.UTC(year, (month || 1) - 1, day || 1);
+            var start = Date.UTC(year, 0, 1);
+            var index = Math.round((utc - start) / 86400000);
+            var leap = (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
+            var length = leap ? 366 : 365;
+            return year + (index / length);
+        }
+
+        function fractionalYearToEnd(year, month, day) {
+            if (!year) return null;
+            if (!month) return fractionalYear(year, 12, 31);
+            if (!day) {
+                var lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+                return fractionalYear(year, month, lastDay);
+            }
+            return fractionalYear(year, month, day);
+        }
+
+        function sameCalendarDate(startYear, startMonth, startDay, endYear, endMonth, endDay) {
+            return !!startYear && !!endYear
+                && Number(startYear) === Number(endYear)
+                && Number(startMonth || 0) === Number(endMonth || 0)
+                && Number(startDay || 0) === Number(endDay || 0);
+        }
+
+        function isPointEventSpan(timeline, timelineSpan) {
+            return timelineSpanTypeId(timeline, timelineSpan) === 'event'
+                && sameCalendarDate(
+                    timelineSpan.start_year,
+                    timelineSpan.start_month,
+                    timelineSpan.start_day,
+                    timelineSpan.end_year,
+                    timelineSpan.end_month,
+                    timelineSpan.end_day
+                )
+                && timelineSpan.start_month
+                && timelineSpan.start_day;
+        }
+
+        function isPointConnection(connection) {
+            if (!connection || !connection.start_year) return false;
+            if (connection.type_id === 'ended' || connection.type_id === 'started') return true;
+            return sameCalendarDate(
+                connection.start_year,
+                connection.start_month,
+                connection.start_day,
+                connection.end_year,
+                connection.end_month,
+                connection.end_day
+            ) && connection.start_month && connection.start_day;
+        }
+
+        function spanStartValue(span, mode) {
+            if (!span || !span.start_year) return null;
+            if (mode === 'absolute') {
+                return fractionalYear(span.start_year, span.start_month, span.start_day);
+            }
+            return 0;
+        }
+
+        function spanEndValue(span, mode) {
+            if (!span || !span.start_year) return null;
+            var today = new Date();
+            var endAbsolute = span.end_year
+                ? fractionalYearToEnd(span.end_year, span.end_month, span.end_day)
+                : fractionalYear(today.getFullYear(), today.getMonth() + 1, today.getDate());
+            if (mode === 'absolute') return endAbsolute;
+            return endAbsolute - fractionalYear(span.start_year, span.start_month, span.start_day);
+        }
+
+        function connectionStartValue(connection, timelineSpan, mode) {
+            var startAbsolute = fractionalYear(connection.start_year, connection.start_month, connection.start_day);
+            if (mode === 'absolute') return startAbsolute;
+            return startAbsolute - fractionalYear(timelineSpan.start_year, timelineSpan.start_month, timelineSpan.start_day);
+        }
+
+        function connectionEndValue(connection, timelineSpan, mode) {
+            var today = new Date();
+            var endAbsolute = connection.end_year
+                ? fractionalYearToEnd(connection.end_year, connection.end_month, connection.end_day)
+                : fractionalYear(today.getFullYear(), today.getMonth() + 1, today.getDate());
+            if (mode === 'absolute') return endAbsolute;
+            return endAbsolute - fractionalYear(timelineSpan.start_year, timelineSpan.start_month, timelineSpan.start_day);
         }
 
         function calculateContentRange(timelineData, currentSpan) {
@@ -797,32 +912,46 @@
                 }
 
                 if (timelineSpan && timelineSpan.start_year) {
-                    var lifeStart = mode === 'absolute' ? timelineSpan.start_year : 0;
-                    var lifeEnd = mode === 'absolute'
-                        ? (timelineSpan.end_year || new Date().getFullYear())
-                        : (timelineSpan.end_year ? timelineSpan.end_year - timelineSpan.start_year : new Date().getFullYear() - timelineSpan.start_year);
+                    var lifeStart = spanStartValue(timelineSpan, mode);
+                    var lifeEnd = spanEndValue(timelineSpan, mode);
                     var hasConnections = timeline.timeline.connections && timeline.timeline.connections.length > 0;
+                    var lifeStyle = lifeBarAppearance(timeline, timelineSpan, hasConnections);
 
-                    barLayer.add(new Konva.Rect({
-                        x: xForValue(lifeStart),
-                        y: swimlaneY + 2,
-                        width: Math.max(2, xForValue(lifeEnd) - xForValue(lifeStart)),
-                        height: swimlaneHeight - 4,
-                        fill: '#000000',
-                        stroke: 'white',
-                        strokeWidth: hasConnections ? 2 : 3,
-                        cornerRadius: 2,
-                        opacity: hasConnections ? 0.3 : 0.7,
-                        listening: false
-                    }));
+                    if (isPointEventSpan(timeline, timelineSpan)) {
+                        var eventX = xForValue(lifeStart);
+                        barLayer.add(new Konva.Line({
+                            points: [eventX, swimlaneY + 2, eventX, swimlaneY + swimlaneHeight - 2],
+                            stroke: lifeStyle.stroke,
+                            strokeWidth: 3,
+                            opacity: lifeStyle.opacity,
+                            lineCap: 'round',
+                            listening: false
+                        }));
+                    } else {
+                        barLayer.add(new Konva.Rect({
+                            x: xForValue(lifeStart),
+                            y: swimlaneY + 2,
+                            width: Math.max(lifeStyle.minWidth, xForValue(lifeEnd) - xForValue(lifeStart)),
+                            height: swimlaneHeight - 4,
+                            fill: lifeStyle.fill,
+                            stroke: lifeStyle.stroke,
+                            strokeWidth: lifeStyle.strokeWidth,
+                            cornerRadius: 2,
+                            opacity: lifeStyle.opacity,
+                            listening: false
+                        }));
+                    }
                 }
 
                 if (timeline.timeline && timeline.timeline.connections) {
                     filterConnectionsDeep(timeline.timeline.connections).forEach(function(connection) {
                         if (!timelineSpan || !timelineSpan.start_year) return;
                         var connType = connection.type_id;
-                        if (connType === 'created') {
-                            var connStart = mode === 'absolute' ? connection.start_year : connection.start_year - timelineSpan.start_year;
+                        if (isCurrentSpan && isPointEventSpan(timeline, timelineSpan) && (connType === 'ended' || connType === 'started')) {
+                            return;
+                        }
+                        if (connType === 'created' || isPointConnection(connection)) {
+                            var connStart = connectionStartValue(connection, timelineSpan, mode);
                             var x = xForValue(connStart);
                             barLayer.add(new Konva.Line({
                                 points: [x, swimlaneY, x, swimlaneY + swimlaneHeight],
@@ -842,10 +971,8 @@
                                 listening: false
                             }));
                         } else {
-                            var connStart = mode === 'absolute' ? connection.start_year : connection.start_year - timelineSpan.start_year;
-                            var connEnd = mode === 'absolute'
-                                ? (connection.end_year || new Date().getFullYear())
-                                : (connection.end_year ? connection.end_year - timelineSpan.start_year : new Date().getFullYear() - timelineSpan.start_year);
+                            var connStart = connectionStartValue(connection, timelineSpan, mode);
+                            var connEnd = connectionEndValue(connection, timelineSpan, mode);
                             var barWidth = Math.max(1, xForValue(connEnd) - xForValue(connStart));
                             barLayer.add(new Konva.Rect({
                                 x: xForValue(connStart),
@@ -868,10 +995,8 @@
                     if (occupancies.length > 0 && timelineSpan) {
                         var baseYear = timelineSpan.start_year || Math.min.apply(null, occupancies.map(function(o) { return o.start_year; }));
                         occupancies.forEach(function(connection) {
-                            var connStart = mode === 'absolute' ? connection.start_year : connection.start_year - baseYear;
-                            var connEnd = mode === 'absolute'
-                                ? (connection.end_year || new Date().getFullYear())
-                                : (connection.end_year ? connection.end_year - baseYear : new Date().getFullYear() - baseYear);
+                            var connStart = connectionStartValue(connection, timelineSpan, mode);
+                            var connEnd = connectionEndValue(connection, timelineSpan, mode);
                             var barWidth = Math.max(1, xForValue(connEnd) - xForValue(connStart));
                             barLayer.add(new Konva.Rect({
                                 x: xForValue(connStart),
@@ -891,10 +1016,8 @@
 
                 if (timeline.duringConnections && timeline.duringConnections.length > 0 && timelineSpan && timelineSpan.start_year) {
                     timeline.duringConnections.forEach(function(connection) {
-                        var connStart = mode === 'absolute' ? connection.start_year : connection.start_year - timelineSpan.start_year;
-                        var connEnd = mode === 'absolute'
-                            ? (connection.end_year || new Date().getFullYear())
-                            : (connection.end_year ? connection.end_year - timelineSpan.start_year : new Date().getFullYear() - timelineSpan.start_year);
+                        var connStart = connectionStartValue(connection, timelineSpan, mode);
+                        var connEnd = connectionEndValue(connection, timelineSpan, mode);
                         var barWidth = Math.max(1, xForValue(connEnd) - xForValue(connStart));
                         barLayer.add(new Konva.Rect({
                             x: xForValue(connStart),

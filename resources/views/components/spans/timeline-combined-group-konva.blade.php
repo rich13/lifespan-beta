@@ -46,19 +46,42 @@
         return (int) $endYear - (int) $startYear;
     };
 
+    $subjectIsPointEvent = $span
+        && $span->type_id === 'event'
+        && $span->hasIdenticalStartAndEndDates();
+    $subjectIsJourney = $span && $span->type_id === 'journey';
+    $subjectIsPointJourney = $subjectIsJourney && $span->hasIdenticalStartAndEndDates();
+    $subjectIsPointSpan = $subjectIsPointEvent || $subjectIsPointJourney;
+
     if ($span && $span->start_year) {
-        $sliderMilestones[] = [
-            'id' => 'subject_birth',
-            'absolute' => $sliderFractionalYear($span->start_year, $span->start_month, $span->start_day),
-            'relative' => 0,
-            'absoluteYear' => (int) $span->start_year,
-            'captionAbsolute' => 'Born',
-            'captionRelative' => (string) $span->start_year,
-            'hint' => $span->name.' was born on '.$sliderDateLabel($span->start_year, $span->start_month, $span->start_day),
-        ];
+        if ($subjectIsPointSpan) {
+            $sliderMilestones[] = [
+                'id' => $subjectIsPointJourney ? 'subject_journey' : 'subject_event',
+                'absolute' => $sliderFractionalYear($span->start_year, $span->start_month, $span->start_day),
+                'relative' => 0,
+                'absoluteYear' => (int) $span->start_year,
+                'captionAbsolute' => $span->name,
+                'captionRelative' => $span->name,
+                'hint' => $subjectIsPointJourney
+                    ? $span->name.' started on '.$sliderDateLabel($span->start_year, $span->start_month, $span->start_day)
+                    : $span->name.' happened on '.$sliderDateLabel($span->start_year, $span->start_month, $span->start_day),
+            ];
+        } else {
+            $sliderMilestones[] = [
+                'id' => 'subject_birth',
+                'absolute' => $sliderFractionalYear($span->start_year, $span->start_month, $span->start_day),
+                'relative' => 0,
+                'absoluteYear' => (int) $span->start_year,
+                'captionAbsolute' => $subjectIsJourney ? 'Started' : 'Born',
+                'captionRelative' => (string) $span->start_year,
+                'hint' => $subjectIsJourney
+                    ? $span->name.' started on '.$sliderDateLabel($span->start_year, $span->start_month, $span->start_day)
+                    : $span->name.' was born on '.$sliderDateLabel($span->start_year, $span->start_month, $span->start_day),
+            ];
+        }
     }
 
-    if ($span && $span->end_year && $span->start_year) {
+    if ($span && $span->end_year && $span->start_year && ! $subjectIsPointSpan) {
         $subjectEnd = $span->getExpandedEndDate();
         if ($subjectEnd && $subjectEnd->lte(now())) {
             $sliderMilestones[] = [
@@ -73,9 +96,11 @@
                     $span->end_day
                 ),
                 'absoluteYear' => (int) $span->end_year,
-                'captionAbsolute' => 'Died',
+                'captionAbsolute' => $subjectIsJourney ? 'Ended' : 'Died',
                 'captionRelative' => (string) $span->end_year,
-                'hint' => $span->name.' died on '.$sliderDateLabel($span->end_year, $span->end_month, $span->end_day),
+                'hint' => $subjectIsJourney
+                    ? $span->name.' ended on '.$sliderDateLabel($span->end_year, $span->end_month, $span->end_day)
+                    : $span->name.' died on '.$sliderDateLabel($span->end_year, $span->end_month, $span->end_day),
             ];
         }
     }
@@ -226,7 +251,7 @@
                         'viewer_at_subject_death_age',
                         $whenViewerAtDeathAge,
                         $subjectAgeAtDeath['years'],
-                        'On '.$whenViewerAtDeathAge->format('j M Y').' you '.$deathAgeVerb.' the age '.$span->name.' was when they died'
+                        'On '.$whenViewerAtDeathAge->format('j M Y').' you '.$deathAgeVerb.' the age '.$span->name.' was when '.($subjectIsJourney ? 'it ended' : 'they died')
                     );
                 }
             }
@@ -378,6 +403,7 @@
         var timeTravelDate = @json($timeTravelDate);
         var serverToday = @json(['year' => now()->year, 'month' => now()->month, 'day' => now()->day]);
         var spanName = @json($span->name ?? 'Unknown');
+        var currentSpanTypeId = @json($span->type_id);
         var sliderMilestones = @json($sliderMilestones);
 
         var tooltipLocked = false;
@@ -536,9 +562,37 @@
                 'residence': '#007bff', 'employment': '#28a745', 'education': '#ffc107', 'membership': '#dc3545',
                 'family': '#6f42c1', 'relationship': '#fd7e14', 'travel': '#20c997', 'participation': '#e83e8c',
                 'ownership': '#6c757d', 'created': '#17a2b8', 'features': '#17a2b8', 'contains': '#6610f2', 'has_role': '#fd7e14',
-                'at_organisation': '#20c997', 'life': '#000000'
+                'at_organisation': '#20c997', 'life': '#000000', 'event': '#17596d', 'journey': '#0e7490'
             };
             return fallbackColors[typeId] || '#6c757d';
+        }
+
+        function timelineSpanTypeId(timeline, timelineSpan) {
+            if (timelineSpan && timelineSpan.type_id) return timelineSpan.type_id;
+            if (timeline && timeline.isCurrentSpan) return currentSpanTypeId;
+            return null;
+        }
+
+        function lifeBarAppearance(timeline, timelineSpan, hasConnections) {
+            var spanTypeId = timelineSpanTypeId(timeline, timelineSpan);
+            if (spanTypeId === 'event' || spanTypeId === 'journey') {
+                var spanColour = getConnectionColor(spanTypeId);
+                return {
+                    fill: spanColour,
+                    stroke: spanColour,
+                    strokeWidth: 1,
+                    opacity: 0.95,
+                    minWidth: 3
+                };
+            }
+
+            return {
+                fill: '#000000',
+                stroke: 'white',
+                strokeWidth: hasConnections ? 2 : 3,
+                opacity: hasConnections ? 0.3 : 0.7,
+                minWidth: 2
+            };
         }
 
         function fractionalYear(year, month, day) {
@@ -548,6 +602,81 @@
             var leap = (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
             var length = leap ? 366 : 365;
             return year + (index / length);
+        }
+
+        function fractionalYearToEnd(year, month, day) {
+            if (!year) return null;
+            if (!month) return fractionalYear(year, 12, 31);
+            if (!day) {
+                var lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+                return fractionalYear(year, month, lastDay);
+            }
+            return fractionalYear(year, month, day);
+        }
+
+        function sameCalendarDate(startYear, startMonth, startDay, endYear, endMonth, endDay) {
+            return !!startYear && !!endYear
+                && Number(startYear) === Number(endYear)
+                && Number(startMonth || 0) === Number(endMonth || 0)
+                && Number(startDay || 0) === Number(endDay || 0);
+        }
+
+        function isPointEventSpan(timeline, timelineSpan) {
+            return timelineSpanTypeId(timeline, timelineSpan) === 'event'
+                && sameCalendarDate(
+                    timelineSpan.start_year,
+                    timelineSpan.start_month,
+                    timelineSpan.start_day,
+                    timelineSpan.end_year,
+                    timelineSpan.end_month,
+                    timelineSpan.end_day
+                )
+                && timelineSpan.start_month
+                && timelineSpan.start_day;
+        }
+
+        function isPointConnection(connection) {
+            if (!connection || !connection.start_year) return false;
+            if (connection.type_id === 'ended' || connection.type_id === 'started') return true;
+            return sameCalendarDate(
+                connection.start_year,
+                connection.start_month,
+                connection.start_day,
+                connection.end_year,
+                connection.end_month,
+                connection.end_day
+            ) && connection.start_month && connection.start_day;
+        }
+
+        function spanStartValue(span, mode) {
+            if (!span || !span.start_year) return null;
+            if (mode === 'absolute') {
+                return fractionalYear(span.start_year, span.start_month, span.start_day);
+            }
+            return 0;
+        }
+
+        function spanEndValue(span, mode) {
+            if (!span || !span.start_year) return null;
+            var endAbsolute = span.end_year
+                ? fractionalYearToEnd(span.end_year, span.end_month, span.end_day)
+                : calendarTodayValue();
+            if (mode === 'absolute') return endAbsolute;
+            return endAbsolute - fractionalYear(span.start_year, span.start_month, span.start_day);
+        }
+
+        function connectionStartValue(connection, timelineSpan, mode) {
+            var startAbsolute = fractionalYear(connection.start_year, connection.start_month, connection.start_day);
+            if (mode === 'absolute') return startAbsolute;
+            return startAbsolute - fractionalYear(timelineSpan.start_year, timelineSpan.start_month, timelineSpan.start_day);
+        }
+
+        function connectionEndValue(connection, timelineSpan, mode) {
+            var endAbsolute = connection.end_year
+                ? fractionalYearToEnd(connection.end_year, connection.end_month, connection.end_day)
+                : calendarTodayValue();
+            if (mode === 'absolute') return endAbsolute;
+            return endAbsolute - fractionalYear(timelineSpan.start_year, timelineSpan.start_month, timelineSpan.start_day);
         }
 
         function calendarTodayValue() {
@@ -1697,7 +1826,7 @@
 
             clearTimeout(eventsOverlayDebounceTimer);
             eventsOverlayDebounceTimer = setTimeout(function() {
-                var url = '/api/spans/' + spanId + '/context-overlay-events?start_year=' + startYear + '&end_year=' + endYear;
+                var url = '/api/spans/' + spanId + '/context-overlay-events?start_year=' + startYear + '&end_year=' + endYear + '&v=2';
                 fetchJsonOrFallback(url, {
                     start_year: startYear,
                     end_year: endYear,
@@ -1913,6 +2042,11 @@
                 return timeRange.start + (x - margin.left) / contentWidth * yearSpan;
             }
 
+            function hoverYearAt(x) {
+                var value = valueForX(x);
+                return mode === 'relative' ? Math.round(value) : Math.floor(value);
+            }
+
             visibleTimelineData.forEach(function(timeline, index) {
                 var swimlaneY = margin.top + (index + contextLaneCount) * (swimlaneHeight + swimlaneSpacing);
                 var isCurrentSpan = timeline.isCurrentSpan;
@@ -1933,45 +2067,54 @@
                 }));
 
                 if (timelineSpan && timelineSpan.start_year) {
-                    var lifeStart = mode === 'absolute'
-                        ? fractionalYear(timelineSpan.start_year, timelineSpan.start_month, timelineSpan.start_day)
-                        : 0;
-                    var lifeEnd = mode === 'absolute'
-                        ? (timelineSpan.end_year
-                            ? fractionalYear(timelineSpan.end_year, timelineSpan.end_month, timelineSpan.end_day)
-                            : calendarTodayValue())
-                        : (timelineSpan.end_year ? timelineSpan.end_year - timelineSpan.start_year : new Date().getFullYear() - timelineSpan.start_year);
+                    var lifeStart = spanStartValue(timelineSpan, mode);
+                    var lifeEnd = spanEndValue(timelineSpan, mode);
                     var hasConnections = timeline.timeline.connections && timeline.timeline.connections.length > 0;
+                    var lifeStyle = lifeBarAppearance(timeline, timelineSpan, hasConnections);
+                    var lifeShape;
 
-                    var lifeRect = new Konva.Rect({
-                        x: xForValue(lifeStart),
-                        y: swimlaneY + 2,
-                        width: Math.max(2, xForValue(lifeEnd) - xForValue(lifeStart)),
-                        height: swimlaneHeight - 4,
-                        fill: '#000000',
-                        stroke: 'white',
-                        strokeWidth: hasConnections ? 2 : 3,
-                        cornerRadius: 2,
-                        opacity: hasConnections ? 0.3 : 0.7,
-                        listening: true
-                    });
-                    lifeRect.setAttr('timelineData', { timeline: timeline, timelineSpan: timelineSpan, isCurrentSpan: isCurrentSpan, mode: mode });
-                    lifeRect.on('mouseenter mousemove', function(evt) {
+                    if (isPointEventSpan(timeline, timelineSpan)) {
+                        var eventX = xForValue(lifeStart);
+                        lifeShape = new Konva.Line({
+                            points: [eventX, swimlaneY + 2, eventX, swimlaneY + swimlaneHeight - 2],
+                            stroke: lifeStyle.stroke,
+                            strokeWidth: 3,
+                            opacity: lifeStyle.opacity,
+                            lineCap: 'round',
+                            listening: true,
+                            hitStrokeWidth: 10
+                        });
+                    } else {
+                        lifeShape = new Konva.Rect({
+                            x: xForValue(lifeStart),
+                            y: swimlaneY + 2,
+                            width: Math.max(lifeStyle.minWidth, xForValue(lifeEnd) - xForValue(lifeStart)),
+                            height: swimlaneHeight - 4,
+                            fill: lifeStyle.fill,
+                            stroke: lifeStyle.stroke,
+                            strokeWidth: lifeStyle.strokeWidth,
+                            cornerRadius: 2,
+                            opacity: lifeStyle.opacity,
+                            listening: true
+                        });
+                    }
+                    lifeShape.setAttr('timelineData', { timeline: timeline, timelineSpan: timelineSpan, isCurrentSpan: isCurrentSpan, mode: mode });
+                    lifeShape.on('mouseenter mousemove', function(evt) {
                         if (!tooltipLocked) {
                             var pos = stage.getPointerPosition();
                             if (!pos) return;
-                            var hoverYear = Math.round(valueForX(pos.x));
+                            var hoverYear = hoverYearAt(pos.x);
                             var html = mode === 'relative' ? '<strong>At age ' + hoverYear + '</strong>' : '<strong>In ' + hoverYear + '</strong>';
                             var acts = findActivitiesAtTime(hoverYear, timelineData, timeline.name, mode);
                             if (acts.length > 0) html += '<br/><br/>' + formatActivitiesWithDividers(acts, mode, hoverYear);
                             showTooltip(html, evt.evt);
                         }
                     });
-                    lifeRect.on('mouseout', function() { if (!tooltipLocked) hideTooltip(); });
-                    lifeRect.on('click', function(evt) {
+                    lifeShape.on('mouseout', function() { if (!tooltipLocked) hideTooltip(); });
+                    lifeShape.on('click', function(evt) {
                         var pos = stage.getPointerPosition();
                         if (!pos) return;
-                        var hoverYear = Math.round(valueForX(pos.x));
+                        var hoverYear = hoverYearAt(pos.x);
                         lockTooltip(evt.evt, function() {
                             var html = mode === 'relative' ? '<strong>At age ' + hoverYear + '</strong>' : '<strong>In ' + hoverYear + '</strong>';
                             var acts = findActivitiesAtTime(hoverYear, timelineData, timeline.name, mode);
@@ -1979,7 +2122,7 @@
                             return html;
                         });
                     });
-                    barLayer.add(lifeRect);
+                    barLayer.add(lifeShape);
                 }
 
                 if (timeline.timeline && timeline.timeline.connections) {
@@ -1988,10 +2131,90 @@
                         .forEach(function(connection) {
                             if (!timelineSpan || !timelineSpan.start_year) return;
                             var connType = connection.type_id;
-                            if (pointWorkKind(connection)) {
-                                var connStart = mode === 'absolute'
-                                    ? fractionalYear(connection.start_year, connection.start_month, connection.start_day)
-                                    : connection.start_year - timelineSpan.start_year;
+                            if (isCurrentSpan && isPointEventSpan(timeline, timelineSpan) && (connType === 'ended' || connType === 'started')) {
+                                return;
+                            }
+                            if (connection.unfinished) {
+                                var unfinishedStart = connectionStartValue(connection, timelineSpan, mode);
+                                var unfinishedEnd = connectionEndValue(connection, timelineSpan, mode);
+                                var unfinishedBar = new Konva.Rect({
+                                    x: xForValue(unfinishedStart),
+                                    y: swimlaneY + 4,
+                                    width: Math.max(8, xForValue(unfinishedEnd) - xForValue(unfinishedStart)),
+                                    height: swimlaneHeight - 8,
+                                    fill: getConnectionColor(connType),
+                                    stroke: getConnectionColor(connType),
+                                    strokeWidth: 1,
+                                    dash: [4, 3],
+                                    cornerRadius: 2,
+                                    opacity: 0.28,
+                                    listening: true
+                                });
+                                unfinishedBar.setAttr('connectionData', { connection: connection, timeline: timeline, isCurrentSpan: isCurrentSpan, mode: mode, isDuring: false });
+                                unfinishedBar.on('mouseenter mousemove', function(evt) {
+                                    emphasiseSpanShape(unfinishedBar);
+                                    if (!tooltipLocked) {
+                                        var pos = stage.getPointerPosition();
+                                        var hoverYear = hoverYearAt(pos ? pos.x : 0);
+                                        var html = showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, false);
+                                        showTooltip(html, evt.evt);
+                                    }
+                                });
+                                unfinishedBar.on('mouseout', function() {
+                                    restoreSpanShape(unfinishedBar);
+                                    if (!tooltipLocked) hideTooltip();
+                                });
+                                unfinishedBar.on('click', function(evt) {
+                                    var pos = stage.getPointerPosition();
+                                    var hoverYear = hoverYearAt(pos ? pos.x : 0);
+                                    lockTooltip(evt.evt, function() {
+                                        return showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, false);
+                                    });
+                                });
+                                barLayer.add(unfinishedBar);
+
+                                var knownConnection = {
+                                    start_year: connection.known_year || connection.start_year,
+                                    start_month: connection.known_month || connection.start_month,
+                                    start_day: connection.known_day || connection.start_day
+                                };
+                                var knownX = xForValue(connectionStartValue(knownConnection, timelineSpan, mode));
+                                var knownMark = new Konva.Circle({
+                                    x: knownX,
+                                    y: swimlaneY + swimlaneHeight / 2,
+                                    radius: 4,
+                                    fill: getConnectionColor(connType),
+                                    stroke: 'white',
+                                    strokeWidth: 1,
+                                    opacity: 0.9,
+                                    listening: true
+                                });
+                                knownMark.setAttr('connectionData', { connection: connection, timeline: timeline, isCurrentSpan: isCurrentSpan, mode: mode, isDuring: false });
+                                knownMark.on('mouseenter mousemove', function(evt) {
+                                    emphasiseSpanShape(knownMark);
+                                    if (!tooltipLocked) {
+                                        var pos = stage.getPointerPosition();
+                                        var hoverYear = hoverYearAt(pos ? pos.x : 0);
+                                        var html = showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, false);
+                                        showTooltip(html, evt.evt);
+                                    }
+                                });
+                                knownMark.on('mouseout', function() {
+                                    restoreSpanShape(knownMark);
+                                    if (!tooltipLocked) hideTooltip();
+                                });
+                                knownMark.on('click', function(evt) {
+                                    var pos = stage.getPointerPosition();
+                                    var hoverYear = hoverYearAt(pos ? pos.x : 0);
+                                    lockTooltip(evt.evt, function() {
+                                        return showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, false);
+                                    });
+                                });
+                                barLayer.add(knownMark);
+                                return;
+                            }
+                            if (pointWorkKind(connection) || isPointConnection(connection)) {
+                                var connStart = connectionStartValue(connection, timelineSpan, mode);
                                 var x = xForValue(connStart);
                                 var line = new Konva.Line({
                                     points: [x, swimlaneY, x, swimlaneY + swimlaneHeight],
@@ -2005,7 +2228,7 @@
                                     emphasiseSpanShape(line);
                                     if (!tooltipLocked) {
                                         var pos = stage.getPointerPosition();
-                                        var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                                        var hoverYear = hoverYearAt(pos ? pos.x : 0);
                                         var html = showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, false);
                                         showTooltip(html, evt.evt);
                                     }
@@ -2016,7 +2239,7 @@
                                 });
                                 line.on('click', function(evt) {
                                     var pos = stage.getPointerPosition();
-                                    var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                                    var hoverYear = hoverYearAt(pos ? pos.x : 0);
                                     lockTooltip(evt.evt, function() {
                                         return showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, false);
                                     });
@@ -2037,7 +2260,7 @@
                                     emphasiseSpanShape(circle);
                                     if (!tooltipLocked) {
                                         var pos = stage.getPointerPosition();
-                                        var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                                        var hoverYear = hoverYearAt(pos ? pos.x : 0);
                                         var html = showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, false);
                                         showTooltip(html, evt.evt);
                                     }
@@ -2048,17 +2271,15 @@
                                 });
                                 circle.on('click', function(evt) {
                                     var pos = stage.getPointerPosition();
-                                    var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                                    var hoverYear = hoverYearAt(pos ? pos.x : 0);
                                     lockTooltip(evt.evt, function() {
                                         return showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, false);
                                     });
                                 });
                                 barLayer.add(circle);
                             } else {
-                                var connStart = mode === 'absolute' ? connection.start_year : connection.start_year - timelineSpan.start_year;
-                                var connEnd = mode === 'absolute'
-                                    ? (connection.end_year || calendarTodayValue())
-                                    : (connection.end_year ? connection.end_year - timelineSpan.start_year : new Date().getFullYear() - timelineSpan.start_year);
+                                var connStart = connectionStartValue(connection, timelineSpan, mode);
+                                var connEnd = connectionEndValue(connection, timelineSpan, mode);
                                 var barWidth = Math.max(1, xForValue(connEnd) - xForValue(connStart));
                                 var bar = new Konva.Rect({
                                     x: xForValue(connStart),
@@ -2077,7 +2298,7 @@
                                     emphasiseSpanShape(bar);
                                     if (!tooltipLocked) {
                                         var pos = stage.getPointerPosition();
-                                        var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                                        var hoverYear = hoverYearAt(pos ? pos.x : 0);
                                         var html = showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, false);
                                         showTooltip(html, evt.evt);
                                     }
@@ -2088,7 +2309,7 @@
                                 });
                                 bar.on('click', function(evt) {
                                     var pos = stage.getPointerPosition();
-                                    var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                                    var hoverYear = hoverYearAt(pos ? pos.x : 0);
                                     lockTooltip(evt.evt, function() {
                                         return showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, false);
                                     });
@@ -2103,10 +2324,8 @@
                     if (occupancies.length > 0 && timelineSpan) {
                         var baseYear = timelineSpan.start_year || Math.min.apply(null, occupancies.map(function(o) { return o.start_year; }));
                         occupancies.forEach(function(connection) {
-                            var connStart = mode === 'absolute' ? connection.start_year : connection.start_year - baseYear;
-                            var connEnd = mode === 'absolute'
-                                ? (connection.end_year || calendarTodayValue())
-                                : (connection.end_year ? connection.end_year - baseYear : new Date().getFullYear() - baseYear);
+                            var connStart = connectionStartValue(connection, timelineSpan, mode);
+                            var connEnd = connectionEndValue(connection, timelineSpan, mode);
                             var barWidth = Math.max(1, xForValue(connEnd) - xForValue(connStart));
                             var bar = new Konva.Rect({
                                 x: xForValue(connStart),
@@ -2125,7 +2344,7 @@
                                 emphasiseSpanShape(bar);
                                 if (!tooltipLocked) {
                                     var pos = stage.getPointerPosition();
-                                    var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                                    var hoverYear = hoverYearAt(pos ? pos.x : 0);
                                     var html = showTooltipContent(evt.evt, [connection], timeline.name, true, hoverYear, mode, false);
                                     showTooltip(html, evt.evt);
                                 }
@@ -2136,7 +2355,7 @@
                             });
                             bar.on('click', function(evt) {
                                 var pos = stage.getPointerPosition();
-                                var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                                var hoverYear = hoverYearAt(pos ? pos.x : 0);
                                 lockTooltip(evt.evt, function() {
                                     return showTooltipContent(evt.evt, [connection], timeline.name, true, hoverYear, mode, false);
                                 });
@@ -2150,10 +2369,8 @@
                     timeline.duringConnections
                         .filter(function(c) { return shouldShowConnection(c.type_id); })
                         .forEach(function(connection) {
-                            var connStart = mode === 'absolute' ? connection.start_year : connection.start_year - timelineSpan.start_year;
-                            var connEnd = mode === 'absolute'
-                                ? (connection.end_year || calendarTodayValue())
-                                : (connection.end_year ? connection.end_year - timelineSpan.start_year : new Date().getFullYear() - timelineSpan.start_year);
+                            var connStart = connectionStartValue(connection, timelineSpan, mode);
+                            var connEnd = connectionEndValue(connection, timelineSpan, mode);
                             var barWidth = Math.max(1, xForValue(connEnd) - xForValue(connStart));
                             var bar = new Konva.Rect({
                                 x: xForValue(connStart),
@@ -2172,7 +2389,7 @@
                                 emphasiseSpanShape(bar);
                                 if (!tooltipLocked) {
                                     var pos = stage.getPointerPosition();
-                                    var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                                    var hoverYear = hoverYearAt(pos ? pos.x : 0);
                                     var html = showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, true);
                                     showTooltip(html, evt.evt);
                                 }
@@ -2183,7 +2400,7 @@
                             });
                             bar.on('click', function(evt) {
                                 var pos = stage.getPointerPosition();
-                                var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                                var hoverYear = hoverYearAt(pos ? pos.x : 0);
                                 lockTooltip(evt.evt, function() {
                                     return showTooltipContent(evt.evt, [connection], timeline.name, isCurrentSpan, hoverYear, mode, true);
                                 });
@@ -2263,7 +2480,7 @@
                     emphasiseSpanShape(shape);
                     if (tooltipLocked) return;
                     var pos = stage.getPointerPosition();
-                    var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                    var hoverYear = hoverYearAt(pos ? pos.x : 0);
                     var html = mode === 'relative'
                         ? '<strong>At age ' + hoverYear + '</strong>'
                         : '<strong>In ' + hoverYear + '</strong>';
@@ -2282,7 +2499,7 @@
                 shape.on('click', function(evt) {
                     if (tooltipLocked) return;
                     var pos = stage.getPointerPosition();
-                    var hoverYear = Math.round(valueForX(pos ? pos.x : 0));
+                    var hoverYear = hoverYearAt(pos ? pos.x : 0);
                     lockTooltip(evt.evt, function() {
                         var html = mode === 'relative'
                             ? '<strong>At age ' + hoverYear + '</strong>'
@@ -2340,21 +2557,21 @@
                 }
 
                 eventsBars.forEach(function(eventBar) {
-                    var startYear = Math.max(
-                        leaderClipRange ? leaderClipRange.start : timeRange.start,
-                        eventBar.start_year
-                    );
-                    var endYear = Math.min(
-                        leaderClipRange ? leaderClipRange.end : timeRange.end,
-                        eventBar.end_year || calendarTodayValue()
-                    );
-                    if (endYear < startYear) return;
+                    var startValue = fractionalYear(eventBar.start_year, eventBar.start_month, eventBar.start_day);
+                    var endValue = eventBar.end_year
+                        ? fractionalYearToEnd(eventBar.end_year, eventBar.end_month, eventBar.end_day)
+                        : calendarTodayValue();
+                    var clipStart = leaderClipRange ? leaderClipRange.start : timeRange.start;
+                    var clipEnd = leaderClipRange ? leaderClipRange.end : timeRange.end;
+                    startValue = Math.max(clipStart, startValue);
+                    endValue = Math.min(clipEnd, endValue);
+                    if (endValue < startValue) return;
 
                     var centreY = eventsSwimlaneY + swimlaneHeight / 2;
                     var eventId = eventBar.event_id;
 
                     if (eventBar.is_short) {
-                        var centreX = xForValue((startYear + endYear) / 2);
+                        var centreX = xForValue((startValue + endValue) / 2);
                         var diamondSize = 6;
                         var diamond = new Konva.Line({
                             points: [
@@ -2385,9 +2602,9 @@
                         barLayer.add(diamond);
                     } else {
                         var rect = new Konva.Rect({
-                            x: xForValue(startYear),
+                            x: xForValue(startValue),
                             y: eventsSwimlaneY + 2,
-                            width: Math.max(1, xForValue(endYear) - xForValue(startYear)),
+                            width: Math.max(1, xForValue(endValue) - xForValue(startValue)),
                             height: swimlaneHeight - 4,
                             fill: contextOverlayBarColour,
                             stroke: 'white',
@@ -2618,7 +2835,7 @@
                     return;
                 }
 
-                var hoverYear = Math.round(valueForX(pointer.x));
+                var hoverYear = hoverYearAt(pointer.x);
                 showTimelineAreaTooltip(evt.evt, hoverYear);
             });
 
@@ -2638,7 +2855,7 @@
                 if (pointer.x < margin.left || pointer.x > (width - margin.right)) return;
                 if (pointer.y < timelineTopY || pointer.y > timelineBottomY) return;
 
-                var hoverYear = Math.round(valueForX(pointer.x));
+                var hoverYear = hoverYearAt(pointer.x);
                 lockTooltip(evt.evt, function() {
                     var tooltipContent = mode === 'relative'
                         ? '<strong>At age ' + hoverYear + '</strong>'

@@ -91,4 +91,43 @@ class TimelineApiTest extends TestCase
         $this->assertEquals('city', $placeConnection['target_metadata']['subtype']);
         $this->assertEquals('Test Country', $placeConnection['target_metadata']['country']);
     }
+
+    public function test_context_overlay_events_include_month_and_day()
+    {
+        $person = Span::factory()->create([
+            'type_id' => 'person',
+            'access_level' => 'public',
+            'name' => 'John Fitzgerald Kennedy',
+            'start_year' => 1917,
+            'start_month' => 5,
+            'start_day' => 29,
+            'end_year' => 1963,
+            'end_month' => 11,
+            'end_day' => 22,
+        ]);
+        $event = Span::factory()->create([
+            'type_id' => 'event',
+            'access_level' => 'public',
+            'name' => 'Assassination of JFK',
+            'start_year' => 1963,
+            'start_month' => 11,
+            'start_day' => 22,
+            'end_year' => 1963,
+            'end_month' => 11,
+            'end_day' => 22,
+        ]);
+
+        $response = $this->getJson('/api/spans/'.$person->id.'/context-overlay-events?start_year=1960&end_year=1965');
+
+        $response->assertOk();
+        $bar = collect($response->json('bars'))->firstWhere('event_id', $event->id);
+        $this->assertNotNull($bar);
+        $this->assertSame(1963, $bar['start_year']);
+        $this->assertSame(11, $bar['start_month']);
+        $this->assertSame(22, $bar['start_day']);
+        $this->assertSame(1963, $bar['end_year']);
+        $this->assertSame(11, $bar['end_month']);
+        $this->assertSame(22, $bar['end_day']);
+        $this->assertTrue($bar['is_short']);
+    }
 } 

@@ -445,7 +445,7 @@ class SpanSearchController extends Controller
             ], 422);
         }
 
-        $cacheKey = "timeline_context_events_{$span->id}_{$startYear}_{$endYear}_".($user?->id ?? 'guest');
+        $cacheKey = "timeline_context_events_v2_{$span->id}_{$startYear}_{$endYear}_".($user?->id ?? 'guest');
 
         $data = Cache::remember($cacheKey, 300, function () use ($startYear, $endYear, $user) {
             $query = Span::query()
@@ -470,7 +470,11 @@ class SpanSearchController extends Controller
                     'event_id' => $s->id,
                     'event_name' => $s->name,
                     'start_year' => (int) $s->start_year,
+                    'start_month' => $s->start_month,
+                    'start_day' => $s->start_day,
                     'end_year' => $endYear,
+                    'end_month' => $s->end_year ? $s->end_month : null,
+                    'end_day' => $s->end_year ? $s->end_day : null,
                     'is_short' => $isShort,
                 ];
             })->values()->all();

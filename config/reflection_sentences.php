@@ -90,6 +90,7 @@ return [
     'title_subject_ended' => '{name}\'s {ended_title}',
     'title_before_subject' => 'Before {name} {began}',
     'title_after_subject' => 'After {name} {ended}',
+    'title_after_same_day' => 'After {name}',
     'title_subject_at_your_age' => '{name} at your current age',
     'title_you_at_their_age' => 'You at {possessive} {phrase}',
     'title_you_and_subject' => 'You and {name} at this age',
@@ -102,8 +103,8 @@ return [
     // The span itself
     'subject_before_start' => 'This is {gap} before {subject} {began}.',
     'subject_after_end' => 'This is {gap} after {subject} {ended}.',
+    'subject_after_same_day' => 'This is {gap} after {subject}.',
     'subject_would_have_been' => 'They would have been {age} old.',
-    'subject_would_have_existed' => 'It would have existed for {years}.',
     'subject_started' => 'This is when {subject} {began}.',
     'subject_age' => 'This is when {subject} {age}.',
     'subject_existed' => '{subject} {age}.',

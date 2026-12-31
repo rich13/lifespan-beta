@@ -50,6 +50,7 @@ class SpanTimelineSeedServiceTest extends TestCase
         $seed = $service->seed($person, $connections, $duringRows);
 
         $this->assertSame($person->id, $seed['span']['span']['id']);
+        $this->assertSame('person', $seed['span']['span']['type_id']);
         $this->assertCount(1, $seed['span']['connections']);
         $this->assertSame($school->name, $seed['span']['connections'][0]['target_name']);
         $this->assertArrayNotHasKey('connection_span_id', $seed['span']['connections'][0]);
@@ -321,5 +322,151 @@ class SpanTimelineSeedServiceTest extends TestCase
         $this->assertSame(1979, $films[0]['end_year']);
         $this->assertSame('film', $films[0]['target_metadata']['subtype']);
         $this->assertNotContains('Portrait', array_column($seed['span']['connections'], 'target_name'));
+    }
+
+    public function test_seed_dates_undated_ended_connections_from_the_event(): void
+    {
+        $event = Span::factory()->create([
+            'type_id' => 'event',
+            'access_level' => 'public',
+            'name' => 'Assassination of JFK',
+            'start_year' => 1963,
+            'start_month' => 11,
+            'start_day' => 22,
+            'end_year' => 1963,
+            'end_month' => 11,
+            'end_day' => 22,
+        ]);
+        $person = Span::factory()->create([
+            'type_id' => 'person',
+            'access_level' => 'public',
+            'name' => 'John Fitzgerald Kennedy',
+            'start_year' => 1917,
+            'end_year' => 1963,
+        ]);
+        $ended = Connection::factory()->create([
+            'parent_id' => $event->id,
+            'child_id' => $person->id,
+            'type_id' => 'ended',
+        ]);
+        $this->clearConnectionDates($ended);
+
+        $ended->load(['child', 'parent', 'connectionSpan', 'type']);
+        $service = app(SpanTimelineSeedService::class);
+
+        $eventSeed = $service->seed(
+            $event,
+            new PrecomputedSpanConnections(collect([$ended]), collect())
+        );
+        $personSeed = $service->seed(
+            $person,
+            new PrecomputedSpanConnections(collect(), collect([$ended]))
+        );
+        $batchSeed = $service->seedsForSpans([$event, $person]);
+
+        $this->assertSame('event', $eventSeed['span']['span']['type_id']);
+        $this->assertSame('John Fitzgerald Kennedy', $eventSeed['span']['connections'][0]['target_name']);
+        $this->assertSame('ended', $eventSeed['span']['connections'][0]['type_id']);
+        $this->assertSame(1963, $eventSeed['span']['connections'][0]['start_year']);
+        $this->assertSame(11, $eventSeed['span']['connections'][0]['start_month']);
+        $this->assertSame(22, $eventSeed['span']['connections'][0]['start_day']);
+        $this->assertSame('Assassination of JFK', $personSeed['object_connections']['connections'][0]['target_name']);
+        $this->assertSame(1963, $personSeed['object_connections']['connections'][0]['start_year']);
+        $this->assertSame('John Fitzgerald Kennedy', $batchSeed[$event->id]['subject_connections']['connections'][0]['target_name']);
+        $this->assertSame(1963, $batchSeed[$person->id]['object_connections']['connections'][0]['end_year']);
+    }
+
+    public function test_seed_still_omits_undated_connections_that_are_not_ended_or_started(): void
+    {
+        $person = Span::factory()->create([
+            'type_id' => 'person',
+            'access_level' => 'public',
+            'name' => 'Ada Lovelace',
+            'start_year' => 1815,
+        ]);
+        $place = Span::factory()->create([
+            'type_id' => 'place',
+            'access_level' => 'public',
+            'name' => 'London',
+        ]);
+        $residence = Connection::factory()->create([
+            'parent_id' => $person->id,
+            'child_id' => $place->id,
+            'type_id' => 'residence',
+        ]);
+        $this->clearConnectionDates($residence);
+        $residence->load(['child', 'parent', 'connectionSpan', 'type']);
+
+        $seed = app(SpanTimelineSeedService::class)->seed(
+            $person,
+            new PrecomputedSpanConnections(collect([$residence]), collect())
+        );
+
+        $this->assertSame([], $seed['span']['connections']);
+        $this->assertSame([], app(SpanTimelineSeedService::class)->seedsForSpans([$person])[$person->id]['span']['connections']);
+    }
+
+    public function test_seed_includes_an_unfinished_echolocation_stay_on_the_known_day(): void
+    {
+        $person = Span::factory()->create([
+            'type_id' => 'person',
+            'access_level' => 'public',
+            'name' => 'Brandnew User',
+            'start_year' => 2000,
+            'start_month' => 2,
+            'start_day' => 13,
+        ]);
+        $place = Span::factory()->create([
+            'type_id' => 'place',
+            'access_level' => 'public',
+            'name' => '70 Edith Road',
+        ]);
+        $residence = Connection::factory()->create([
+            'parent_id' => $person->id,
+            'child_id' => $place->id,
+            'type_id' => 'residence',
+        ]);
+        $this->clearConnectionDates($residence);
+        DB::table('spans')->where('id', $residence->connection_span_id)->update([
+            'state' => 'placeholder',
+            'metadata' => json_encode([
+                'echolocation' => [
+                    'there' => [[
+                        'from' => '2021-04-26',
+                        'to' => '2021-04-26',
+                        'via' => 'moment',
+                    ]],
+                    'start' => null,
+                    'end' => null,
+                ],
+            ]),
+        ]);
+        $residence->unsetRelation('connectionSpan');
+        $residence->load(['child', 'parent', 'connectionSpan', 'type']);
+
+        $seed = app(SpanTimelineSeedService::class)->seedsForSpans([$person])[$person->id];
+        $stay = $seed['span']['connections'][0];
+
+        $this->assertSame('70 Edith Road', $stay['target_name']);
+        $this->assertTrue($stay['unfinished']);
+        $this->assertSame(2021, $stay['start_year']);
+        $this->assertSame(4, $stay['start_month']);
+        $this->assertSame(26, $stay['start_day']);
+        $this->assertSame(2021, $stay['known_year']);
+        $this->assertSame(4, $stay['known_month']);
+        $this->assertSame(26, $stay['known_day']);
+    }
+
+    private function clearConnectionDates(Connection $connection): void
+    {
+        DB::table('spans')->where('id', $connection->connection_span_id)->update([
+            'start_year' => null,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+        ]);
+        $connection->unsetRelation('connectionSpan');
     }
 }

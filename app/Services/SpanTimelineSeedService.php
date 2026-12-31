@@ -27,6 +27,7 @@ class SpanTimelineSeedService
         $spanPayload = [
             'id' => $span->id,
             'name' => $span->name,
+            'type_id' => $span->type_id,
             'start_year' => $span->start_year,
             'start_month' => $span->start_month,
             'start_day' => $span->start_day,
@@ -247,19 +248,17 @@ class SpanTimelineSeedService
         $with = $this->timelineEagerLoads();
 
         $parentConnections = $this->constrainRelatedSpanAccess(
-            Connection::whereIn('parent_id', $spanIds)
-                ->whereNotNull('connection_span_id')
-                ->whereHas('connectionSpan', fn ($query) => $query->whereNotNull('start_year'))
-                ->with($with),
+            $this->constrainToTimelineConnections(
+                Connection::whereIn('parent_id', $spanIds)->with($with)
+            ),
             'child',
             $user
         )->get()->groupBy('parent_id');
 
         $childConnections = $this->constrainRelatedSpanAccess(
-            Connection::whereIn('child_id', $spanIds)
-                ->whereNotNull('connection_span_id')
-                ->whereHas('connectionSpan', fn ($query) => $query->whereNotNull('start_year'))
-                ->with($with),
+            $this->constrainToTimelineConnections(
+                Connection::whereIn('child_id', $spanIds)->with($with)
+            ),
             'parent',
             $user
         )->get()->groupBy('child_id');
@@ -385,7 +384,8 @@ class SpanTimelineSeedService
     {
         $connectionSpan = $connection->connectionSpan;
         $target = $connection->child;
-        if (! $connectionSpan || $connectionSpan->start_year === null || ! $target) {
+        $dates = $this->timelineDatesForConnection($connection);
+        if (! $connectionSpan || $dates === null || ! $target) {
             return null;
         }
 
@@ -402,14 +402,15 @@ class SpanTimelineSeedService
             'target_type' => $target->type_id,
             'target_metadata' => $target->metadata ?? [],
             'target_accessible' => true,
-            'start_year' => $connectionSpan->start_year,
-            'start_month' => $connectionSpan->start_month,
-            'start_day' => $connectionSpan->start_day,
-            'end_year' => $connectionSpan->end_year,
-            'end_month' => $connectionSpan->end_month,
-            'end_day' => $connectionSpan->end_day,
+            'start_year' => $dates['start_year'],
+            'start_month' => $dates['start_month'],
+            'start_day' => $dates['start_day'],
+            'end_year' => $dates['end_year'],
+            'end_month' => $dates['end_month'],
+            'end_day' => $dates['end_day'],
             'metadata' => $connection->metadata ?? [],
             'connection_span_id' => $connectionSpan->id,
+            ...$this->unfinishedStayFields($connection),
         ];
     }
 
@@ -420,7 +421,8 @@ class SpanTimelineSeedService
     {
         $connectionSpan = $connection->connectionSpan;
         $target = $connection->parent;
-        if (! $connectionSpan || $connectionSpan->start_year === null || ! $target) {
+        $dates = $this->timelineDatesForConnection($connection);
+        if (! $connectionSpan || $dates === null || ! $target) {
             return null;
         }
 
@@ -432,13 +434,104 @@ class SpanTimelineSeedService
             'target_id' => $target->id,
             'target_type' => $target->type_id,
             'target_metadata' => $target->metadata ?? [],
-            'start_year' => $connectionSpan->start_year,
-            'start_month' => $connectionSpan->start_month,
-            'start_day' => $connectionSpan->start_day,
-            'end_year' => $connectionSpan->end_year,
-            'end_month' => $connectionSpan->end_month,
-            'end_day' => $connectionSpan->end_day,
+            'start_year' => $dates['start_year'],
+            'start_month' => $dates['start_month'],
+            'start_day' => $dates['start_day'],
+            'end_year' => $dates['end_year'],
+            'end_month' => $dates['end_month'],
+            'end_day' => $dates['end_day'],
             'metadata' => $connection->metadata ?? [],
+            ...$this->unfinishedStayFields($connection),
+        ];
+    }
+
+    /**
+     * @return array{unfinished?: true, known_year?: int, known_month?: int, known_day?: int}
+     */
+    private function unfinishedStayFields(Connection $connection): array
+    {
+        $window = $connection->echolocationTimelineWindow();
+        if (! $window) {
+            return [];
+        }
+
+        return [
+            'unfinished' => true,
+            'known_year' => $window['known']->year,
+            'known_month' => $window['known']->month,
+            'known_day' => $window['known']->day,
+        ];
+    }
+
+    /**
+     * Timeline connections usually need their own start year. Ended and started
+     * links can inherit the event's dates when the connection span is undated.
+     */
+    private function constrainToTimelineConnections(Builder $query): Builder
+    {
+        return $query
+            ->whereNotNull('connection_span_id')
+            ->where(function ($query) {
+                $query->whereHas('connectionSpan', fn ($connectionSpan) => $connectionSpan->whereNotNull('start_year'))
+                    ->orWhere(function ($eventDated) {
+                        $eventDated->whereIn('type_id', ['ended', 'started'])
+                            ->whereHas('parent', fn ($parent) => $parent->whereNotNull('start_year'));
+                    })
+                    ->orWhere(function ($unfinishedStay) {
+                        $unfinishedStay->where('type_id', 'residence')
+                            ->whereHas('connectionSpan', function ($connectionSpan) {
+                                $connectionSpan->whereNull('start_year')
+                                    ->whereNotNull('metadata->echolocation');
+                            });
+                    });
+            });
+    }
+
+    /**
+     * @return array{start_year: mixed, start_month: mixed, start_day: mixed, end_year: mixed, end_month: mixed, end_day: mixed}|null
+     */
+    private function timelineDatesForConnection(Connection $connection): ?array
+    {
+        $connectionSpan = $connection->connectionSpan;
+        if ($connectionSpan && $connectionSpan->start_year !== null) {
+            return [
+                'start_year' => $connectionSpan->start_year,
+                'start_month' => $connectionSpan->start_month,
+                'start_day' => $connectionSpan->start_day,
+                'end_year' => $connectionSpan->end_year,
+                'end_month' => $connectionSpan->end_month,
+                'end_day' => $connectionSpan->end_day,
+            ];
+        }
+
+        $window = $connection->echolocationTimelineWindow();
+        if ($window) {
+            return [
+                'start_year' => $window['from']->year,
+                'start_month' => $window['from']->month,
+                'start_day' => $window['from']->day,
+                'end_year' => $window['to']->year,
+                'end_month' => $window['to']->month,
+                'end_day' => $window['to']->day,
+            ];
+        }
+
+        if (! in_array($connection->type_id, ['ended', 'started'], true)) {
+            return null;
+        }
+
+        $event = $connection->parent;
+        if (! $event || $event->start_year === null) {
+            return null;
+        }
+
+        return [
+            'start_year' => $event->start_year,
+            'start_month' => $event->start_month,
+            'start_day' => $event->start_day,
+            'end_year' => $event->end_year,
+            'end_month' => $event->end_month,
+            'end_day' => $event->end_day,
         ];
     }
 

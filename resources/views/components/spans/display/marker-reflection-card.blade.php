@@ -285,8 +285,8 @@
                 if (subject.type === 'band' || subject.type === 'organisation') return verbs.band || verbs.default || {};
                 if (subject.type === 'place') return verbs.place || verbs.default || {};
                 if (subject.type === 'event') return verbs.event || verbs.default || {};
-                if (subtype === 'book' || subtype === 'novel') return verbs.book || verbs.default || {};
-                if (subtype === 'album' || subtype === 'track' || subtype === 'film') return verbs.release || verbs.default || {};
+                if (subject.type === 'thing' && (subtype === 'book' || subtype === 'novel')) return verbs.book || verbs.default || {};
+                if (subject.type === 'thing' && (subtype === 'album' || subtype === 'track' || subtype === 'film')) return verbs.release || verbs.default || {};
                 return verbs.default || {};
             }
 
@@ -347,6 +347,10 @@
                 return person.death && compareDates(date, person.death) > 0;
             }
 
+            function sameDaySubject() {
+                return subject.death && sameDate(subject.birth, subject.death);
+            }
+
             function notYetBorn(person, date) {
                 return compareDates(date, person.birth) < 0;
             }
@@ -360,15 +364,22 @@
                     });
                 }
                 if (diedBefore(subject, date)) {
-                    return [
-                        say('subject_after_end', {
+                    var ended = sameDaySubject()
+                        ? say('subject_after_same_day', {
+                            gap: formatDuration(durationBetween(subject.death, date)),
+                            subject: subjectRef()
+                        })
+                        : say('subject_after_end', {
                             gap: formatDuration(durationBetween(subject.death, date)),
                             subject: subjectRef(),
                             ended: endedWords().verb
-                        }),
-                        creatureSubject()
-                            ? say('subject_would_have_been', { age: formatAge(durationBetween(subject.birth, date)) })
-                            : say('subject_would_have_existed', { years: completedYears(durationBetween(subject.birth, date)) })
+                        });
+                    if (!creatureSubject()) {
+                        return ended;
+                    }
+                    return [
+                        ended,
+                        say('subject_would_have_been', { age: formatAge(durationBetween(subject.birth, date)) })
                     ];
                 }
                 if (sameDate(date, subject.birth)) {
@@ -446,7 +457,11 @@
                 if (sameDate(date, viewer.birth)) return sayText('title_your_birth');
                 if (sameDate(date, today)) return sayText('title_now');
                 if (notYetBorn(subject, date)) return sayText('title_before_subject', { name: subject.name, began: beganWords().phrase });
-                if (diedBefore(subject, date)) return sayText('title_after_subject', { name: subject.name, ended: endedWords().verb });
+                if (diedBefore(subject, date)) {
+                    return sameDaySubject()
+                        ? sayText('title_after_same_day', { name: subject.name })
+                        : sayText('title_after_subject', { name: subject.name, ended: endedWords().verb });
+                }
                 if (notYetBorn(viewer, date)) return sayText('title_before_you');
                 if (diedBefore(viewer, date)) return sayText('title_after_you');
                 return sayText('title_at_this_date');
