@@ -208,4 +208,101 @@ class UserSwitcherTest extends TestCase
         $response->assertDontSee('Switch User');
         $response->assertDontSee('userSwitcherList');
     }
+
+    public function test_switched_unverified_user_can_switch_back_to_admin(): void
+    {
+        $this->enableUserSwitcher();
+
+        $admin = User::factory()->create([
+            'is_admin' => true,
+        ]);
+
+        $user = User::factory()->unverified()->create([
+            'is_admin' => false,
+        ]);
+
+        $this->actingAs($user);
+        session(['admin_user_id' => $admin->id]);
+
+        $response = $this->post('/admin/user-switcher/switch-back');
+
+        $response->assertRedirect();
+        $response->assertSessionMissing('admin_user_id');
+        $this->assertEquals($admin->id, auth()->id());
+    }
+
+    public function test_switched_unverified_user_can_sign_out(): void
+    {
+        $this->enableUserSwitcher();
+
+        $admin = User::factory()->create([
+            'is_admin' => true,
+        ]);
+
+        $user = User::factory()->unverified()->create([
+            'is_admin' => false,
+        ]);
+
+        $this->actingAs($user);
+        session(['admin_user_id' => $admin->id]);
+
+        $response = $this->post('/logout');
+
+        $response->assertRedirect('/');
+        $this->assertGuest();
+    }
+
+    public function test_switched_unverified_user_is_not_sent_to_email_verification(): void
+    {
+        $this->enableUserSwitcher();
+
+        $admin = User::factory()->create([
+            'is_admin' => true,
+        ]);
+
+        $user = User::factory()->unverified()->create([
+            'is_admin' => false,
+        ]);
+
+        $this->actingAs($user);
+        session(['admin_user_id' => $admin->id]);
+
+        $response = $this->get('/profile');
+
+        $response->assertOk();
+        $response->assertDontSee('Thanks for signing up!');
+    }
+
+    public function test_unverified_user_without_switcher_session_is_sent_to_email_verification(): void
+    {
+        $user = User::factory()->unverified()->create([
+            'is_admin' => false,
+        ]);
+
+        $response = $this->actingAs($user)->get('/profile');
+
+        $response->assertRedirect(route('verification.notice'));
+    }
+
+    public function test_email_verification_page_shows_switch_back_when_impersonating(): void
+    {
+        $this->enableUserSwitcher();
+
+        $admin = User::factory()->create([
+            'is_admin' => true,
+        ]);
+
+        $user = User::factory()->unverified()->create([
+            'is_admin' => false,
+        ]);
+
+        $this->actingAs($user);
+        session(['admin_user_id' => $admin->id]);
+
+        $response = $this->get('/email/verify');
+
+        $response->assertOk();
+        $response->assertSee('Switch Back to Admin');
+        $response->assertSee('Log Out');
+    }
 }

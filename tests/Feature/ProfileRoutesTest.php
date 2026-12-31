@@ -131,4 +131,16 @@ class ProfileRoutesTest extends TestCase
         $response->assertStatus(302);
         $response->assertRedirect('/');
     }
+
+    public function test_logout_works_when_authenticated_but_unverified(): void
+    {
+        $user = User::factory()->unverified()->create();
+
+        $response = $this->actingAs($user)
+            ->post('/logout');
+
+        $response->assertStatus(302);
+        $response->assertRedirect('/');
+        $this->assertGuest();
+    }
 } 

@@ -1210,7 +1210,6 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
         Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
         Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password.update');
         Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
-        Route::post('logout', [EmailFirstAuthController::class, 'destroy'])->name('logout');
 
         // Admin Mode Toggle routes - allows admins to see what normal users see
         Route::prefix('admin-mode')->name('admin-mode.')->group(function () {
@@ -2282,16 +2281,6 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
 
 
         });
-        
-        // User Switcher - moved outside admin middleware but still under auth
-        Route::middleware(['user.switcher'])->prefix('admin')->name('admin.')->group(function () {
-            Route::get('user-switcher/users', [App\Http\Controllers\Admin\UserSwitcherController::class, 'getUserList'])
-                ->name('user-switcher.users');
-            Route::post('user-switcher/switch/{userId}', [App\Http\Controllers\Admin\UserSwitcherController::class, 'switchToUser'])
-                ->name('user-switcher.switch');
-            Route::post('user-switcher/switch-back', [App\Http\Controllers\Admin\UserSwitcherController::class, 'switchBack'])
-                ->name('user-switcher.switch-back');
-        });
 
         // User's groups and note creation
         Route::get('/user/groups', function (Request $request) {
@@ -2467,8 +2456,6 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                 ], 500);
             }
         })->name('notes.create');
-
-        // User Switcher - moved outside admin middleware but still under auth
     });
 
     // Auth routes - Email First Flow
@@ -2593,6 +2580,10 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
 
     // Routes that require authentication (email verification routes don't need profile completion)
     Route::middleware('auth')->group(function () {
+        // Logout must work for unverified users; otherwise verified middleware
+        // traps the session on /email/verify with no way to sign out.
+        Route::post('logout', [EmailFirstAuthController::class, 'destroy'])->name('logout');
+
         Route::get('/email/verify', function () {
             return view('auth.verify-email');
         })->name('verification.notice');
@@ -2601,6 +2592,16 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
             $request->user()->sendEmailVerificationNotification();
             return back()->with('message', 'Verification link sent!');
         })->middleware('throttle:6,1')->name('verification.send');
+
+        // User switcher must stay reachable while impersonating unverified users.
+        Route::middleware(['user.switcher'])->prefix('admin')->name('admin.')->group(function () {
+            Route::get('user-switcher/users', [App\Http\Controllers\Admin\UserSwitcherController::class, 'getUserList'])
+                ->name('user-switcher.users');
+            Route::post('user-switcher/switch/{userId}', [App\Http\Controllers\Admin\UserSwitcherController::class, 'switchToUser'])
+                ->name('user-switcher.switch');
+            Route::post('user-switcher/switch-back', [App\Http\Controllers\Admin\UserSwitcherController::class, 'switchBack'])
+                ->name('user-switcher.switch-back');
+        });
     });
 
     // Timeline Viewer (requires profile completion)

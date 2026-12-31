@@ -35,5 +35,6 @@
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NOMINATIM_BASE_URL" value="https://nominatim.openstreetmap.org"/>
         <env name="WIKIMEDIA_IMPORT_ON_CREATE" value="false"/>
+        <env name="USER_SWITCHER_ENABLED" value="false"/>
     </php>
 </phpunit>
