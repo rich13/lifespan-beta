@@ -37,7 +37,9 @@ trait PostgresRefreshDatabase
             // We use a clean isolation approach instead of transactions for Postgres
             // This is more reliable than transactions which can cause issues with
             // certain operations in PostgreSQL
+            $this->snapshotReferenceTablesIfNeeded();
             $this->cleanTestTablesBeforeTest();
+            $this->restoreReferenceTables();
             RefreshDatabaseState::$lastCleanedClass = $currentTestClass;
             RefreshDatabaseState::$classSeeded = false; // Reset seeding flag for new class
         }
@@ -47,7 +49,7 @@ trait PostgresRefreshDatabase
 
     /**
      * Truncate fixture tables once per test class.
-     * Reference data from migrations is left in place.
+     * Snapshot tables and the live reference tables are kept for restore.
      *
      * @return void
      */
@@ -55,7 +57,13 @@ trait PostgresRefreshDatabase
     {
         \Log::debug('Cleaning tables for test isolation');
 
-        $skipTruncate = ['migrations', 'connection_types', 'span_types'];
+        $skipTruncate = [
+            'migrations',
+            'connection_types',
+            'span_types',
+            'connection_types_test_snapshot',
+            'span_types_test_snapshot',
+        ];
 
         $tables = \DB::select("SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'");
 
@@ -72,10 +80,41 @@ trait PostgresRefreshDatabase
         }
 
         // One statement, with triggers off so foreign keys between the truncated tables do not block it.
-        // Reference tables (span types, connection types) stay, so the migrations' catalogue is kept.
+        // Reference tables are restored from the migration snapshot after this truncate.
         \DB::statement('SET session_replication_role = replica');
         \DB::statement('TRUNCATE TABLE '.implode(', ', $names).' RESTART IDENTITY');
         \DB::statement('SET session_replication_role = DEFAULT');
+    }
+
+    /**
+     * Capture the migration catalogue once per process, before any test mutates it.
+     */
+    protected function snapshotReferenceTablesIfNeeded(): void
+    {
+        if (RefreshDatabaseState::$referenceSnapshotReady) {
+            return;
+        }
+
+        \DB::statement('DROP TABLE IF EXISTS connection_types_test_snapshot');
+        \DB::statement('CREATE TABLE connection_types_test_snapshot AS TABLE connection_types');
+        \DB::statement('DROP TABLE IF EXISTS span_types_test_snapshot');
+        \DB::statement('CREATE TABLE span_types_test_snapshot AS TABLE span_types');
+
+        RefreshDatabaseState::$referenceSnapshotReady = true;
+    }
+
+    /**
+     * Put span types and connection types back to the post-migration catalogue.
+     * Tests may updateOrCreate these rows; they must not leak into later classes.
+     */
+    protected function restoreReferenceTables(): void
+    {
+        // DELETE rather than TRUNCATE: Postgres refuses to truncate a table that
+        // another table still references, even when the referencing table is empty.
+        \DB::statement('DELETE FROM connection_types');
+        \DB::statement('DELETE FROM span_types');
+        \DB::statement('INSERT INTO connection_types SELECT * FROM connection_types_test_snapshot');
+        \DB::statement('INSERT INTO span_types SELECT * FROM span_types_test_snapshot');
     }
 
     /**
@@ -118,4 +157,11 @@ class RefreshDatabaseState
      * @var bool
      */
     public static $classSeeded = false;
+
+    /**
+     * Whether the post-migration span type and connection type catalogue has been snapshotted.
+     *
+     * @var bool
+     */
+    public static $referenceSnapshotReady = false;
 } 
