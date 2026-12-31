@@ -132,6 +132,10 @@ class AiYamlCreatorServiceTest extends TestCase
 
         $this->assertStringContainsString('person', $catalogue);
         $this->assertStringContainsString('thing', $catalogue);
+        $this->assertStringContainsString('project', $catalogue);
+        $this->assertStringContainsString('journey', $catalogue);
+        $this->assertStringContainsString('programme', $catalogue);
+        $this->assertStringContainsString('spaceflight', $catalogue);
         $this->assertStringContainsString('creative_work', $catalogue);
         $this->assertStringContainsString('span type `thing`', $catalogue);
     }
@@ -374,6 +378,65 @@ JSON;
         $this->assertSame('thing', $parsed['alternatives'][0]['type']);
     }
 
+    public function test_parse_identification_accepts_journey_and_project(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        $service = new AiYamlCreatorService();
+
+        $parsed = $service->parseIdentification(<<<'JSON'
+{
+  "suggestion": {
+    "name": "Apollo 11",
+    "type": "journey",
+    "summary": "A spaceflight",
+    "disambiguation": "the 1969 Moon landing mission"
+  },
+  "alternatives": [
+    {"name": "Apollo", "type": "project", "summary": "The programme", "disambiguation": "NASA's Apollo programme"}
+  ]
+}
+JSON);
+
+        $this->assertTrue($parsed['success']);
+        $this->assertSame('journey', $parsed['suggestion']['type']);
+        $this->assertSame('project', $parsed['alternatives'][0]['type']);
+    }
+
+    public function test_identify_prompt_lists_journey_and_project(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        $service = new AiYamlCreatorService();
+        $prompt = (new \ReflectionMethod(AiYamlCreatorService::class, 'buildIdentifyPrompt'))
+            ->invoke($service, 'Apollo 11', null);
+
+        $this->assertStringContainsString('journey', $prompt);
+        $this->assertStringContainsString('project', $prompt);
+        $this->assertStringContainsString('An organised effort towards a stated goal', $prompt);
+        $this->assertStringContainsString('Movement through a sequence of places over a bounded period', $prompt);
+        $this->assertStringContainsString('well-known namesakes', $prompt);
+    }
+
+    public function test_improve_prompts_use_the_disambiguation_hint_to_pin_the_namesake(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        $service = new AiYamlCreatorService();
+        $yaml = "name: Michael Collins\ntype: person\nstate: draft\n";
+        $hint = 'the Apollo 11 command module pilot';
+
+        foreach (['buildImprovePrompt', 'buildSchemaImprovePrompt', 'buildRelationshipImprovePrompt'] as $methodName) {
+            $prompt = (new \ReflectionMethod(AiYamlCreatorService::class, $methodName))
+                ->invoke($service, 'Michael Collins', $yaml, 'person', $hint, null);
+
+            $this->assertStringContainsString('disambiguation: ' . $hint, $prompt);
+            $this->assertStringContainsString('pins which namesake this span is', $prompt);
+            $this->assertStringContainsString('replace the conflicting facts with the hinted identity', $prompt);
+        }
+
+        $withoutHint = (new \ReflectionMethod(AiYamlCreatorService::class, 'buildRelationshipImprovePrompt'))
+            ->invoke($service, 'Michael Collins', $yaml, 'person', null, null);
+        $this->assertStringNotContainsString('pins which namesake this span is', $withoutHint);
+    }
+
     public function test_schema_guided_improvement_sends_the_live_schema_and_not_the_classic_prompt(): void
     {
         Config::set('services.anthropic.api_key', 'test-key');
@@ -441,6 +504,17 @@ JSON;
         $prompt = $service->relationshipSystemPrompt('thing');
 
         $this->assertStringContainsString('Here are the relationships you should respect.', $prompt);
+        $this->assertStringContainsString('Write description as one quoted string on a single line.', $prompt);
+        $this->assertStringContainsString('Incoming groups are as important as outgoing groups.', $prompt);
+        $this->assertStringContainsString('Do not leave a documented relationship only in the description.', $prompt);
+        $this->assertStringContainsString('Acting in, presenting, or appearing in a film, series, episode, play, or similar work is features.', $prompt);
+        $this->assertStringContainsString('connections.features:', $prompt);
+
+        $personPrompt = $service->relationshipSystemPrompt('person');
+        $this->assertStringContainsString('connections.features_incoming', $personPrompt);
+        $this->assertStringContainsString('write those works under features_incoming', $personPrompt);
+        $this->assertStringNotContainsString('astronaut', $prompt);
+        $this->assertStringNotContainsString('belongs to a project or a larger journey', $prompt);
         $this->assertStringContainsString('connections.part_of:', $prompt);
         $this->assertStringContainsString('must have subtype infrastructure, vehicle, device.', $prompt);
         $this->assertStringContainsString('metadata.subtype:', $prompt);
@@ -465,6 +539,8 @@ JSON;
             $this->assertStringContainsString('such as school or university', $prompt);
             $this->assertStringContainsString('unless sources say they were on the staff', $prompt);
             $this->assertStringContainsString('description: one or two sentences', $prompt);
+            $this->assertStringContainsString('features_incoming: films, series, episodes, plays, and other works that feature this person', $prompt);
+            $this->assertStringContainsString('Do not list films or series they only acted in', $prompt);
         }
     }
 } 

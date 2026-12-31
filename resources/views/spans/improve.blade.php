@@ -46,61 +46,6 @@
     </div>
 @endsection
 
-@push('styles')
-<style>
-    .improve-stage {
-        display: none;
-    }
-    .improve-stage.is-active {
-        display: block;
-    }
-    .improve-progress-panel {
-        min-height: 280px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
-        padding: 2rem 1rem;
-    }
-    .improve-stage-indicator .badge {
-        font-weight: 500;
-    }
-    .improve-context-list dt {
-        font-weight: 600;
-        font-size: 0.8rem;
-        text-transform: uppercase;
-        letter-spacing: 0.02em;
-        color: #6c757d;
-    }
-    .improve-context-list dd {
-        margin-bottom: 0.75rem;
-    }
-    .improve-effect-notes {
-        margin: 0.35rem 0 0.75rem 0.25rem;
-        padding-left: 1rem;
-        color: #6c757d;
-        font-size: 0.85rem;
-    }
-    .improve-effect-notes:last-child {
-        margin-bottom: 0;
-    }
-    .improve-action-badge {
-        position: absolute;
-        top: 0.5rem;
-        right: 0.5rem;
-        z-index: 3;
-    }
-    .improve-preview-section .interactive-card-base {
-        margin-bottom: 0.5rem;
-        padding: 0.65rem 0.85rem;
-    }
-    .improve-preview-section .interactive-card-base:last-of-type {
-        margin-bottom: 0;
-    }
-</style>
-@endpush
-
 @section('content')
 <div class="container-fluid py-3" id="improve-span-page"
      data-span-id="{{ $span->id }}"
@@ -108,6 +53,8 @@
      data-span-type="{{ $span->type_id }}"
      data-approach="{{ $approach }}"
      data-ai-improve-url="{{ $approach === 'schema' ? route('ai-yaml-generator.improve-schema') : ($approach === 'relationships' ? route('ai-yaml-generator.improve-relationships') : route('ai-yaml-generator.improve')) }}"
+     data-identify-url="{{ route('ai-yaml-generator.identify') }}"
+     data-wikipedia-url="{{ route('wikipedia.search') }}"
      data-preview-url="{{ route('spans.improve.preview', $span) }}"
      data-apply-url="{{ route('spans.improve.apply', $span) }}"
      data-show-url="{{ route('spans.show', $span) }}"
@@ -133,7 +80,7 @@
                         </small>
                     </div>
                     <div class="improve-stage-indicator">
-                        <span class="badge bg-secondary" id="stage-badge">Starting</span>
+                        <span class="badge bg-secondary" id="stage-badge">Identifying</span>
                     </div>
                 </div>
                 <div class="card-body">
@@ -163,14 +110,52 @@
                             @endif
                         </span>
                     </div>
-                    {{-- Stage: Researching --}}
-                    <div class="improve-stage is-active" id="stage-researching" data-stage="researching">
+
+                    <div class="improve-stage is-active" id="stage-identifying" data-stage="identifying">
                         <div class="improve-progress-panel">
-                            <div class="spinner-border text-success mb-3" role="status" style="width: 3rem; height: 3rem;">
+                            <div class="spinner-border text-primary mb-3 improve-progress-spinner" role="status">
+                                <span class="visually-hidden">Loading...</span>
+                            </div>
+                            <h2 class="h5 text-muted mb-2">Working out which {{ $span->name }} this is…</h2>
+                            <p class="text-muted mb-0">Looking for namesakes and Wikipedia matches. Nothing is saved yet.</p>
+                        </div>
+                    </div>
+
+                    <div class="improve-stage" id="stage-confirm" data-stage="confirm">
+                        <h2 class="h6 text-muted mb-1">Which {{ $span->name }} is this?</h2>
+                        <p class="text-muted small">Pick a match, or edit the disambiguation hint, then research. The name and type stay as they are on this span. Nothing is saved until you apply.</p>
+                        <div id="candidate-list" class="mb-3"></div>
+                        <div id="wikipedia-matches" class="d-none mb-3">
+                            <h3 class="h6 text-muted mb-2">Wikipedia</h3>
+                            <div id="wikipedia-match-list"></div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="confirm-hint" class="form-label fw-medium">Disambiguation hint</label>
+                            <input type="text" class="form-control" id="confirm-hint" maxlength="500" placeholder="e.g. the Apollo 11 command module pilot">
+                            <div class="form-text">Use this to point research at the right namesake.</div>
+                        </div>
+                        <p class="small text-muted" id="confirm-summary"></p>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-primary" id="research-span-btn">
+                                <i class="bi bi-magic me-1"></i>Research this
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" id="identify-again-btn">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Search again
+                            </button>
+                            <a href="{{ route('spans.show', $span) }}" class="btn btn-outline-secondary">
+                                Cancel
+                            </a>
+                        </div>
+                    </div>
+
+                    <div class="improve-stage" id="stage-researching" data-stage="researching">
+                        <div class="improve-progress-panel">
+                            <div class="spinner-border text-success mb-3 improve-progress-spinner" role="status">
                                 <span class="visually-hidden">Loading...</span>
                             </div>
                             <h2 class="h5 text-muted mb-2">AI is researching…</h2>
                             <p class="text-muted mb-1">Finding out about <strong id="researching-span-name">{{ $span->name }}</strong></p>
+                            <p class="text-muted small mb-1 d-none" id="researching-hint"></p>
                             <p class="text-muted small mb-0">
                                 @if($approach === 'schema')
                                     Using the live schema. This can take a little while — hang tight.
@@ -183,7 +168,6 @@
                         </div>
                     </div>
 
-                    {{-- Stage: Error --}}
                     <div class="improve-stage" id="stage-error" data-stage="error">
                         <div class="alert alert-warning">
                             <i class="bi bi-exclamation-triangle me-2"></i>
@@ -193,6 +177,9 @@
                         <div class="d-flex flex-wrap gap-2">
                             <button type="button" class="btn btn-outline-secondary" id="retry-ai-error-btn">
                                 <i class="bi bi-arrow-clockwise me-1"></i>Retry AI
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" id="error-choose-again-btn">
+                                Choose a different match
                             </button>
                             <a href="{{ route('spans.edit', $span) }}" class="btn btn-outline-primary">
                                 <i class="bi bi-pencil me-1"></i>Edit Manually
@@ -206,7 +193,6 @@
                         </div>
                     </div>
 
-                    {{-- Stage: Preview --}}
                     <div class="improve-stage" id="stage-preview" data-stage="preview">
                         <div class="mb-3">
                             <h2 class="h6 text-muted mb-1">Review research results</h2>
@@ -224,6 +210,9 @@
                             <button type="button" class="btn btn-outline-secondary" id="retry-ai-btn">
                                 <i class="bi bi-arrow-clockwise me-1"></i>Retry AI
                             </button>
+                            <button type="button" class="btn btn-outline-secondary" id="preview-choose-again-btn">
+                                Choose a different match
+                            </button>
                             <a href="{{ route('spans.show', $span) }}" class="btn btn-outline-secondary">
                                 Cancel
                             </a>
@@ -233,7 +222,6 @@
                         </div>
                     </div>
 
-                    {{-- Stage: Done --}}
                     <div class="improve-stage" id="stage-done" data-stage="done">
                         <div class="alert alert-success">
                             <i class="bi bi-check-circle me-2"></i>
@@ -259,6 +247,8 @@
                         <dd>{{ $span->name }}</dd>
                         <dt>Type</dt>
                         <dd><span class="badge bg-secondary">{{ $span->type_id }}</span></dd>
+                        <dt>Hint</dt>
+                        <dd id="context-hint">None</dd>
                         <dt>State</dt>
                         <dd>{{ $span->state }}</dd>
                         @if($span->start_year || $span->end_year)
@@ -277,401 +267,29 @@
                                 @endif
                             </dd>
                         @endif
+                        @if($span->description)
+                            <dt>Current description</dt>
+                            <dd>{{ $span->description }}</dd>
+                        @endif
                     </dl>
+                </div>
+            </div>
+            <div class="card shadow-sm d-none" id="steer-card">
+                <div class="card-header">
+                    <h2 class="h6 mb-0">Steer the research</h2>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted small">Change the hint and research again. The preview updates before anything is saved.</p>
+                    <div class="mb-3">
+                        <label for="steer-hint" class="form-label small mb-1">Disambiguation hint</label>
+                        <input type="text" class="form-control form-control-sm" id="steer-hint" maxlength="500">
+                    </div>
+                    <button type="button" class="btn btn-outline-primary btn-sm" id="steer-research-btn">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Research again
+                    </button>
                 </div>
             </div>
         </div>
     </div>
 </div>
 @endsection
-
-@push('scripts')
-<script>
-$(function () {
-    const $page = $('#improve-span-page');
-    if (!$page.length) {
-        return;
-    }
-
-    const spanName = $page.data('span-name');
-    const spanType = $page.data('span-type');
-    let existingYaml = '';
-    try {
-        existingYaml = JSON.parse($('#improve-existing-yaml').text() || '""') || '';
-    } catch (e) {
-        existingYaml = '';
-    }
-    const aiImproveUrl = $page.data('ai-improve-url');
-    const previewUrl = $page.data('preview-url');
-    const applyUrl = $page.data('apply-url');
-    const showUrl = $page.data('show-url');
-    const csrfToken = $('meta[name="csrf-token"]').attr('content');
-
-    const dateExploreBase = $page.data('date-explore-base') || '/date';
-
-    let aiYaml = null;
-
-    const stageLabels = {
-        researching: 'Researching',
-        error: 'Error',
-        preview: 'Preview',
-        done: 'Done'
-    };
-
-    function showStage(stage) {
-        $('.improve-stage').removeClass('is-active');
-        $('#stage-' + stage).addClass('is-active');
-        $('#stage-badge').text(stageLabels[stage] || stage);
-    }
-
-    function escapeHtml(text) {
-        return $('<div>').text(text == null ? '' : String(text)).html();
-    }
-
-    function iconClass(category, typeId) {
-        if (typeof window.lifespanBootstrapIconSuffix === 'function') {
-            return 'bi bi-' + window.lifespanBootstrapIconSuffix(category, typeId);
-        }
-        return 'bi bi-box';
-    }
-
-    function spanBtnClass(typeId, state) {
-        return state === 'placeholder' ? 'btn-placeholder' : ('btn-' + (typeId || 'person'));
-    }
-
-    function actionBadge(action) {
-        const isCreate = action === 'create';
-        const badgeClass = isCreate ? 'bg-success' : (action === 'update' ? 'bg-primary' : 'bg-info');
-        const badgeLabel = isCreate ? 'Create' : (action === 'update' ? 'Update' : 'Link');
-        return '<span class="badge ' + badgeClass + ' improve-action-badge">' + badgeLabel + '</span>';
-    }
-
-    function dateExploreUrl(link) {
-        return dateExploreBase + '/' + encodeURIComponent(link);
-    }
-
-    function renderDateButtons(card) {
-        if (!card.start) {
-            return '';
-        }
-
-        const preposition = card.date_preposition || 'from';
-        let html = '<button type="button" class="btn inactive">' + escapeHtml(preposition) + '</button>';
-        html += '<a href="' + escapeHtml(dateExploreUrl(card.start.link)) + '" class="btn btn-outline-date">';
-        html += escapeHtml(card.start.label) + '</a>';
-
-        if (card.end) {
-            html += '<button type="button" class="btn inactive">to</button>';
-            html += '<a href="' + escapeHtml(dateExploreUrl(card.end.link)) + '" class="btn btn-outline-date">';
-            html += escapeHtml(card.end.label) + '</a>';
-        }
-
-        return html;
-    }
-
-    function renderNotes(notes) {
-        if (!notes || !notes.length) {
-            return '';
-        }
-        let html = '<ul class="improve-effect-notes">';
-        notes.forEach(function (note) {
-            html += '<li>' + escapeHtml(note) + '</li>';
-        });
-        html += '</ul>';
-        return html;
-    }
-
-    function renderSubjectCard(item) {
-        const card = item.card || {};
-        const span = card.span || {
-            name: item.name,
-            type: item.type,
-            state: 'complete',
-            url: item.url,
-            icon: null
-        };
-        const icon = span.icon
-            ? ('bi bi-' + span.icon)
-            : iconClass('span', span.type);
-        const nameBtn = span.url
-            ? '<a href="' + escapeHtml(span.url) + '" class="btn ' + spanBtnClass(span.type, span.state) + ' text-start">' + escapeHtml(span.name) + '</a>'
-            : '<button type="button" class="btn ' + spanBtnClass(span.type, span.state) + ' text-start">' + escapeHtml(span.name) + '</button>';
-        const iconBtn = span.url
-            ? '<a href="' + escapeHtml(span.url) + '" class="btn btn-outline-' + escapeHtml(span.type || 'person') + '" style="min-width: 40px;"><i class="' + icon + '"></i></a>'
-            : '<button type="button" class="btn btn-outline-' + escapeHtml(span.type || 'person') + '" style="min-width: 40px;"><i class="' + icon + '"></i></button>';
-
-        let html = '<div class="interactive-card-base mb-2 position-relative">';
-        html += actionBadge(item.action || 'update');
-        html += '<div class="btn-group btn-group-sm" role="group">';
-        html += iconBtn + nameBtn;
-
-        if (card.start) {
-            if (span.type === 'person') {
-                if (card.end) {
-                    html += '<button type="button" class="btn inactive">lived from</button>';
-                    html += '<a href="' + escapeHtml(dateExploreUrl(card.start.link)) + '" class="btn btn-outline-date">' + escapeHtml(card.start.label) + '</a>';
-                    html += '<button type="button" class="btn inactive">to</button>';
-                    html += '<a href="' + escapeHtml(dateExploreUrl(card.end.link)) + '" class="btn btn-outline-date">' + escapeHtml(card.end.label) + '</a>';
-                } else {
-                    html += '<button type="button" class="btn inactive">was born</button>';
-                    html += '<a href="' + escapeHtml(dateExploreUrl(card.start.link)) + '" class="btn btn-outline-date">' + escapeHtml(card.start.label) + '</a>';
-                }
-            } else {
-                html += renderDateButtons(card);
-            }
-        }
-
-        html += '</div></div>';
-
-        if (item.changes && item.changes.length) {
-            html += renderNotes(item.changes);
-        } else {
-            html += '<p class="small text-muted mb-2">No direct field changes on this span. Connection changes are listed below.</p>';
-        }
-
-        return html;
-    }
-
-    function renderConnectionCard(item) {
-        const card = item.card;
-        if (!card || card.kind !== 'connection') {
-            return renderLegacyEffectCard(item);
-        }
-
-        const subject = card.subject || {};
-        const predicate = card.predicate || {};
-        const object = card.object || {};
-        const connectionIcon = predicate.icon
-            ? ('bi bi-' + predicate.icon)
-            : iconClass('connection', predicate.type_id);
-
-        let html = '<div class="interactive-card-base mb-2 position-relative">';
-        html += actionBadge(card.action || item.action || 'link');
-        html += '<div class="btn-group btn-group-sm" role="group">';
-
-        if (predicate.url) {
-            html += '<a href="' + escapeHtml(predicate.url) + '" class="btn btn-outline-' + escapeHtml(predicate.type_id || 'connection') + '" style="min-width: 40px;" title="' + escapeHtml(predicate.label || '') + '">';
-            html += '<i class="' + connectionIcon + '"></i></a>';
-        } else {
-            html += '<button type="button" class="btn btn-outline-' + escapeHtml(predicate.type_id || 'connection') + '" style="min-width: 40px;">';
-            html += '<i class="' + connectionIcon + '"></i></button>';
-        }
-
-        html += '<a href="' + escapeHtml(subject.url || '#') + '" class="btn ' + spanBtnClass(subject.type, subject.state) + '">';
-        html += escapeHtml(subject.name || '') + '</a>';
-
-        if (predicate.url) {
-            html += '<a href="' + escapeHtml(predicate.url) + '" class="btn btn-' + escapeHtml(predicate.type_id || 'connection') + '">';
-            html += escapeHtml(predicate.label || '') + '</a>';
-        } else {
-            html += '<button type="button" class="btn btn-' + escapeHtml(predicate.type_id || 'connection') + '">';
-            html += escapeHtml(predicate.label || '') + '</button>';
-        }
-
-        if (object.url) {
-            html += '<a href="' + escapeHtml(object.url) + '" class="btn ' + spanBtnClass(object.type, object.state) + '">';
-            html += escapeHtml(object.name || '') + '</a>';
-        } else {
-            html += '<button type="button" class="btn ' + spanBtnClass(object.type, object.state || 'placeholder') + '">';
-            html += escapeHtml(object.name || '') + '</button>';
-        }
-
-        html += renderDateButtons(card);
-        html += '</div></div>';
-        html += renderNotes(card.notes || []);
-
-        return html;
-    }
-
-    function renderLegacyEffectCard(item) {
-        const isCreate = item.action === 'create';
-        const badgeClass = isCreate ? 'bg-success' : (item.action === 'update' ? 'bg-primary' : 'bg-info');
-        const badgeLabel = isCreate ? 'Create' : (item.action === 'update' ? 'Update' : 'Link');
-        const title = item.url
-            ? '<a href="' + escapeHtml(item.url) + '" class="text-decoration-none">' + escapeHtml(item.name) + '</a>'
-            : escapeHtml(item.name);
-
-        let html = '<div class="interactive-card-base mb-2">';
-        html += '<div class="d-flex justify-content-between align-items-start gap-2 mb-1">';
-        html += '<div><strong>' + title + '</strong></div>';
-        html += '<span class="badge ' + badgeClass + '">' + badgeLabel + '</span>';
-        html += '</div>';
-        if (item.changes && item.changes.length) {
-            html += renderNotes(item.changes);
-        }
-        html += '</div>';
-        return html;
-    }
-
-    function renderSpanEffectCard(item) {
-        if (item.role === 'subject') {
-            return renderSubjectCard(item);
-        }
-        return renderConnectionCard(item);
-    }
-
-    function displayPreviewContent(previewData) {
-        const effects = previewData.span_effects || { updated: [], created: [] };
-        const updated = effects.updated || [];
-        const created = effects.created || [];
-        let content = '';
-
-        content += '<div class="card mb-3 improve-preview-section">';
-        content += '<div class="card-header d-flex justify-content-between align-items-center">';
-        content += '<h3 class="h6 mb-0"><i class="bi bi-pencil-square me-2 text-primary"></i>Existing spans</h3>';
-        content += '<span class="badge bg-primary">' + updated.length + '</span>';
-        content += '</div><div class="card-body">';
-        if (updated.length === 0) {
-            content += '<p class="text-muted mb-0 small">No existing spans will be updated or linked.</p>';
-        } else {
-            updated.forEach(function (item) {
-                content += renderSpanEffectCard(item);
-            });
-        }
-        content += '</div></div>';
-
-        content += '<div class="card mb-3 improve-preview-section">';
-        content += '<div class="card-header d-flex justify-content-between align-items-center">';
-        content += '<h3 class="h6 mb-0"><i class="bi bi-plus-circle me-2 text-success"></i>New spans</h3>';
-        content += '<span class="badge bg-success">' + created.length + '</span>';
-        content += '</div><div class="card-body">';
-        if (created.length === 0) {
-            content += '<p class="text-muted mb-0 small">No new spans will be created.</p>';
-        } else {
-            created.forEach(function (item) {
-                content += renderSpanEffectCard(item);
-            });
-        }
-        content += '</div></div>';
-
-        $('#preview-content').html(content);
-    }
-
-    function showError(message) {
-        aiYaml = null;
-        $('#ai-error-message').text(message || 'AI could not improve this span.');
-        showStage('error');
-    }
-
-    function loadPreview() {
-        if (!aiYaml) {
-            return;
-        }
-
-        showStage('preview');
-        $('#preview-content').empty();
-        $('#preview-error').addClass('d-none').text('');
-        $('#preview-loading').removeClass('d-none');
-        $('#preview-actions').addClass('d-none');
-
-        $.ajax({
-            url: previewUrl,
-            method: 'POST',
-            data: {
-                ai_yaml: aiYaml,
-                _token: csrfToken
-            },
-            success: function (response) {
-                $('#preview-loading').addClass('d-none');
-                $('#preview-actions').removeClass('d-none');
-                if (response.success) {
-                    displayPreviewContent(response);
-                } else {
-                    $('#preview-error').removeClass('d-none').text(response.error || 'Failed to generate preview.');
-                }
-            },
-            error: function (xhr) {
-                $('#preview-loading').addClass('d-none');
-                $('#preview-actions').removeClass('d-none');
-                const message = (xhr.responseJSON && xhr.responseJSON.error)
-                    ? xhr.responseJSON.error
-                    : 'Failed to generate preview.';
-                $('#preview-error').removeClass('d-none').text(message);
-            }
-        });
-    }
-
-    function startAiProcess() {
-        if (!existingYaml) {
-            showError('Could not load the existing YAML for this span.');
-            return;
-        }
-
-        showStage('researching');
-        $('#researching-span-name').text(spanName);
-
-        $.ajax({
-            url: aiImproveUrl,
-            method: 'POST',
-            data: {
-                name: spanName,
-                span_type: spanType,
-                yaml: existingYaml,
-                _token: csrfToken
-            },
-            success: function (response) {
-                if (response.success && response.yaml) {
-                    aiYaml = response.yaml;
-                    loadPreview();
-                } else {
-                    showError(response.error || 'AI returned no usable data.');
-                }
-            },
-            error: function (xhr) {
-                const message = (xhr.responseJSON && xhr.responseJSON.error)
-                    ? xhr.responseJSON.error
-                    : 'Failed to generate AI improvements.';
-                showError(message);
-            }
-        });
-    }
-
-    function applyImprovements() {
-        if (!aiYaml) {
-            return;
-        }
-
-        const $btn = $('#apply-improve-btn');
-        const originalHtml = $btn.html();
-        $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Applying…');
-
-        $.ajax({
-            url: applyUrl,
-            method: 'POST',
-            data: {
-                ai_yaml: aiYaml,
-                _token: csrfToken
-            },
-            success: function (response) {
-                if (response.success) {
-                    showStage('done');
-                    window.setTimeout(function () {
-                        window.location.href = showUrl;
-                    }, 1200);
-                } else {
-                    $btn.prop('disabled', false).html(originalHtml);
-                    alert(response.error || 'Failed to apply improvements.');
-                }
-            },
-            error: function (xhr) {
-                $btn.prop('disabled', false).html(originalHtml);
-                const message = (xhr.responseJSON && xhr.responseJSON.error)
-                    ? xhr.responseJSON.error
-                    : 'Failed to apply improvements.';
-                alert(message);
-            }
-        });
-    }
-
-    $('#retry-ai-btn, #retry-ai-error-btn').on('click', function () {
-        startAiProcess();
-    });
-
-    $('#apply-improve-btn').on('click', function () {
-        applyImprovements();
-    });
-
-    startAiProcess();
-});
-</script>
-@endpush

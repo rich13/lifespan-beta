@@ -110,53 +110,35 @@ class AiYamlCreatorService
         }
 
         $cacheKey = $this->getCacheKey($name, $disambiguation, $spanType) . '_relationships';
+        $system = $this->relationshipSystemPrompt($spanType);
 
-        if (Cache::has($cacheKey)) {
-            return Cache::get($cacheKey);
+        $result = $this->improveUntilStructurallyValid(
+            $cacheKey,
+            $name,
+            $spanType,
+            function (?string $validationError) use ($system, $name, $spanType, $disambiguation) {
+                $userPrompt = $this->buildPrompt($name, $spanType, $disambiguation);
+                if ($validationError) {
+                    $userPrompt .= "\n\nThe previous YAML failed validation: {$validationError}\nReturn corrected YAML only. Write description as one quoted string. Do not use folded or literal blocks.";
+                }
+
+                return $this->requestWithSystem(
+                    $system,
+                    $userPrompt,
+                    $name,
+                    $spanType,
+                    $disambiguation,
+                    $validationError,
+                    'relationships'
+                );
+            }
+        );
+
+        if ($result['success'] ?? false) {
+            $result['approach'] = 'relationships';
         }
 
-        try {
-            $response = $this->anthropic->messages->create(
-                model: $this->model,
-                system: $this->relationshipSystemPrompt($spanType),
-                messages: [
-                    [
-                        'role' => 'user',
-                        'content' => $this->buildPrompt($name, $spanType, $disambiguation)
-                    ]
-                ],
-                maxTokens: self::YAML_MAX_TOKENS
-            );
-
-            $yamlContent = $this->cleanYamlResponse($this->extractTextFromResponse($response));
-            $result = [
-                'success' => true,
-                'yaml' => $yamlContent,
-                'approach' => 'relationships',
-                'usage' => [
-                    'prompt_tokens' => $response->usage->inputTokens,
-                    'completion_tokens' => $response->usage->outputTokens,
-                    'total_tokens' => $response->usage->inputTokens + $response->usage->outputTokens
-                ]
-            ];
-
-            Cache::put($cacheKey, $result, now()->addHours(24));
-
-            return $result;
-        } catch (\Exception $e) {
-            Log::error('Anthropic API error for ' . $spanType, [
-                'error' => $e->getMessage(),
-                'name' => $name,
-                'span_type' => $spanType,
-                'approach' => 'relationships',
-                'disambiguation' => $disambiguation
-            ]);
-
-            return [
-                'success' => false,
-                'error' => 'Failed to generate YAML: ' . $e->getMessage()
-            ];
-        }
+        return $result;
     }
 
     /**
@@ -166,7 +148,11 @@ class AiYamlCreatorService
      */
     public function identifySpan(string $query, ?string $hint = null): array
     {
-        $cacheKey = 'ai_identify_' . md5(mb_strtolower(trim($query)) . '|' . mb_strtolower(trim((string) $hint)));
+        $cacheKey = 'ai_identify_' . md5(
+            mb_strtolower(trim($query))
+            . '|' . mb_strtolower(trim((string) $hint))
+            . '|' . implode(',', self::relationshipAiSpanTypes())
+        );
 
         if (Cache::has($cacheKey)) {
             return Cache::get($cacheKey);
@@ -276,7 +262,7 @@ class AiYamlCreatorService
     {
         $name = trim((string) ($candidate['name'] ?? ''));
         $type = strtolower(trim((string) ($candidate['type'] ?? '')));
-        if ($name === '' || !self::supportsAiImprovement($type)) {
+        if ($name === '' || !self::supportsRelationshipResearch($type)) {
             return null;
         }
 
@@ -291,6 +277,8 @@ class AiYamlCreatorService
     private function buildIdentifyPrompt(string $query, ?string $hint): string
     {
         $hintLine = $hint ? "\nDisambiguation hint from the user: {$hint}" : '';
+        $typeIds = implode(', ', self::relationshipAiSpanTypes());
+        $typeGuide = $this->identifyTypeGuide();
 
         return <<<PROMPT
 The user wants to create a span for this query:
@@ -300,7 +288,7 @@ Decide what real-world thing they mean. Reply with JSON only, no markdown, in th
 {
   "suggestion": {
     "name": "canonical name",
-    "type": "person|organisation|place|event|thing|band",
+    "type": "one of: {$typeIds}",
     "summary": "one sentence on why this is the match",
     "disambiguation": "short hint that pins this identity, such as the Radiohead guitarist"
   },
@@ -308,11 +296,33 @@ Decide what real-world thing they mean. Reply with JSON only, no markdown, in th
 }
 
 Rules:
-- type must be one of: person, organisation, place, event, thing, band.
+- type must be one of: {$typeIds}.
+- Use these meanings:
+{$typeGuide}
+- A named voyage, flight, or spaceflight is a journey. An organised effort towards a stated goal is a project. A happening at a time and place is an event.
 - Prefer the best-known match when the query is ambiguous, and put other plausible matches in alternatives (up to 3).
+- When several well-known namesakes share the query, include those namesakes in alternatives, each with a disambiguation hint that pins the identity.
 - Use an empty alternatives array when the match is unambiguous.
 - If nothing fits those types, pick the closest type and say so in the summary.
 PROMPT;
+    }
+
+    private function identifyTypeGuide(): string
+    {
+        $types = SpanType::query()
+            ->whereIn('type_id', self::relationshipAiSpanTypes())
+            ->get()
+            ->keyBy('type_id');
+
+        $lines = [];
+        foreach (self::relationshipAiSpanTypes() as $typeId) {
+            $description = trim((string) ($types->get($typeId)?->description ?? ''));
+            $lines[] = $description !== ''
+                ? "- {$typeId}: {$description}"
+                : "- {$typeId}";
+        }
+
+        return implode("\n", $lines);
     }
 
     /**
@@ -320,6 +330,7 @@ PROMPT;
      */
     public function improveYaml(string $name, string $existingYaml, string $spanType, string $disambiguation = null): array
     {
+        $existingYaml = $this->yamlWithoutPlacesForPrompt($existingYaml);
         $cacheKey = $this->getCacheKey($name, $disambiguation, $spanType) . '_improve_' . md5($existingYaml);
 
         return $this->improveUntilStructurallyValid(
@@ -346,6 +357,7 @@ PROMPT;
             ];
         }
 
+        $existingYaml = $this->yamlWithoutPlacesForPrompt($existingYaml);
         $cacheKey = $this->getCacheKey($name, $disambiguation, $spanType) . '_schema_improve_' . md5($existingYaml);
         $system = app(SchemaGuidedImproveBrief::class)->systemPrompt($spanType);
 
@@ -380,6 +392,7 @@ PROMPT;
             ];
         }
 
+        $existingYaml = $this->yamlWithoutPlacesForPrompt($existingYaml);
         $cacheKey = $this->getCacheKey($name, $disambiguation, $spanType) . '_relationships_improve_' . md5($existingYaml);
         $system = $this->relationshipSystemPrompt($spanType);
 
@@ -614,6 +627,7 @@ PROMPT;
 
         $lines[] = 'Works such as albums, books, films, tracks, paintings, and articles are span type `thing` with a `subtype`. They are not a span type of their own. Never use creative_work, artwork, or media as a type or target_type.';
         $lines[] = 'Do not put `subtype` on a connection. Do not list albums, singles, EPs, or tracks under `created`: MusicBrainz imports a musician\'s discography.';
+        $lines[] = 'Acting in, presenting, or appearing in a film, series, episode, play, or similar work is `features`, not `created`. On a person, list those works under `features_incoming`. The work is the subject. Use `created` only when they wrote, directed, produced, designed, or otherwise made the work.';
 
         $subtypeLines = [];
         foreach (SpanType::query()->orderBy('type_id')->get() as $spanType) {
@@ -723,7 +737,7 @@ PROMPT;
      */
     private function buildPrompt(string $name, string $spanType, ?string $disambiguation): string
     {
-        $prompt = "Please create a biographical YAML record for: {$name}";
+        $prompt = "Please create a YAML record for: {$name}";
         
         if ($disambiguation) {
             $prompt .= " (disambiguation: {$disambiguation})";
@@ -735,17 +749,42 @@ PROMPT;
     }
 
     /**
+     * Places and their map geometry are not useful in the research prompt.
+     */
+    private function yamlWithoutPlacesForPrompt(string $existingYaml): string
+    {
+        return app(YamlSpanService::class)->withoutPlacesFromYaml($existingYaml);
+    }
+
+    private function disambiguationPromptSuffix(?string $disambiguation): string
+    {
+        $disambiguation = trim((string) $disambiguation);
+        if ($disambiguation === '') {
+            return '';
+        }
+
+        return " (disambiguation: {$disambiguation})";
+    }
+
+    private function disambiguationImproveInstruction(?string $disambiguation): string
+    {
+        if (trim((string) $disambiguation) === '') {
+            return '';
+        }
+
+        return "The disambiguation hint pins which namesake this span is. Research that identity. If the existing YAML describes a different person or thing with the same name, replace the conflicting facts with the hinted identity. Keep the existing span id.\n\n";
+    }
+
+    /**
      * Build the user prompt for improving existing YAML
      */
     private function buildImprovePrompt(string $name, string $existingYaml, string $spanType, ?string $disambiguation, ?string $validationError = null): string
     {
         $prompt = "Please improve and expand the following biographical YAML record for: {$name}";
-        
-        if ($disambiguation) {
-            $prompt .= " (disambiguation: {$disambiguation})";
-        }
+        $prompt .= $this->disambiguationPromptSuffix($disambiguation);
         
         $prompt .= "\n\nExisting YAML:\n```yaml\n{$existingYaml}\n```\n\n";
+        $prompt .= $this->disambiguationImproveInstruction($disambiguation);
         
         $prompt .= "⚠️ CRITICAL RULES:\n";
         $prompt .= "1. NEVER HALLUCINATE OR GUESS: Only add information you can actually verify from authoritative sources\n";
@@ -773,13 +812,11 @@ PROMPT;
     private function buildSchemaImprovePrompt(string $name, string $existingYaml, string $spanType, ?string $disambiguation, ?string $validationError = null): string
     {
         $prompt = "Improve this {$spanType} span: {$name}";
-
-        if ($disambiguation) {
-            $prompt .= " (disambiguation: {$disambiguation})";
-        }
+        $prompt .= $this->disambiguationPromptSuffix($disambiguation);
 
         $prompt .= "\n\nExisting YAML:\n```yaml\n{$existingYaml}\n```\n\n";
-        $prompt .= "Add only facts you can verify. Use the live schema in the system prompt to decide which fields and connections apply, and which span is the subject. Preserve existing ids and connection_ids. Return the full YAML.";
+        $prompt .= $this->disambiguationImproveInstruction($disambiguation);
+        $prompt .= "Add facts you can verify. Include every significant documented relationship that matches the live schema, including incoming groups. If a related span is named in the description, write that relationship as a connection. Preserve existing ids and connection_ids. Return the full YAML.";
 
         if ($validationError !== null && $validationError !== '') {
             $prompt .= "\n\nThe previous YAML was rejected by Lifespan validation:\n" . $validationError . "\n";
@@ -795,13 +832,11 @@ PROMPT;
     private function buildRelationshipImprovePrompt(string $name, string $existingYaml, string $spanType, ?string $disambiguation, ?string $validationError = null): string
     {
         $prompt = "Improve this {$spanType} span: {$name}";
-
-        if ($disambiguation) {
-            $prompt .= " (disambiguation: {$disambiguation})";
-        }
+        $prompt .= $this->disambiguationPromptSuffix($disambiguation);
 
         $prompt .= "\n\nExisting YAML:\n```yaml\n{$existingYaml}\n```\n\n";
-        $prompt .= "Add only facts you can verify. Respect the relationships in the system prompt. Preserve existing ids and connection_ids. Return the full YAML.";
+        $prompt .= $this->disambiguationImproveInstruction($disambiguation);
+        $prompt .= "Add facts you can verify. Include every significant documented relationship that matches the live schema, including incoming groups. If a related span is named in the description, write that relationship as a connection. Preserve existing ids and connection_ids. Return the full YAML.";
 
         if ($validationError !== null && $validationError !== '') {
             $prompt .= "\n\nThe previous YAML was rejected by Lifespan validation:\n" . $validationError . "\n";
@@ -902,6 +937,7 @@ Lifespan is a temporal system. Dates on the main span AND on connections are ess
   - employment / has_role: when they held the job/role (NOT when the organisation was founded)
   - relationship / membership: when that relationship/membership existed (NOT the other person's birth date)
   - created: when they created/produced/directed/wrote it (NOT automatically the work's publication/release date unless sources say that is when they created it)
+  - features: when they appeared in the work, if that period is known. Acting in a film or series is features, not created
   - participation: when they took part (NOT when the event first existed, unless those are the same)
 - If you learn founding, birth, death, release, or publication dates for the CONNECTED span (B), those belong to B's own lifespan — do NOT put them on the connection unless they are also evidenced as the connection period
 - Example: Marilyn Monroe lived in West Hollywood 1949–1955 → connection start/end are 1949/1955. West Hollywood's founding year must NOT become the residence connection start
@@ -919,8 +955,9 @@ Lifespan is a temporal system. Dates on the main span AND on connections are ess
 
 **Connection subject and object:**
 Each connection has a fixed subject and object. The span you are writing is not always the subject. Keep the group names below; list the other party under that group.
-- participation: a person or organisation participated in an event. On an event, list the participants. They are the subject and the event is the object ("Jack Straw participated in the Peasants' Revolt").
-- created: a person, organisation, or band created a thing or event. On a thing or event, list the creators. They are the subject ("Stanley Kubrick created Dr. Strangelove").
+- participation: when the schema lists participation, the participant is the subject and the span they took part in is the object. If this span is that object, list the participants under the incoming group ("Jack Straw participated in the Peasants' Revolt").
+- created: a person, organisation, or band created a thing or event. On a thing or event, list the creators. They are the subject ("Stanley Kubrick created Dr. Strangelove"). Acting in or appearing in a work is not creating it.
+- features: a thing or story features a person or other span. The work is the subject. On a person, list those works under features_incoming ("Interstellar features David Gyasi").
 - located: the span you are writing is located in the place you list. The place is the object.
 
 **YAML FORMATTING EXAMPLES**:
@@ -984,6 +1021,13 @@ COMMON_RULES;
 ### RELATIONSHIPS TO RESPECT
 
 Here are the relationships you should respect. They were read from Lifespan for this request. Use a connection only when this span and the other span match a relationship below. If a subtype rule excludes this span, omit that connection. Use only the metadata fields listed for this span.
+Write description as one quoted string on a single line. Do not use YAML folded or literal blocks such as >- or |.
+
+Include every significant, publicly documented relationship that matches a connection group in the live schema. Accuracy still comes first: omit a connection you cannot verify.
+Incoming groups are as important as outgoing groups. If this span is the object of a relationship, list the other party under the incoming group named in the schema.
+If a person, organisation, place, or other span is named as taking part, belonging, travelling, creating, holding a role, or otherwise related, write that as a connection. Do not leave a documented relationship only in the description.
+Acting in, presenting, or appearing in a film, series, episode, play, or similar work is features. On a person, write those works under features_incoming. Use created only when they wrote, directed, produced, designed, or otherwise made the work.
+When sources give a role or position on a connection, put it in metadata.role.
 TEXT;
     }
 
@@ -1073,11 +1117,18 @@ You may include the following groups:
   - end: <YYYY, YYYY-MM, or null> (when they left, null if still there)
   - metadata: {}
 
-- created: do not list albums, singles, EPs, or tracks. MusicBrainz imports a musician's discography. You may list a non-musical work such as a book:
+- created: do not list albums, singles, EPs, or tracks. MusicBrainz imports a musician's discography. You may list a non-musical work they wrote, directed, produced, designed, or otherwise made, such as a book. Do not list films or series they only acted in:
   - name
   - type: thing
   - metadata.subtype: book, poem, or another non-musical subtype
   - start: when they created it, if known
+  Never put subtype beside the connection. It belongs under metadata.
+
+- features_incoming: films, series, episodes, plays, and other works that feature this person. The work is the subject ("Interstellar features David Gyasi"). Use this for acting, presenting, or otherwise appearing:
+  - name
+  - type: thing
+  - metadata.subtype: film, series, episode, play, or another allowed thing subtype
+  - metadata.role: the part they played, if known
   Never put subtype beside the connection. It belongs under metadata.
 
 - relationship: list of confirmed romantic relationships/marriages:
@@ -1246,11 +1297,18 @@ You may include the following groups:
   - end: <YYYY, YYYY-MM, or null> (when they left, null if still there)
   - metadata: {}
 
-- created: do not list albums, singles, EPs, or tracks. MusicBrainz imports a musician's discography. You may list a non-musical work such as a book:
+- created: do not list albums, singles, EPs, or tracks. MusicBrainz imports a musician's discography. You may list a non-musical work they wrote, directed, produced, designed, or otherwise made, such as a book. Do not list films or series they only acted in:
   - name
   - type: thing
   - metadata.subtype: book, poem, or another non-musical subtype
   - start: when they created it, if known
+  Never put subtype beside the connection. It belongs under metadata.
+
+- features_incoming: films, series, episodes, plays, and other works that feature this person. The work is the subject ("Interstellar features David Gyasi"). Use this for acting, presenting, or otherwise appearing:
+  - name
+  - type: thing
+  - metadata.subtype: film, series, episode, play, or another allowed thing subtype
+  - metadata.role: the part they played, if known
   Never put subtype beside the connection. It belongs under metadata.
 
 - relationship: list of confirmed romantic relationships/marriages:
@@ -1544,7 +1602,7 @@ All dates must use the format: 'YYYY-MM-DD' if available, else 'YYYY-MM' or 'YYY
 - start: date of establishment/founding (if applicable)
 - end: use null if place still exists
 - metadata:
-  - subtype: type of place (city, country, region, building, landmark, etc.)
+  - subtype: type of place (celestial_body, country, state_region, city_district, building_property, etc.)
   - coordinates: (if known) must be a structured object with latitude and longitude fields
       latitude: numerical latitude value
       longitude: numerical longitude value
@@ -1688,7 +1746,7 @@ All dates must use the format: 'YYYY-MM-DD' if available, else 'YYYY-MM' or 'YYY
 - start: date of establishment/founding (if applicable)
 - end: use null if place still exists
 - metadata:
-  - subtype: type of place (city, country, region, building, landmark, etc.)
+  - subtype: type of place (celestial_body, country, state_region, city_district, building_property, etc.)
   - coordinates: (if known) must be a structured object with latitude and longitude fields
       latitude: numerical latitude value
       longitude: numerical longitude value
@@ -1978,12 +2036,17 @@ All connection groups go under connections: — include them whenever relevant d
 
 You may include the following groups:
 
-- created: people, organisations, or bands that created this thing. The creator is the subject of "created" and this thing is the object:
+- created: people, organisations, or bands that wrote, directed, produced, designed, or otherwise made this thing. The creator is the subject of "created" and this thing is the object. Actors and others who only appear in the work belong under features:
   - name: <creator name>
   - type: person, organisation, or band
   - start: <YYYY or YYYY-MM> (when they created it)
   - end: <YYYY, YYYY-MM, or null> (when their involvement ended)
   - metadata: {}
+
+- features: people, organisations, places, and other spans that appear in this thing. This thing is the subject ("Interstellar features David Gyasi"). Actors, presenters, and others who appear belong here:
+  - name: <featured span name>
+  - type: person, organisation, place, event, band, thing, collection, project, or journey
+  - metadata.role: the part they played, if known
 
 - part_of: the organisation an infrastructure thing belongs to. Set metadata.subtype to infrastructure for a line, road, bridge, network, or similar piece of infrastructure. This thing is the subject ("Victoria line was part of London Underground"). Keep the body that designed or built it on created. London Transport created the Victoria line during construction. The Victoria line was part of London Underground from the day it opened, with end null while it still belongs.
   - name: <organisation name>
@@ -2075,12 +2138,17 @@ All connection groups go under connections: — include them whenever relevant d
 
 You may include the following groups:
 
-- created: people, organisations, or bands that created this thing. The creator is the subject of "created" and this thing is the object:
+- created: people, organisations, or bands that wrote, directed, produced, designed, or otherwise made this thing. The creator is the subject of "created" and this thing is the object. Actors and others who only appear in the work belong under features:
   - name: <creator name>
   - type: person, organisation, or band
   - start: <YYYY or YYYY-MM> (when they created it)
   - end: <YYYY, YYYY-MM, or null> (when their involvement ended)
   - metadata: {}
+
+- features: people, organisations, places, and other spans that appear in this thing. This thing is the subject ("Interstellar features David Gyasi"). Actors, presenters, and others who appear belong here:
+  - name: <featured span name>
+  - type: person, organisation, place, event, band, thing, collection, project, or journey
+  - metadata.role: the part they played, if known
 
 - part_of: the organisation an infrastructure thing belongs to. Set metadata.subtype to infrastructure for a line, road, bridge, network, or similar piece of infrastructure. This thing is the subject ("Victoria line was part of London Underground"). Keep the body that designed or built it on created. London Transport created the Victoria line during construction. The Victoria line was part of London Underground from the day it opened, with end null while it still belongs.
   - name: <organisation name>
@@ -2639,19 +2707,42 @@ PROMPT;
     }
 
     /**
+     * Types the handwritten classic prompts can research.
+     *
+     * @return list<string>
+     */
+    public static function classicAiSpanTypes(): array
+    {
+        return ['person', 'organisation', 'place', 'event', 'thing', 'band'];
+    }
+
+    /**
+     * Types the create page and relationship research can use.
+     * Classic prompts stay on the original six; project and journey use the live schema.
+     *
+     * @return list<string>
+     */
+    public static function relationshipAiSpanTypes(): array
+    {
+        $wanted = array_merge(self::classicAiSpanTypes(), ['project', 'journey']);
+        $existing = SpanType::query()->whereIn('type_id', $wanted)->pluck('type_id')->all();
+
+        return array_values(array_filter(
+            $wanted,
+            fn (string $type) => in_array($type, $existing, true)
+        ));
+    }
+
+    /**
      * Check if a span type supports AI improvement
      */
     public static function supportsAiImprovement(string $spanType): bool
     {
-        $supportedTypes = [
-            'person',
-            'organisation', 
-            'place',
-            'event',
-            'thing',
-            'band'
-        ];
-        
-        return in_array($spanType, $supportedTypes);
+        return in_array($spanType, self::classicAiSpanTypes(), true);
+    }
+
+    public static function supportsRelationshipResearch(string $spanType): bool
+    {
+        return in_array($spanType, self::relationshipAiSpanTypes(), true);
     }
 } 

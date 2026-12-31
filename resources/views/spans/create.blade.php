@@ -139,6 +139,7 @@
      data-subtype-options-url="{{ route('spans.types.subtype-options', ['type' => '__TYPE__']) }}"
      data-date-explore-base="{{ url('/date') }}">
     <script type="application/json" id="create-ai-types">@json($aiSpanTypes)</script>
+    <script type="application/json" id="create-classic-types">@json($classicSpanTypes)</script>
     <script type="application/json" id="create-timeless-types">@json(\App\Models\SpanType::getTimelessTypes())</script>
 
     <div class="row g-3">
@@ -479,12 +480,15 @@ $(function () {
     const csrfToken = $('meta[name="csrf-token"]').attr('content');
     let researchApproach = 'relationships';
     let aiTypes = [];
+    let classicTypes = [];
     let timelessTypes = [];
     try {
         aiTypes = JSON.parse($('#create-ai-types').text() || '[]');
+        classicTypes = JSON.parse($('#create-classic-types').text() || '[]');
         timelessTypes = JSON.parse($('#create-timeless-types').text() || '[]');
     } catch (e) {
         aiTypes = [];
+        classicTypes = [];
         timelessTypes = [];
     }
 
@@ -563,6 +567,34 @@ $(function () {
             $('#confirm-type').val(draft.type);
         }
         $('#steer-hint').val(draft.disambiguation || draft.hint || '');
+        syncApproachForType();
+    }
+
+    function setResearchApproach(approach) {
+        researchApproach = approach === 'classic' ? 'classic' : 'relationships';
+        $('#approach-relationships')
+            .toggleClass('btn-success', researchApproach === 'relationships')
+            .toggleClass('btn-outline-secondary', researchApproach !== 'relationships');
+        $('#approach-classic')
+            .toggleClass('btn-success', researchApproach === 'classic')
+            .toggleClass('btn-outline-secondary', researchApproach !== 'classic');
+        $('#create-approach-note').text(
+            researchApproach === 'classic'
+                ? 'Uses the handwritten prompts. Switch to Relationships to use the live relationships.'
+                : 'Uses the live relationships. Switch to Classic to use the handwritten prompts.'
+        );
+    }
+
+    function syncApproachForType() {
+        const type = draft.type || $('#confirm-type').val() || $('#steer-type').val();
+        const classicOk = !type || classicTypes.indexOf(type) !== -1;
+        $('#approach-classic').prop('disabled', !classicOk);
+        if (!classicOk && researchApproach === 'classic') {
+            setResearchApproach('relationships');
+        }
+        if (!classicOk) {
+            $('#create-approach-note').text('Uses the live relationships. Classic prompts cover person, organisation, place, event, thing, and band.');
+        }
     }
 
     function readPrompt() {
@@ -586,6 +618,7 @@ $(function () {
         $('#confirm-hint').val(draft.disambiguation);
         $('#confirm-summary').text(draft.summary);
         updateContext();
+        syncApproachForType();
     }
 
     function existingMatch(name, type) {
@@ -867,6 +900,7 @@ $(function () {
         draft.type = $('#confirm-type').val();
         draft.disambiguation = $('#confirm-hint').val().trim();
         updateContext();
+        syncApproachForType();
     }
 
     function readSteerFields() {
@@ -877,6 +911,7 @@ $(function () {
         $('#confirm-type').val(draft.type);
         $('#confirm-hint').val(draft.disambiguation);
         updateContext();
+        syncApproachForType();
     }
 
     function identify() {
@@ -1354,6 +1389,7 @@ $(function () {
             showError('Choose a name and a type before researching.', 'confirm');
             return;
         }
+        syncApproachForType();
         $('#researching-span-name').text(draft.name);
         $('#researching-approach').text(
             researchApproach === 'classic'
@@ -1377,6 +1413,10 @@ $(function () {
             success: function (response) {
                 if (!response.success || !response.yaml) {
                     showError(response.error || 'AI returned no usable data.', 'confirm');
+                    return;
+                }
+                if (response.valid === false) {
+                    showError(response.validation_error || 'AI returned YAML that could not be read.', 'confirm');
                     return;
                 }
                 draft.yaml = response.yaml;
@@ -1571,18 +1611,17 @@ $(function () {
         identify();
     });
     $('#create-research-approach').on('click', '[data-approach]', function () {
-        researchApproach = $(this).data('approach') === 'classic' ? 'classic' : 'relationships';
-        $('#approach-relationships')
-            .toggleClass('btn-success', researchApproach === 'relationships')
-            .toggleClass('btn-outline-secondary', researchApproach !== 'relationships');
-        $('#approach-classic')
-            .toggleClass('btn-success', researchApproach === 'classic')
-            .toggleClass('btn-outline-secondary', researchApproach !== 'classic');
-        $('#create-approach-note').text(
-            researchApproach === 'classic'
-                ? 'Uses the handwritten prompts. Switch to Relationships to use the live relationships.'
-                : 'Uses the live relationships. Switch to Classic to use the handwritten prompts.'
-        );
+        if ($(this).prop('disabled')) {
+            return;
+        }
+        setResearchApproach($(this).data('approach'));
+        syncApproachForType();
+    });
+    $('#confirm-type, #steer-type').on('change', function () {
+        draft.type = $(this).val();
+        $('#confirm-type').val(draft.type);
+        $('#steer-type').val(draft.type);
+        updateContext();
     });
     $('#research-span-btn').on('click', function () {
         research(false);

@@ -274,14 +274,27 @@ class AiYamlController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'span_type' => 'required|string|in:person,organisation,place,event,thing,band',
+            'span_type' => 'required|string|max:100',
             'disambiguation' => 'nullable|string|max:500',
             'approach' => 'nullable|string|in:classic,relationships',
         ]);
 
+        $approach = $validated['approach'] ?? 'classic';
+        if ($approach === 'classic' && !AiYamlCreatorService::supportsAiImprovement($validated['span_type'])) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Classic research is not available for this span type.',
+            ], 422);
+        }
+        if ($approach === 'relationships' && !AiYamlCreatorService::supportsRelationshipResearch($validated['span_type'])) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Relationship research is not available for this span type.',
+            ], 422);
+        }
+
         try {
             $aiService = $this->getAiService();
-            $approach = $validated['approach'] ?? 'classic';
             $result = $approach === 'relationships'
                 ? $aiService->generateYamlFromRelationships(
                     $validated['name'],

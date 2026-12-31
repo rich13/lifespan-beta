@@ -2833,3 +2833,83 @@ $admin-tool-groups: (
   background: rgba(0, 0, 0, 0.5);
   z-index: 9999;
 }
+
+.improve-stage {
+  display: none;
+}
+
+.improve-stage.is-active {
+  display: block;
+}
+
+.improve-progress-panel {
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 2rem 1rem;
+}
+
+.improve-progress-spinner {
+  width: 3rem;
+  height: 3rem;
+}
+
+.improve-stage-indicator .badge {
+  font-weight: 500;
+}
+
+.improve-context-list dt {
+  font-weight: 600;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: #6c757d;
+}
+
+.improve-context-list dd {
+  margin-bottom: 0.75rem;
+}
+
+.improve-effect-notes {
+  margin: 0.35rem 0 0.75rem 0.25rem;
+  padding-left: 1rem;
+  color: #6c757d;
+  font-size: 0.85rem;
+}
+
+.improve-effect-notes:last-child {
+  margin-bottom: 0;
+}
+
+.improve-action-badge {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 3;
+}
+
+.improve-preview-section .interactive-card-base {
+  margin-bottom: 0.5rem;
+  padding: 0.65rem 0.85rem;
+}
+
+.improve-preview-section .interactive-card-base:last-of-type {
+  margin-bottom: 0;
+}
+
+.improve-candidate {
+  cursor: pointer;
+  border: 2px solid #dee2e6;
+}
+
+.improve-candidate.selected,
+.improve-candidate:hover {
+  border-color: #0d6efd;
+}
+
+.improve-icon-btn {
+  min-width: 40px;
+}

@@ -929,6 +929,101 @@ YAML;
         ]);
     }
 
+    public function test_person_acting_credit_is_imported_as_features_incoming(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $token = uniqid('Act', false);
+        $personName = "David Gyasi {$token}";
+        $filmName = "Interstellar {$token}";
+
+        $person = Span::factory()->create([
+            'name' => $personName,
+            'type_id' => 'person',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'placeholder',
+            'metadata' => ['subtype' => 'public_figure'],
+        ]);
+
+        $yaml = <<<YAML
+name: '{$personName}'
+type: person
+state: placeholder
+start: '1980'
+metadata:
+  subtype: public_figure
+connections:
+  features_incoming:
+    - name: '{$filmName}'
+      type: thing
+      metadata:
+        subtype: film
+        role: Actor
+YAML;
+
+        $preview = $this->postJson("/spans/{$person->id}/improve/preview", [
+            'ai_yaml' => $yaml,
+        ]);
+        $preview->assertStatus(200);
+        $filmEffect = collect($preview->json('span_effects.created') ?? [])
+            ->firstWhere('name', $filmName);
+        $this->assertNotNull($filmEffect);
+        $this->assertSame($filmName, $filmEffect['card']['subject']['name'] ?? null);
+        $this->assertSame('features', $filmEffect['card']['predicate']['label'] ?? null);
+        $this->assertSame($personName, $filmEffect['card']['object']['name'] ?? null);
+
+        $apply = $this->postJson("/spans/{$person->id}/improve", [
+            'ai_yaml' => $yaml,
+        ]);
+        $apply->assertStatus(200)->assertJson(['success' => true]);
+
+        $film = Span::where('name', $filmName)->where('type_id', 'thing')->first();
+        $this->assertNotNull($film);
+        $this->assertDatabaseHas('connections', [
+            'parent_id' => $film->id,
+            'child_id' => $person->id,
+            'type_id' => 'features',
+        ]);
+        $this->assertDatabaseMissing('connections', [
+            'parent_id' => $person->id,
+            'child_id' => $film->id,
+            'type_id' => 'created',
+        ]);
+    }
+
+    public function test_missing_featured_thing_id_can_be_created_from_features_incoming(): void
+    {
+        $user = User::factory()->create();
+        $person = Span::factory()->create([
+            'name' => 'Featured Actor '.uniqid(),
+            'type_id' => 'person',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'metadata' => ['subtype' => 'public_figure'],
+        ]);
+
+        $missingId = (string) \Illuminate\Support\Str::uuid();
+        $impacts = app(\App\Services\YamlSpanService::class)->analyzeChangeImpacts([
+            'name' => $person->name,
+            'type' => 'person',
+            'connections' => [
+                'features_incoming' => [
+                    [
+                        'id' => $missingId,
+                        'name' => 'Unreleased Film',
+                        'type' => 'thing',
+                    ],
+                ],
+            ],
+        ], $person);
+
+        $messages = collect($impacts)->pluck('message')->implode("\n");
+        $this->assertStringContainsString("Will create new thing span 'Unreleased Film'", $messages);
+        $this->assertStringNotContainsString('not found in database', $messages);
+    }
+
     public function test_thing_creator_is_imported_as_the_subject_of_created(): void
     {
         $user = User::factory()->create();
@@ -1092,6 +1187,30 @@ YAML;
         $this->assertFalse(AiYamlCreatorService::supportsAiImprovement('role'));
         $this->assertFalse(AiYamlCreatorService::supportsAiImprovement('phase'));
         $this->assertFalse(AiYamlCreatorService::supportsAiImprovement('invalid_type'));
+        $this->assertFalse(AiYamlCreatorService::supportsAiImprovement('journey'));
+        $this->assertFalse(AiYamlCreatorService::supportsAiImprovement('project'));
+        $this->assertTrue(AiYamlCreatorService::supportsRelationshipResearch('journey'));
+        $this->assertTrue(AiYamlCreatorService::supportsRelationshipResearch('project'));
+        $this->assertFalse(AiYamlCreatorService::supportsRelationshipResearch('set'));
+    }
+
+    public function test_generate_allows_relationship_research_for_journey_and_keeps_classic_on_the_original_types(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson(route('ai-yaml-generator.generate'), [
+            'name' => 'Apollo 11',
+            'span_type' => 'journey',
+            'approach' => 'classic',
+        ])->assertStatus(422)
+            ->assertJsonPath('error', 'Classic research is not available for this span type.');
+
+        $this->actingAs($user)->postJson(route('ai-yaml-generator.generate'), [
+            'name' => 'A Set',
+            'span_type' => 'set',
+            'approach' => 'relationships',
+        ])->assertStatus(422)
+            ->assertJsonPath('error', 'Relationship research is not available for this span type.');
     }
 
     public function test_improve_page_is_available_for_supported_span_types()
@@ -1111,12 +1230,15 @@ YAML;
 
         $response->assertStatus(200)
             ->assertSee('Improve ' . $span->name, false)
-            ->assertSee('AI is researching', false)
+            ->assertSee('Working out which ' . $span->name . ' this is', false)
+            ->assertSee('Disambiguation hint', false)
             ->assertSee('Relationships: the live relationships are sent', false)
             ->assertSee('Research approach', false)
             ->assertSee('>Classic<', false)
             ->assertSee(route('spans.improve.apply', $span), false)
             ->assertSee('data-ai-improve-url="' . route('ai-yaml-generator.improve-relationships') . '"', false)
+            ->assertSee('data-identify-url="' . route('ai-yaml-generator.identify') . '"', false)
+            ->assertSee('data-wikipedia-url="' . route('wikipedia.search') . '"', false)
             ->assertDontSee(route('ai-yaml-generator.improve-schema'), false)
             ->assertDontSee('Other ways to improve', false)
             ->assertDontSee('Prefer to edit by hand', false);
@@ -1159,13 +1281,20 @@ YAML;
             'state' => 'placeholder',
         ]);
 
-        $this->get(route('spans.improve', $span))->assertStatus(404);
+        $this->get(route('spans.improve', $span))
+            ->assertStatus(200)
+            ->assertSee('Schema-guided', false)
+            ->assertSee(route('ai-yaml-generator.improve-schema'), false)
+            ->assertDontSee('>Classic<', false);
 
         $this->get(route('spans.improve', ['span' => $span, 'approach' => 'schema']))
             ->assertStatus(200)
-            ->assertSee('Schema-guided trial', false)
+            ->assertSee('Schema-guided', false)
             ->assertSee(route('ai-yaml-generator.improve-schema'), false)
             ->assertDontSee('>Classic<', false);
+
+        $this->get(route('spans.improve', ['span' => $span, 'approach' => 'classic']))
+            ->assertStatus(404);
     }
 
     public function test_improve_page_returns_not_found_for_unsupported_span_types()
@@ -1181,7 +1310,12 @@ YAML;
             'state' => 'placeholder',
         ]);
 
-        $this->get(route('spans.improve', $span))->assertStatus(404);
+        $this->get(route('spans.improve', $span))
+            ->assertStatus(200)
+            ->assertSee(route('ai-yaml-generator.improve-schema'), false);
+
+        $this->get(route('spans.improve', ['span' => $span, 'approach' => 'classic']))
+            ->assertStatus(404);
     }
 
     public function test_improve_page_requires_update_authorisation()

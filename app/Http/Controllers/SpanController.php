@@ -320,9 +320,10 @@ class SpanController extends Controller
         
         $user = Auth::user();
         $spanTypes = DB::table('span_types')->orderBy('name')->get();
-        $aiSpanTypes = ['person', 'organisation', 'place', 'event', 'thing', 'band'];
+        $aiSpanTypes = AiYamlCreatorService::relationshipAiSpanTypes();
+        $classicSpanTypes = AiYamlCreatorService::classicAiSpanTypes();
 
-        return view('spans.create', compact('user', 'spanTypes', 'aiSpanTypes'));
+        return view('spans.create', compact('user', 'spanTypes', 'aiSpanTypes', 'classicSpanTypes'));
     }
 
     /**
@@ -6456,6 +6457,8 @@ class SpanController extends Controller
             $approach = 'relationships';
         } elseif ($relationshipsAvailable) {
             $approach = 'relationships';
+        } elseif ($schemaAvailable) {
+            $approach = 'schema';
         } else {
             $approach = 'classic';
         }
@@ -6472,7 +6475,7 @@ class SpanController extends Controller
 
         $yamlContent = null;
         try {
-            $yamlContent = $this->yamlService->spanToYamlSafe($span);
+            $yamlContent = $this->yamlService->spanToYamlForAiImprove($span);
         } catch (\Exception $e) {
             Log::warning('Failed to generate YAML for improve page', [
                 'span_id' => $span->id,

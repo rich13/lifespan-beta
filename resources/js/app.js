@@ -105,6 +105,7 @@ import './explore/echo';
 import './explore/echolocation';
 import './echoes/show';
 import './spans/improve-connection';
+import './spans/improve';
 import './spans/index';
 import './spans/edit';
 import './types-explorer-infinite';
