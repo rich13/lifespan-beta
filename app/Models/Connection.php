@@ -342,6 +342,11 @@ class Connection extends Model
             return true;
         }
 
+        $echolocationActive = $this->echolocationActiveAt($date);
+        if ($echolocationActive !== null) {
+            return $echolocationActive;
+        }
+
         $state = $connectionSpan->getTemporalStateAtDateParts(
             (int) $date->year,
             (int) $date->month,
@@ -349,6 +354,136 @@ class Connection extends Model
         );
 
         return $state['status'] === 'active';
+    }
+
+    /**
+     * Undated echolocation connections are active only inside the known window.
+     * Returns null when this connection is not an undated echolocation stay.
+     */
+    public function echolocationActiveAt(\Carbon\Carbon $date): ?bool
+    {
+        $connectionSpan = $this->connectionSpan;
+        if (! $connectionSpan) {
+            return null;
+        }
+
+        $metadata = $connectionSpan->metadata['echolocation'] ?? null;
+        if (! is_array($metadata)) {
+            return null;
+        }
+
+        if ($connectionSpan->start_year || $connectionSpan->end_year) {
+            return null;
+        }
+
+        $window = $this->echolocationWindow($metadata);
+        if (! $window) {
+            return false;
+        }
+
+        return $date->copy()->startOfDay()->betweenIncluded($window['from'], $window['to']);
+    }
+
+    /**
+     * Known window for an unfinished echolocation stay, used by the timeline
+     * before both span dates are written.
+     *
+     * @return array{from: \Carbon\Carbon, to: \Carbon\Carbon, known: \Carbon\Carbon}|null
+     */
+    public function echolocationTimelineWindow(): ?array
+    {
+        $connectionSpan = $this->connectionSpan;
+        if (! $connectionSpan || $connectionSpan->start_year || $connectionSpan->end_year) {
+            return null;
+        }
+
+        $metadata = $connectionSpan->metadata['echolocation'] ?? null;
+        if (! is_array($metadata)) {
+            return null;
+        }
+
+        $window = $this->echolocationWindow($metadata);
+        if (! $window) {
+            return null;
+        }
+
+        $from = $window['from'];
+        $to = $window['to'];
+
+        if (! empty($metadata['start']['year'])) {
+            $from = $this->partialDateBound($metadata['start'], false);
+        }
+
+        if (! empty($metadata['end']['year'])) {
+            $to = $this->partialDateBound($metadata['end'], true);
+        }
+
+        $knownFrom = collect($metadata['there'] ?? [])->pluck('from')->filter()->min();
+        $known = $knownFrom
+            ? \Carbon\Carbon::parse($knownFrom)->startOfDay()
+            : $from->copy();
+
+        return [
+            'from' => $from,
+            'to' => $to->lt($from) ? $from->copy() : $to,
+            'known' => $known,
+        ];
+    }
+
+    /**
+     * @param  array{year?: mixed, month?: mixed, day?: mixed}  $date
+     */
+    private function partialDateBound(array $date, bool $end): \Carbon\Carbon
+    {
+        $year = (int) $date['year'];
+        $month = ! empty($date['month']) ? (int) $date['month'] : ($end ? 12 : 1);
+        $day = ! empty($date['day']) ? (int) $date['day'] : 1;
+        $bound = \Carbon\Carbon::createFromDate($year, $month, $day)->startOfDay();
+
+        if ($end && empty($date['day'])) {
+            return $bound->endOfMonth()->startOfDay();
+        }
+
+        return $bound;
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     * @return array{from: \Carbon\Carbon, to: \Carbon\Carbon}|null
+     */
+    private function echolocationWindow(array $metadata): ?array
+    {
+        $there = collect($metadata['there'] ?? [])
+            ->filter(fn ($point) => ! empty($point['from']) && ! empty($point['to']));
+
+        if ($there->isEmpty() && empty($metadata['always']) && empty($metadata['still'])) {
+            return null;
+        }
+
+        $from = $there->min('from');
+        $to = $there->max('to');
+
+        if (! empty($metadata['always']) && $this->parent?->start_year && $this->parent?->start_month && $this->parent?->start_day) {
+            $from = sprintf(
+                '%04d-%02d-%02d',
+                $this->parent->start_year,
+                $this->parent->start_month,
+                $this->parent->start_day
+            );
+        }
+
+        if (! empty($metadata['still'])) {
+            $to = \App\Helpers\DateHelper::getCurrentDate()->toDateString();
+        }
+
+        if (! $from || ! $to) {
+            return null;
+        }
+
+        return [
+            'from' => \Carbon\Carbon::parse($from)->startOfDay(),
+            'to' => \Carbon\Carbon::parse($to)->startOfDay(),
+        ];
     }
 
     /**

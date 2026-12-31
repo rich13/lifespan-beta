@@ -121,6 +121,28 @@
         </div>
 
 
+
+        <!-- Echolocation -->
+        <div class="col-md-6 col-lg-4">
+            <div class="card h-100 shadow-sm">
+                <div class="card-body text-center">
+                    <div class="mb-3">
+                        <i class="bi bi-broadcast display-4 text-success"></i>
+                    </div>
+                    <h5 class="card-title">Echolocation</h5>
+                    <p class="card-text">Send a moment into an empty life, and see where it lands.</p>
+                    @if(auth()->check() && auth()->user()->personalSpan)
+                        <a href="{{ route('explore.echolocation') }}" class="btn btn-success">
+                            <i class="bi bi-arrow-right me-2"></i>
+                            Try Echolocation
+                        </a>
+                    @else
+                        <span class="text-muted small">Sign in with a personal span to explore</span>
+                    @endif
+                </div>
+            </div>
+        </div>
+
         <!-- Echoes -->
         <div class="col-md-6 col-lg-4">
             <div class="card h-100 shadow-sm">

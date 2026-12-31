@@ -247,6 +247,21 @@ Route::middleware('web')->group(function () {
         Route::get('/echo', [EchoController::class, 'index'])
             ->middleware(['auth', 'verified', 'profile.complete'])
             ->name('explore.echo');
+        Route::get('/echolocation', [App\Http\Controllers\EcholocationController::class, 'index'])
+            ->middleware(['auth', 'verified', 'profile.complete'])
+            ->name('explore.echolocation');
+        Route::post('/echolocation/answer', [App\Http\Controllers\EcholocationController::class, 'answer'])
+            ->middleware(['auth', 'verified', 'profile.complete'])
+            ->name('explore.echolocation.answer');
+        Route::post('/echolocation/skip', [App\Http\Controllers\EcholocationController::class, 'skip'])
+            ->middleware(['auth', 'verified', 'profile.complete'])
+            ->name('explore.echolocation.skip');
+        Route::post('/echolocation/edge', [App\Http\Controllers\EcholocationController::class, 'edge'])
+            ->middleware(['auth', 'verified', 'profile.complete'])
+            ->name('explore.echolocation.edge');
+        Route::get('/echolocation/places', [App\Http\Controllers\EcholocationController::class, 'places'])
+            ->middleware(['auth', 'verified', 'profile.complete'])
+            ->name('explore.echolocation.places');
     });
 
     Route::get('/echoes/{storedEcho}', [EchoController::class, 'show'])
@@ -2149,6 +2164,11 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                 ->name('tools.family-connection-date-sync');
             Route::post('/tools/family-connection-date-sync', [App\Http\Controllers\Admin\ToolsController::class, 'familyConnectionDateSyncAction'])
                 ->name('tools.family-connection-date-sync-action');
+
+            Route::get('/tools/echolocation-starter', [App\Http\Controllers\Admin\EcholocationStarterController::class, 'index'])
+                ->name('tools.echolocation-starter');
+            Route::post('/tools/echolocation-starter', [App\Http\Controllers\Admin\EcholocationStarterController::class, 'update'])
+                ->name('tools.echolocation-starter.update');
 
             Route::get('/tools/clear-january-first-dates', [App\Http\Controllers\Admin\ToolsController::class, 'clearJanuaryFirstDates'])
                 ->name('tools.clear-january-first-dates');

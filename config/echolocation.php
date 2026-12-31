@@ -1,0 +1,88 @@
+<?php
+
+return [
+    'starter_collection' => 'Starter moments',
+
+    /*
+    | Handpicked existing spans. Dates come from the spans themselves.
+    | same_date items need a full day.
+    | same_age created items are a person and a dated work.
+    | same_age life items are a person, a connection, and a start or end.
+    | A year or month is enough for a life moment: the question uses the age
+    | stretch, and a place only needs to be true somewhere in that stretch.
+    */
+    'starter_items' => [
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Five Leaves Left', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Hunky Dory', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Pink Moon', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'The Rise and Fall of Ziggy Stardust and the Spiders From Mars', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Rumours', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => '“Heroes”', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Alien', 'subtype' => 'film'],
+        ['kind' => 'same_date', 'type_id' => 'event', 'name' => 'Live Aid'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Tango in the Night', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Pablo Honey', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'The Bends', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Different Class', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'OK Computer', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Kid A', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Amnesiac', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Hail to the Thief', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'In Rainbows', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'A Moon Shaped Pool', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Peter Green’s Fleetwood Mac', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Natty Dread', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Fleetwood Mac', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Bugsy Malone', 'subtype' => 'film'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Exodus', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Kaya', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Tusk', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Uprising', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Murmur', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'The Way It Is', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Siamese Dream', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Foo Fighters', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Mellon Collie and the Infinite Sadness', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'If You’re Feeling Sinister', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Buena Vista Social Club', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'The Writing’s on the Wall', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Survivor', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Hopes and Fears', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'I Am a Bird Now', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Wasting Light', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'The Next Day', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Sleep', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Concrete and Gold', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'Medicine at Midnight', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'But Here We Are', 'subtype' => 'album'],
+        ['kind' => 'same_date', 'type_id' => 'thing', 'name' => 'More.', 'subtype' => 'album'],
+
+        ['kind' => 'same_age', 'person' => 'Nick Drake', 'work' => 'Five Leaves Left', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'David Bowie', 'work' => 'Hunky Dory', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'David Bowie', 'work' => 'The Rise and Fall of Ziggy Stardust and the Spiders From Mars', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'Ridley Scott', 'work' => 'Alien', 'subtype' => 'film', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'David Bowie', 'work' => '“Heroes”', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'Nick Drake', 'work' => 'Bryter Layter', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'Nick Drake', 'work' => 'Pink Moon', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'David Bowie', 'work' => 'Aladdin Sane', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'David Bowie', 'work' => 'Young Americans', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'David Bowie', 'work' => 'Station to Station', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'David Bowie', 'work' => 'Low', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'David Bowie', 'work' => 'Lodger', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'Max Richter', 'work' => 'Memoryhouse', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'Max Richter', 'work' => 'The Blue Notebooks', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'David Bowie', 'work' => 'Never Let Me Down', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'David Bowie', 'work' => 'Black Tie White Noise', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'Max Richter', 'work' => 'Sleep', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'David Bowie', 'work' => 'Earthling', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'Max Richter', 'work' => 'Recomposed: The Four Seasons', 'subtype' => 'album', 'relation' => 'created'],
+        ['kind' => 'same_age', 'person' => 'Max Richter', 'work' => 'In a Landscape', 'subtype' => 'album', 'relation' => 'created'],
+
+        ['kind' => 'same_age', 'person' => 'Charles Darwin', 'other' => 'University of Edinburgh Medical School', 'other_type' => 'organisation', 'relation' => 'education', 'edge' => 'start'],
+        ['kind' => 'same_age', 'person' => 'Charles Darwin', 'other' => 'University of Edinburgh Medical School', 'other_type' => 'organisation', 'relation' => 'education', 'edge' => 'end'],
+        ['kind' => 'same_age', 'person' => 'Charles Darwin', 'other' => 'Christ\'s College, Cambridge', 'other_type' => 'organisation', 'relation' => 'education', 'edge' => 'start'],
+        ['kind' => 'same_age', 'person' => 'Charles Darwin', 'other' => 'Christ\'s College, Cambridge', 'other_type' => 'organisation', 'relation' => 'education', 'edge' => 'end'],
+        ['kind' => 'same_age', 'person' => 'Charles Darwin', 'other' => 'HMS Beagle', 'other_type' => 'organisation', 'relation' => 'employment', 'edge' => 'start'],
+        ['kind' => 'same_age', 'person' => 'Charles Darwin', 'other' => 'HMS Beagle', 'other_type' => 'organisation', 'relation' => 'employment', 'edge' => 'end'],
+    ],
+];

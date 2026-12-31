@@ -69,6 +69,15 @@
         >
             Import CSV metrics (OWID grapher format)
         </x-admin.tool-card>
+
+        <x-admin.tool-card
+            title="Echolocation starter"
+            :url="route('admin.tools.echolocation-starter')"
+            icon="broadcast"
+            button="Choose moments"
+        >
+            Find dated public moments in this database and pick the ones echolocation should use
+        </x-admin.tool-card>
     </x-admin.tool-section>
 
     <x-admin.tool-section id="users-access" icon="people" title="Users & access">

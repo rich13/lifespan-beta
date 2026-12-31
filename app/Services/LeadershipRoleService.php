@@ -372,6 +372,11 @@ class LeadershipRoleService
         $hasStartDate = $connectionSpan->start_year || $connectionSpan->start_month || $connectionSpan->start_day;
         $hasEndDate = $connectionSpan->end_year || $connectionSpan->end_month || $connectionSpan->end_day;
 
+        $echolocationActive = $connection->echolocationActiveAt($targetDate);
+        if ($echolocationActive !== null) {
+            return $echolocationActive;
+        }
+
         if (!$hasStartDate && !$hasEndDate) {
             return false;
         }

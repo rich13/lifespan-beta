@@ -2361,3 +2361,125 @@ $admin-tool-groups: (
   display: none;
 }
 
+.echolocation-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.echolocation-line {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.echolocation-line-name {
+  font-size: 0.9rem;
+  color: #495057;
+}
+
+.echolocation-line-track {
+  position: relative;
+  display: block;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: #ced4da;
+}
+
+.echolocation-line-you .echolocation-line-track {
+  background: #6c757d;
+}
+
+.echolocation-drop {
+  position: relative;
+  height: 2.5rem;
+  margin-left: 7.75rem;
+}
+
+.echolocation-drop::before {
+  content: '';
+  position: absolute;
+  left: var(--echolocation-landing);
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #0d6efd;
+}
+
+.echolocation-drop-label {
+  position: absolute;
+  left: var(--echolocation-landing);
+  top: 0.4rem;
+  transform: translateX(-50%);
+  background: #fff;
+  padding: 0 0.4rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.echolocation-landing-mark {
+  position: absolute;
+  left: var(--echolocation-landing);
+  top: 50%;
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  background: #0d6efd;
+  transform: translate(-50%, -50%);
+}
+
+.echolocation-stay {
+  position: absolute;
+  left: var(--echolocation-landing);
+  top: 50%;
+  width: 18%;
+  height: 0.7rem;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(13, 110, 253, 0), rgba(13, 110, 253, 0.7), rgba(13, 110, 253, 0));
+  transform: translate(-50%, -50%);
+}
+
+.echolocation-line-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-left: 7.75rem;
+  font-size: 0.85rem;
+  color: #6c757d;
+}
+
+.echolocation-place-results {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  max-height: 14rem;
+  overflow: auto;
+}
+
+@media (max-width: 576px) {
+  .echolocation-line {
+    grid-template-columns: 1fr;
+  }
+
+  .echolocation-drop,
+  .echolocation-line-ends {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 992px) {
+  .span-configuration-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .span-configuration-cards {
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  }
+
+  .span-configuration-panel {
+    position: static;
+    max-height: none;
+  }
+}
+
