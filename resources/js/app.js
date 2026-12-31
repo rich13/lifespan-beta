@@ -90,6 +90,7 @@ import './place-geocode-assistant';
 import './place-geometry-boundaries';
 import './admin-clear-january-first-dates';
 import './admin-echolocation-starter';
+import './admin-nasa-import';
 import './admin-convert-heic-photos';
 import './admin-info-statistics';
 import './admin-info-ontology';

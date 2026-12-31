@@ -185,6 +185,15 @@
         </x-admin.tool-card>
 
         <x-admin.tool-card
+            title="NASA Programme Import"
+            :url="route('admin.import.nasa.index')"
+            icon="rocket-takeoff"
+            button="Import"
+        >
+            Import NASA crewed programmes and spaceflight journeys from Wikidata
+        </x-admin.tool-card>
+
+        <x-admin.tool-card
             title="Desert Island Discs"
             :url="route('admin.import.simple-desert-island-discs.index')"
             icon="music-note-beamed"

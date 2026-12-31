@@ -144,6 +144,13 @@ class ImportProgress extends Model
             ->first();
     }
 
+    public static function forNasaSpaceflight(string $userId): ?self
+    {
+        return self::where('import_type', 'nasa_spaceflight')
+            ->where('user_id', $userId)
+            ->first();
+    }
+
     /**
      * Update progress with merge semantics for metadata fields.
      */
@@ -166,7 +173,7 @@ class ImportProgress extends Model
         }
 
         $dbFields = ['total_items', 'processed_items', 'created_items', 'skipped_items', 'error_count', 'status', 'error_message'];
-        $metadataFields = ['current_plaque', 'current_item', 'batch_progress', 'batch_size', 'last_activity', 'progress_percentage', 'cancel_requested', 'cancelled_at', 'failed_at', 'created_keys', 'fixed_ids', 'fixed_individuals', 'needs_disambiguation', 'no_match', 'recent_people', 'recent_artists', 'activity_log', 'worker_hostname', 'current_improver', 'ai_tokens_used', 'ai_token_budget', 'queue_counts', 'consecutive_unavailable'];
+        $metadataFields = ['current_plaque', 'current_item', 'batch_progress', 'batch_size', 'last_activity', 'progress_percentage', 'cancel_requested', 'cancelled_at', 'failed_at', 'created_keys', 'fixed_ids', 'fixed_individuals', 'needs_disambiguation', 'no_match', 'recent_people', 'recent_artists', 'activity_log', 'worker_hostname', 'current_improver', 'ai_tokens_used', 'ai_token_budget', 'queue_counts', 'consecutive_unavailable', 'programme_id'];
 
         foreach ($data as $key => $value) {
             if (in_array($key, $dbFields)) {

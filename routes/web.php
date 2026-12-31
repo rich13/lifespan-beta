@@ -25,6 +25,7 @@ use App\Http\Controllers\Admin\VisualizerController;
 use App\Http\Controllers\Admin\MusicBrainzImportController;
 use App\Http\Controllers\Admin\FilmImportController;
 use App\Http\Controllers\Admin\BookImportController;
+use App\Http\Controllers\Admin\NasaSpaceflightImportController;
 use App\Http\Controllers\AdminModeController;
 use App\Http\Controllers\FriendsController;
 use App\Http\Controllers\NewSpanController;
@@ -1440,6 +1441,17 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                     Route::post('/search', [BookImportController::class, 'search'])->name('search');
                     Route::post('/details', [BookImportController::class, 'getDetails'])->name('details');
                     Route::post('/import', [BookImportController::class, 'import'])->name('import');
+                });
+
+                // NASA crewed programme import
+                Route::prefix('nasa')->name('nasa.')->group(function () {
+                    Route::get('/', [NasaSpaceflightImportController::class, 'index'])->name('index');
+                    Route::post('/programme', [NasaSpaceflightImportController::class, 'programme'])->name('programme');
+                    Route::post('/mission', [NasaSpaceflightImportController::class, 'mission'])->name('mission');
+                    Route::post('/import-mission', [NasaSpaceflightImportController::class, 'importMission'])->name('import-mission');
+                    Route::post('/import-programme', [NasaSpaceflightImportController::class, 'importProgramme'])->name('import-programme');
+                    Route::get('/status', [NasaSpaceflightImportController::class, 'status'])->name('status');
+                    Route::post('/cancel', [NasaSpaceflightImportController::class, 'cancel'])->name('cancel');
                 });
 
                 // Desert Island Discs Import (must come before legacy routes to avoid conflicts)
