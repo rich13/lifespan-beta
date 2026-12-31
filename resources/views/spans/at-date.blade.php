@@ -51,6 +51,12 @@
             @endif
         </div>
         
+        <div class="row mb-4">
+            <div class="col-md-4">
+                <x-spans.cards.echo-card :span="$span" />
+            </div>
+        </div>
+
         <!-- Timeline Card -->
         <div class="row mb-4">
             <div class="col-12">

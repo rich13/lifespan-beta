@@ -95,6 +95,8 @@ import './admin-info-ontology';
 import './admin-span-configuration';
 import './spans/show';
 import './stories/show';
+import './explore/echo';
+import './echoes/show';
 import './spans/improve-connection';
 import './spans/index';
 import './spans/edit';

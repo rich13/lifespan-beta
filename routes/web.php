@@ -5,6 +5,7 @@ use App\Http\Controllers\SpanController;
 use App\Http\Controllers\PhotoController;
 use App\Http\Controllers\FamilyController;
 use App\Http\Controllers\JourneyController;
+use App\Http\Controllers\EchoController;
 use App\Http\Controllers\NoteController;
 use App\Http\Controllers\Auth\EmailFirstAuthController;
 use App\Http\Controllers\Auth\SessionBridgeController;
@@ -243,7 +244,15 @@ Route::middleware('web')->group(function () {
         Route::get('/journeys/random', [JourneyController::class, 'random'])->name('explore.journeys.random');
         Route::get('/at-your-age', [SpanController::class, 'atYourAge'])->name('explore.at-your-age');
         Route::get('/films', [SpanController::class, 'exploreFilms'])->name('explore.films');
+        Route::get('/echo', [EchoController::class, 'index'])
+            ->middleware(['auth', 'verified', 'profile.complete'])
+            ->name('explore.echo');
     });
+
+    Route::get('/echoes/{storedEcho}', [EchoController::class, 'show'])
+        ->middleware(['auth', 'verified', 'profile.complete'])
+        ->where('storedEcho', '[0-9A-Za-z]{8}')
+        ->name('echoes.show');
 
     // Date exploration route - supports YYYY, YYYY-MM, and YYYY-MM-DD formats
     Route::get('/date/{date}', [SpanController::class, 'exploreDate'])

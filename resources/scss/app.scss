@@ -2319,3 +2319,45 @@ $admin-tool-groups: (
     max-height: none;
   }
 }
+
+.explore-echo-page .list-group-item {
+  overflow-wrap: anywhere;
+}
+
+.explore-echo-person-thumb,
+.explore-echo-person-thumb-placeholder {
+  width: 75px;
+  height: 75px;
+}
+
+.explore-echo-person-thumb {
+  object-fit: cover;
+}
+
+.explore-echo-person-thumb-placeholder i {
+  font-size: 2rem;
+}
+
+.echo-page-thumb,
+.echo-page-thumb-placeholder {
+  width: 75px;
+  height: 75px;
+}
+
+.echo-page-thumb {
+  object-fit: cover;
+}
+
+.echo-page-thumb-placeholder i {
+  font-size: 2rem;
+}
+
+.echo-page-mini-map {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.echo-page-mini-map .leaflet-control-container {
+  display: none;
+}
+

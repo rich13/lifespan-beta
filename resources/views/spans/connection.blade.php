@@ -164,5 +164,13 @@
             </div>
         </div>
     </div>
+
+    @if($connection->connectionSpan)
+        <div class="row mt-4">
+            <div class="col-md-4">
+                <x-spans.cards.echo-card :span="$connection->connectionSpan" />
+            </div>
+        </div>
+    @endif
 </div>
 @endsection 
