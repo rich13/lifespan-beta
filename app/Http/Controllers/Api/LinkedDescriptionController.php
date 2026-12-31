@@ -29,7 +29,7 @@ class LinkedDescriptionController extends Controller
 
         $viewerKey = $user?->id ?? 'guest';
         $cacheKey = sprintf(
-            'linked_description:v2:%s:%s:%s',
+            'linked_description:v3:%s:%s:%s',
             $span->id,
             $viewerKey,
             sha1($span->description)
@@ -37,7 +37,7 @@ class LinkedDescriptionController extends Controller
 
         $html = Cache::remember($cacheKey, 900, function () use ($span) {
             return app(WikipediaSpanMatcherService::class)
-                ->linkedHtmlFromMarkdown($span->description);
+                ->linkedHtmlFromMarkdown($span->description, $span);
         });
 
         return response()->json([

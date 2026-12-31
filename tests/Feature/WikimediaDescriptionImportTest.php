@@ -125,6 +125,32 @@ class WikimediaDescriptionImportTest extends TestCase
             ->assertSee('js-fetch-wikimedia-description', false);
     }
 
+    public function test_description_card_keeps_the_hidden_create_span_button_outside_the_action_group(): void
+    {
+        $admin = $this->createUserWithoutPersonalSpan(['is_admin' => true]);
+        $span = $this->describedSpan($admin->id, 'Wikipedia extract.');
+
+        $html = (string) $this->actingAs($admin)
+            ->view('components.spans.cards.description-card', ['span' => $span]);
+
+        $document = new \DOMDocument();
+        @$document->loadHTML($html);
+        $xpath = new \DOMXPath($document);
+
+        $group = $xpath->query('//*[@id="description-card"]//*[contains(concat(" ", normalize-space(@class), " "), " btn-group ")]')->item(0);
+        $this->assertNotNull($group);
+
+        $createButtonInGroup = $xpath->query('.//*[@id="create-span-from-selection-btn"]', $group);
+        $this->assertSame(0, $createButtonInGroup->length);
+
+        $firstGroupButton = $xpath->query('.//*[contains(concat(" ", normalize-space(@class), " "), " btn ")]', $group)->item(0);
+        $this->assertNotNull($firstGroupButton);
+        $this->assertSame('edit-description-btn', $firstGroupButton->getAttribute('id'));
+
+        $createButton = $xpath->query('//*[@id="create-span-from-selection-btn"]')->item(0);
+        $this->assertNotNull($createButton);
+    }
+
     public function test_a_private_individual_is_not_offered_a_wikipedia_import(): void
     {
         $admin = $this->createUserWithoutPersonalSpan(['is_admin' => true]);

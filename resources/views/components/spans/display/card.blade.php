@@ -4,7 +4,7 @@
     // For truncated descriptions, we need to truncate the plain text first, then apply linking
     $truncatedPlainText = $span->description ? Str::limit($span->description, 150) : null;
     $matcherService = new \App\Services\WikipediaSpanMatcherService();
-    $linkedDescription = $truncatedPlainText ? $matcherService->highlightMatches($truncatedPlainText) : null;
+    $linkedDescription = $truncatedPlainText ? $matcherService->highlightMatches($truncatedPlainText, null, $span) : null;
 @endphp
 
 <div class="card mb-2 span-card">

@@ -644,7 +644,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
         $linkedDescription = null;
         if (!empty($connection->connectionSpan->description)) {
             $matcherService = new \App\Services\WikipediaSpanMatcherService();
-            $linkedDescription = $matcherService->highlightMatches($connection->connectionSpan->description);
+            $linkedDescription = $matcherService->highlightMatches($connection->connectionSpan->description, null, $connection->connectionSpan);
         }
 
         // Clear relevant caches

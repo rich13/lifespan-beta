@@ -42,7 +42,7 @@
                 @endif
             @endif
         </h6>
-        <div class="btn-group">
+        <div class="d-flex flex-wrap align-items-center gap-2">
             @auth
                 @can('update', $span)
                     @if($span->description)
@@ -51,27 +51,35 @@
                             <i class="bi bi-plus-circle me-1"></i>
                             <span id="create-span-text">Create Span</span>
                         </button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="edit-description-btn" onclick="toggleDescriptionEdit()">
-                            <i class="bi bi-pencil me-1"></i>
-                            Edit
-                        </button>
                     @endif
                 @endcan
-                @if(auth()->user()->is_admin && $offerWikipediaImport && $researchPublicFigure)
-                    <a href="{{ route('spans.improve', $span) }}" class="btn btn-sm btn-outline-primary">
-                        <i class="bi bi-search me-1"></i>
-                        Research this
-                    </a>
-                @elseif(auth()->user()->is_admin && $offerWikipediaImport)
-                    <button type="button"
-                            class="btn btn-sm btn-outline-primary js-fetch-wikimedia-description"
-                            data-span-id="{{ $span->id }}"
-                            data-has-description="{{ filled($span->description) ? '1' : '0' }}">
-                        <i class="bi bi-cloud-download me-1"></i>
-                        {{ filled($span->description) ? 'Update from Wikidata' : 'Fetch from Wikidata' }}
-                    </button>
-                @endif
             @endauth
+            <div class="btn-group">
+                @auth
+                    @can('update', $span)
+                        @if($span->description)
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="edit-description-btn" onclick="toggleDescriptionEdit()">
+                                <i class="bi bi-pencil me-1"></i>
+                                Edit
+                            </button>
+                        @endif
+                    @endcan
+                    @if(auth()->user()->is_admin && $offerWikipediaImport && $researchPublicFigure)
+                        <a href="{{ route('spans.improve', $span) }}" class="btn btn-sm btn-outline-primary">
+                            <i class="bi bi-search me-1"></i>
+                            Research this
+                        </a>
+                    @elseif(auth()->user()->is_admin && $offerWikipediaImport)
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary js-fetch-wikimedia-description"
+                                data-span-id="{{ $span->id }}"
+                                data-has-description="{{ filled($span->description) ? '1' : '0' }}">
+                            <i class="bi bi-cloud-download me-1"></i>
+                            {{ filled($span->description) ? 'Update from Wikidata' : 'Fetch from Wikidata' }}
+                        </button>
+                    @endif
+                @endauth
+            </div>
         </div>
     </div>
     <div class="card-body">

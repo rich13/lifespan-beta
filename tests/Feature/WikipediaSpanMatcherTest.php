@@ -98,4 +98,153 @@ class WikipediaSpanMatcherTest extends TestCase
         $this->assertStringNotContainsString('#<a ', $result);
         $this->assertStringContainsString(route('date.explore', ['date' => '2016']), $result);
     }
+
+    public function test_links_span_names_that_include_numbers_or_lowercase_words(): void
+    {
+        $this->actingAs($this->user);
+
+        $flight = Span::factory()->create([
+            'name' => 'Apollo 11',
+            'type_id' => 'journey',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'access_level' => 'public',
+            'metadata' => ['subtype' => 'spaceflight'],
+        ]);
+        $programme = Span::factory()->create([
+            'name' => 'Apollo program',
+            'type_id' => 'project',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'access_level' => 'public',
+            'metadata' => ['subtype' => 'programme'],
+        ]);
+
+        $text = "Apollo 11 was the fifth crewed mission of NASA's Apollo program.";
+        $result = (new WikipediaSpanMatcherService())->highlightMatches($text, null, $flight);
+
+        $this->assertStringContainsString('href="'.route('spans.show', $flight->slug ?? $flight->id).'"', $result);
+        $this->assertStringContainsString('>Apollo 11</a>', $result);
+        $this->assertStringContainsString('href="'.route('spans.show', $programme->slug ?? $programme->id).'"', $result);
+        $this->assertStringContainsString('>Apollo program</a>', $result);
+    }
+
+    public function test_links_full_names_even_when_preceded_by_a_title(): void
+    {
+        $this->actingAs($this->user);
+
+        $armstrong = Span::factory()->create([
+            'name' => 'Neil Armstrong',
+            'type_id' => 'person',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'access_level' => 'public',
+            'metadata' => ['subtype' => 'public_figure'],
+        ]);
+        $collins = Span::factory()->create([
+            'name' => 'Michael Collins',
+            'type_id' => 'person',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'access_level' => 'public',
+            'metadata' => ['subtype' => 'public_figure'],
+        ]);
+
+        $text = 'Crewed by Commander Neil Armstrong and Command Module Pilot Michael Collins.';
+        $result = (new WikipediaSpanMatcherService())->highlightMatches($text);
+
+        $this->assertStringContainsString('>Neil Armstrong</a>', $result);
+        $this->assertStringContainsString('href="'.route('spans.show', $armstrong->slug ?? $armstrong->id).'"', $result);
+        $this->assertStringContainsString('>Michael Collins</a>', $result);
+        $this->assertStringContainsString('href="'.route('spans.show', $collins->slug ?? $collins->id).'"', $result);
+    }
+
+    public function test_prefers_the_longest_matching_span_name(): void
+    {
+        $this->actingAs($this->user);
+
+        Span::factory()->create([
+            'name' => 'Zeta',
+            'type_id' => 'project',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'access_level' => 'public',
+        ]);
+        $flight = Span::factory()->create([
+            'name' => 'Zeta 11',
+            'type_id' => 'journey',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'access_level' => 'public',
+        ]);
+
+        $flight->refresh();
+        $result = (new WikipediaSpanMatcherService())->highlightMatches('Zeta 11 landed on the Moon.');
+
+        $this->assertStringContainsString('>Zeta 11</a>', $result);
+        $this->assertStringContainsString('href="'.route('spans.show', $flight->slug ?? $flight->id).'"', $result);
+        $this->assertStringNotContainsString('>Zeta</a>', $result);
+    }
+
+    public function test_does_not_link_lowercase_single_word_names(): void
+    {
+        $this->actingAs($this->user);
+
+        Span::factory()->create([
+            'name' => 'On',
+            'type_id' => 'thing',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'access_level' => 'public',
+        ]);
+        $moon = Span::factory()->create([
+            'name' => 'Moon',
+            'type_id' => 'place',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'access_level' => 'public',
+        ]);
+
+        $result = (new WikipediaSpanMatcherService())->highlightMatches('On the way, they landed on the Moon.');
+
+        $this->assertStringNotContainsString('>On</a>', $result);
+        $this->assertStringNotContainsString('>on</a>', $result);
+        $this->assertStringContainsString('>Moon</a>', $result);
+        $this->assertStringContainsString('href="'.route('spans.show', $moon->slug ?? $moon->id).'"', $result);
+    }
+
+    public function test_does_not_link_a_name_inside_a_longer_word(): void
+    {
+        $this->actingAs($this->user);
+
+        Span::factory()->create([
+            'name' => 'Ann',
+            'type_id' => 'person',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'access_level' => 'public',
+        ]);
+
+        $result = (new WikipediaSpanMatcherService())->highlightMatches('Annie lived in London.');
+
+        $this->assertStringNotContainsString('>Ann</a>', $result);
+        $this->assertStringContainsString('Annie lived in London.', $result);
+    }
+
+    public function test_does_not_link_private_spans_for_guests(): void
+    {
+        $owner = $this->user;
+        $private = Span::factory()->create([
+            'name' => 'Secret Mission',
+            'type_id' => 'event',
+            'owner_id' => $owner->id,
+            'updater_id' => $owner->id,
+            'access_level' => 'private',
+        ]);
+
+        $result = (new WikipediaSpanMatcherService())->highlightMatches('Secret Mission began in 1969.');
+
+        $this->assertStringNotContainsString(route('spans.show', $private->slug ?? $private->id), $result);
+        $this->assertStringContainsString(route('date.explore', ['date' => '1969']), $result);
+    }
 }
