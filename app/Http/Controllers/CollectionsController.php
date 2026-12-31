@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Span;
 use App\Models\Connection;
+use App\Support\StoredImageUrl;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -34,18 +35,142 @@ class CollectionsController extends Controller
 
         // Collections are public, so anyone can view them
         $contents = $collection->getCollectionContents();
-        
-        // Get featured/cover photo if one is connected via "features" connection
-        $coverPhoto = Connection::where('type_id', 'features')
-            ->where('child_id', $collection->id)
-            ->whereHas('parent', function($q) {
-                $q->where('type_id', 'thing')
-                  ->whereJsonContains('metadata->subtype', 'photo');
+
+        $coverPhotoSpan = $collection->coverPhotoSpan();
+
+        return view('collections.show', compact('collection', 'contents', 'coverPhotoSpan'));
+    }
+
+    /**
+     * Search public photos that can be used as a collection cover (admin only)
+     */
+    public function searchCoverPhotos(Request $request, Span $collection)
+    {
+        if (! Auth::check() || ! Auth::user()->is_admin) {
+            abort(403, 'Only administrators can modify collections.');
+        }
+
+        if (! $collection->isCollection()) {
+            abort(403);
+        }
+
+        $term = trim((string) $request->query('q', ''));
+        $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term);
+
+        $photosQuery = Span::query()
+            ->where('type_id', 'thing')
+            ->whereJsonContains('metadata->subtype', 'photo')
+            ->where('access_level', 'public');
+
+        if ($term !== '') {
+            $photosQuery->whereRaw('name ILIKE ? ESCAPE ?', ['%'.$escaped.'%', '\\'])
+                ->orderBy('name');
+        } else {
+            $photosQuery->orderByDesc('updated_at');
+        }
+
+        $photos = $photosQuery
+            ->limit(40)
+            ->get()
+            ->map(function (Span $photo) {
+                $thumbnailUrl = StoredImageUrl::forSpan($photo, 'thumbnail');
+                if (! $thumbnailUrl) {
+                    return null;
+                }
+
+                return [
+                    'id' => $photo->id,
+                    'name' => $photo->name,
+                    'thumbnail_url' => $thumbnailUrl,
+                ];
             })
-            ->with('parent')
-            ->first();
-        
-        return view('collections.show', compact('collection', 'contents', 'coverPhoto'));
+            ->filter()
+            ->take(12)
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'photos' => $photos,
+        ]);
+    }
+
+    /**
+     * Set or replace a collection cover photo (admin only)
+     */
+    public function setCoverPhoto(Request $request, Span $collection)
+    {
+        if (! Auth::check() || ! Auth::user()->is_admin) {
+            abort(403, 'Only administrators can modify collections.');
+        }
+
+        if (! $collection->isCollection()) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'photo_id' => 'required|exists:spans,id',
+        ]);
+
+        $photo = Span::findOrFail($validated['photo_id']);
+
+        if (! $photo->isPhoto()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please choose a photo.',
+            ], 422);
+        }
+
+        if ($photo->access_level !== 'public') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cover photos must be public.',
+            ], 422);
+        }
+
+        if (! StoredImageUrl::forSpan($photo, 'large')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'That photo has no image to use as a cover.',
+            ], 422);
+        }
+
+        if (! $collection->setCoverPhoto($photo)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Could not set that cover photo.',
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Cover photo updated successfully.',
+        ]);
+    }
+
+    /**
+     * Remove a collection cover photo (admin only)
+     */
+    public function removeCoverPhoto(Request $request, Span $collection)
+    {
+        if (! Auth::check() || ! Auth::user()->is_admin) {
+            abort(403, 'Only administrators can modify collections.');
+        }
+
+        if (! $collection->isCollection()) {
+            abort(403);
+        }
+
+        if (! $collection->removeCoverPhoto()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This collection has no cover photo.',
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Cover photo removed successfully.',
+        ]);
     }
 
     /**
@@ -127,22 +252,71 @@ class CollectionsController extends Controller
         }
 
         $validated = $request->validate([
-            'item_id' => 'required|exists:spans,id',
+            'item_id' => 'required_without:connection_id|nullable|exists:spans,id',
+            'connection_id' => 'required_without:item_id|nullable|exists:connections,id',
         ]);
 
-        $item = Span::findOrFail($validated['item_id']);
+        if (! empty($validated['connection_id'])) {
+            $connection = Connection::query()->findOrFail($validated['connection_id']);
+            $removed = $collection->removeContainsConnection($connection);
+        } else {
+            $item = Span::findOrFail($validated['item_id']);
+            $removed = $collection->removeFromCollection($item);
+        }
 
-        if ($collection->removeFromCollection($item)) {
+        if ($removed) {
             return response()->json([
                 'success' => true,
                 'message' => 'Item removed from collection successfully.'
             ]);
-        } else {
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => 'Item was not in this collection.'
+        ], 422);
+    }
+
+    /**
+     * Remove several collection entries (admin only)
+     */
+    public function removeItems(Request $request, Span $collection)
+    {
+        if (!Auth::check() || !Auth::user()->is_admin) {
+            abort(403, 'Only administrators can modify collections.');
+        }
+
+        if (!$collection->isCollection()) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'connection_ids' => 'required|array|min:1',
+            'connection_ids.*' => 'required|exists:connections,id',
+        ]);
+
+        $removed = 0;
+        foreach ($validated['connection_ids'] as $connectionId) {
+            $connection = Connection::query()->find($connectionId);
+            if ($connection && $collection->removeContainsConnection($connection)) {
+                $removed++;
+            }
+        }
+
+        if ($removed === 0) {
             return response()->json([
                 'success' => false,
-                'message' => 'Item was not in this collection.'
+                'message' => 'None of those items were in this collection.',
             ], 422);
         }
+
+        return response()->json([
+            'success' => true,
+            'removed' => $removed,
+            'message' => $removed === 1
+                ? 'Item removed from collection successfully.'
+                : $removed.' items removed from collection successfully.',
+        ]);
     }
 
     /**

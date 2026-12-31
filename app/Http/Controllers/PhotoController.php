@@ -2,11 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Connection;
 use App\Models\Span;
+use App\Support\StoredImageUrl;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class PhotoController extends Controller
@@ -429,8 +433,166 @@ class PhotoController extends Controller
             abort(403, 'You do not have permission to view this photo.');
         }
 
+        $featuredConnections = $this->featuredConnections($photo);
+        $canEdit = $photo->isEditableBy(auth()->user());
+
         // Use dedicated photo view
-        return view('photos.show', compact('photo'));
+        return view('photos.show', compact('photo', 'featuredConnections', 'canEdit'));
+    }
+
+    /**
+     * Live search for people who can be featured in this photo.
+     */
+    public function searchFeaturedPeople(Request $request, Span $photo): JsonResponse
+    {
+        $this->ensureEditablePhoto($photo);
+
+        $term = trim((string) $request->query('q', ''));
+        if ($term === '') {
+            return response()->json(['results' => []]);
+        }
+
+        $featuredIds = $this->featuredPersonIds($photo);
+        $escaped = $this->escapeLike($term);
+        $contains = '%'.$escaped.'%';
+        $prefix = $escaped.'%';
+        $laterWord = '% '.$escaped.'%';
+
+        $results = Span::query()
+            ->viewableBy(Auth::user())
+            ->where('type_id', 'person')
+            ->when($featuredIds->isNotEmpty(), fn ($query) => $query->whereNotIn('id', $featuredIds))
+            ->whereRaw('name ILIKE ? ESCAPE ?', [$contains, '\\'])
+            ->orderByRaw(
+                'CASE
+                    WHEN LOWER(name) = LOWER(?) THEN 0
+                    WHEN name ILIKE ? ESCAPE ? THEN 1
+                    WHEN name ILIKE ? ESCAPE ? THEN 2
+                    ELSE 3
+                END',
+                [$term, $prefix, '\\', $laterWord, '\\']
+            )
+            ->orderBy('name')
+            ->limit(8)
+            ->get()
+            ->map(fn (Span $person) => [
+                'id' => $person->id,
+                'name' => $person->name,
+                'state' => $person->state,
+                'is_placeholder' => $person->state === 'placeholder',
+            ])
+            ->values();
+
+        $exactMatchExists = Span::query()
+            ->viewableBy(Auth::user())
+            ->where('type_id', 'person')
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($term)])
+            ->exists();
+
+        return response()->json([
+            'results' => $results,
+            'can_create' => ! $exactMatchExists,
+            'query' => $term,
+        ]);
+    }
+
+    /**
+     * Feature a person in this photo, creating a placeholder span when needed.
+     */
+    public function addFeaturedPerson(Request $request, Span $photo): JsonResponse
+    {
+        $this->ensureEditablePhoto($photo);
+
+        $validated = $request->validate([
+            'person_id' => 'nullable|uuid|exists:spans,id',
+            'name' => 'nullable|string|max:255',
+        ]);
+
+        $personId = $validated['person_id'] ?? null;
+        $name = trim((string) ($validated['name'] ?? ''));
+
+        if (! $personId && $name === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Choose a person or enter a name.',
+            ], 422);
+        }
+
+        $createdPlaceholder = false;
+        $person = null;
+
+        if ($personId) {
+            $person = Span::query()->findOrFail($personId);
+        } else {
+            $matches = Span::query()
+                ->viewableBy(Auth::user())
+                ->where('type_id', 'person')
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+                ->orderBy('name')
+                ->get();
+
+            if ($matches->count() > 1) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Several people share that name. Pick one from the search results.',
+                    'results' => $matches->map(fn (Span $match) => [
+                        'id' => $match->id,
+                        'name' => $match->name,
+                        'state' => $match->state,
+                        'is_placeholder' => $match->state === 'placeholder',
+                    ])->values(),
+                ], 422);
+            }
+
+            $person = $matches->first();
+        }
+
+        if ($person && ($person->type_id !== 'person' || ! $person->isAccessibleBy(Auth::user()))) {
+            abort(404);
+        }
+
+        if ($person && $this->featuredPersonIds($photo)->contains($person->id)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Already featured in this photo.',
+            ], 422);
+        }
+
+        $person = DB::transaction(function () use ($photo, $person, $name, &$createdPlaceholder) {
+            if (! $person) {
+                $person = Span::create([
+                    'name' => $name,
+                    'type_id' => 'person',
+                    'owner_id' => Auth::id(),
+                    'updater_id' => Auth::id(),
+                    'state' => 'placeholder',
+                    'access_level' => 'private',
+                ]);
+                $createdPlaceholder = true;
+            }
+
+            $this->createFeaturesConnection($photo, $person);
+
+            return $person;
+        });
+
+        $featuredConnections = $this->featuredConnections($photo);
+        $overlay = StoredImageUrl::forSpan($photo, 'large') !== null;
+
+        return response()->json([
+            'success' => true,
+            'created_placeholder' => $createdPlaceholder,
+            'person' => [
+                'id' => $person->id,
+                'name' => $person->name,
+            ],
+            'badges' => view('photos.partials.featured-badges', [
+                'photo' => $photo,
+                'featuredConnections' => $featuredConnections,
+                'canEdit' => true,
+                'overlay' => $overlay,
+            ])->render(),
+        ]);
     }
 
     /**
@@ -741,6 +903,70 @@ class PhotoController extends Controller
         } catch (\Exception $e) {
             return null;
         }
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+    }
+
+    private function ensureEditablePhoto(Span $photo): void
+    {
+        if ($photo->type_id !== 'thing' || ($photo->metadata['subtype'] ?? null) !== 'photo') {
+            abort(404, 'Photo not found');
+        }
+
+        if (! $photo->isEditableBy(Auth::user())) {
+            abort(403, 'You do not have permission to edit this photo.');
+        }
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, Connection>
+     */
+    private function featuredConnections(Span $photo)
+    {
+        return Span::sortFeaturedConnectionsByAge(
+            $photo->connectionsAsSubject()
+                ->where('type_id', 'features')
+                ->with('child')
+                ->get()
+                ->filter(fn (Connection $connection) => $connection->child !== null)
+        );
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, string>
+     */
+    private function featuredPersonIds(Span $photo)
+    {
+        return $this->featuredConnections($photo)
+            ->filter(fn (Connection $connection) => $connection->child?->type_id === 'person')
+            ->pluck('child_id')
+            ->values();
+    }
+
+    private function createFeaturesConnection(Span $photo, Span $person): Connection
+    {
+        $connectionSpan = Span::create([
+            'name' => "{$photo->name} features {$person->name}",
+            'type_id' => 'connection',
+            'access_level' => $photo->access_level,
+            'state' => 'complete',
+            'metadata' => [
+                'connection_type' => 'features',
+                'timeless' => true,
+            ],
+            'owner_id' => Auth::id(),
+            'updater_id' => Auth::id(),
+        ]);
+
+        return Connection::create([
+            'parent_id' => $photo->id,
+            'child_id' => $person->id,
+            'type_id' => 'features',
+            'connection_span_id' => $connectionSpan->id,
+        ]);
     }
 
     /**

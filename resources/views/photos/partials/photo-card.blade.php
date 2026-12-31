@@ -68,7 +68,9 @@
                         // Use already eager-loaded connections to avoid N+1 queries
                         $allConnections = $photo->connectionsAsSubject;
                         $locations = $allConnections->filter(fn($c) => $c->type_id === 'located');
-                        $features = $allConnections->filter(fn($c) => $c->type_id === 'features');
+                        $features = \App\Models\Span::sortFeaturedConnectionsByAge(
+                            $allConnections->filter(fn($c) => $c->type_id === 'features')
+                        );
                     @endphp
                     @foreach($locations->take(2) as $conn)
                         <a href="{{ route('photos.in', $conn->child) }}" class="badge bg-info text-decoration-none">

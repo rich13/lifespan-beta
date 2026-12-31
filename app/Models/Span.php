@@ -154,13 +154,18 @@ class Span extends Model
     public bool $syncingWikipediaDescription = false;
 
     /**
-     * Generated from place metadata for map lookups. Not part of the span payload.
+     * Generated columns. Not part of the span payload.
+     * Date bounds stay uncast: Postgres can store infinity for an open end.
      *
      * @var array<int, string>
      */
     protected $hidden = [
         'place_latitude',
         'place_longitude',
+        'start_min',
+        'start_max',
+        'end_min',
+        'end_max',
     ];
 
     /**
@@ -175,6 +180,64 @@ class Span extends Model
         $sanitised = preg_replace('/\s+/u', ' ', $value) ?? $value;
 
         return trim($sanitised);
+    }
+
+    /**
+     * Oldest first, then name. People with no birth date go last.
+     *
+     * @param  iterable<int, self>  $spans
+     * @return \Illuminate\Support\Collection<int, self>
+     */
+    public static function sortByAgeOldestFirst(iterable $spans): \Illuminate\Support\Collection
+    {
+        return collect($spans)
+            ->sortBy(fn (self $span) => $span->ageSortTuple())
+            ->values();
+    }
+
+    /**
+     * @param  iterable<int, Connection>  $connections
+     * @return \Illuminate\Support\Collection<int, Connection>
+     */
+    public static function sortFeaturedConnectionsByAge(iterable $connections): \Illuminate\Support\Collection
+    {
+        return collect($connections)
+            ->sortBy(function (Connection $connection) {
+                if (! $connection->child) {
+                    return [2, '', ''];
+                }
+
+                return $connection->child->ageSortTuple();
+            })
+            ->values();
+    }
+
+    /**
+     * @return array{0: int, 1: string, 2: string}
+     */
+    public function ageSortTuple(): array
+    {
+        $birth = $this->ageSortDate();
+
+        return [$birth === null ? 1 : 0, $birth ?? '', $this->name];
+    }
+
+    protected function ageSortDate(): ?string
+    {
+        if ($this->start_min) {
+            return substr((string) $this->start_min, 0, 10);
+        }
+
+        if (! $this->start_year) {
+            return null;
+        }
+
+        return sprintf(
+            '%04d-%02d-%02d',
+            (int) $this->start_year,
+            (int) ($this->start_month ?: 1),
+            (int) ($this->start_day ?: 1)
+        );
     }
 
     public function setNameAttribute(?string $value): void
@@ -1034,6 +1097,11 @@ class Span extends Model
         $hasStartDate = $connectionSpan->start_year || $connectionSpan->start_month || $connectionSpan->start_day;
         $hasEndDate = $connectionSpan->end_year || $connectionSpan->end_month || $connectionSpan->end_day;
 
+        $echolocationActive = $connection->echolocationActiveAt($targetDate);
+        if ($echolocationActive !== null) {
+            return $echolocationActive;
+        }
+
         if (!$hasStartDate && !$hasEndDate) {
             // No temporal data - connection is always active
             return true;
@@ -1238,6 +1306,14 @@ class Span extends Model
     }
 
     /**
+     * A place above country, such as the Moon. These are not Earth OSM places.
+     */
+    public function isCelestialBody(): bool
+    {
+        return $this->type_id === 'place' && $this->subtype === 'celestial_body';
+    }
+
+    /**
      * Get the MusicBrainz ID for this span
      */
     public function getMusicBrainzIdAttribute(): ?string
@@ -1280,9 +1356,9 @@ class Span extends Model
         }
 
         // Determine the type of entity and construct the appropriate URL
-        if ($this->subtype === 'album') {
+        if ($this->type_id === 'thing' && $this->subtype === 'album') {
             return "https://musicbrainz.org/release-group/{$mbid}";
-        } elseif ($this->subtype === 'track') {
+        } elseif ($this->type_id === 'thing' && $this->subtype === 'track') {
             return "https://musicbrainz.org/recording/{$mbid}";
         } elseif ($this->type_id === 'band' || $this->type_id === 'person') {
             return "https://musicbrainz.org/artist/{$mbid}";
@@ -1296,7 +1372,7 @@ class Span extends Model
      */
     public function storedCoverArtUrl(string $size = 'small'): ?string
     {
-        if ($this->subtype !== 'album') {
+        if ($this->type_id !== 'thing' || $this->subtype !== 'album') {
             return null;
         }
 
@@ -1315,7 +1391,7 @@ class Span extends Model
      */
     public function needsCoverArtFetch(): bool
     {
-        if ($this->subtype !== 'album' || !$this->music_brainz_id) {
+        if ($this->type_id !== 'thing' || $this->subtype !== 'album' || !$this->music_brainz_id) {
             return false;
         }
 
@@ -1363,7 +1439,7 @@ class Span extends Model
      */
     public function clearCoverArtCache(): void
     {
-        if ($this->subtype !== 'album' || !$this->music_brainz_id) {
+        if ($this->type_id !== 'thing' || $this->subtype !== 'album' || !$this->music_brainz_id) {
             return;
         }
 
@@ -2942,6 +3018,179 @@ class Span extends Model
     }
 
     /**
+     * Check if this span is a photo.
+     */
+    public function isPhoto(): bool
+    {
+        return $this->type_id === 'thing'
+            && (($this->metadata['subtype'] ?? null) === 'photo');
+    }
+
+    /**
+     * Photo connections that feature this collection as its cover.
+     * The photo is the subject and the collection is the object.
+     *
+     * @return \Illuminate\Support\Collection<int, Connection>
+     */
+    public function coverPhotoConnections()
+    {
+        if (! $this->isCollection()) {
+            return collect();
+        }
+
+        return Connection::query()
+            ->where('type_id', 'features')
+            ->where('child_id', $this->id)
+            ->whereHas('parent', function ($query) {
+                $query->where('type_id', 'thing')
+                    ->whereJsonContains('metadata->subtype', 'photo');
+            })
+            ->with('parent')
+            ->get();
+    }
+
+    /**
+     * The current cover photo connection for this collection, if any.
+     */
+    public function coverPhotoConnection(): ?Connection
+    {
+        return $this->coverPhotoConnections()->first();
+    }
+
+    /**
+     * The photo span used as this collection's cover, if any.
+     */
+    public function coverPhotoSpan(): ?Span
+    {
+        $photo = $this->coverPhotoConnection()?->parent;
+        if ($photo) {
+            return $photo;
+        }
+
+        return $this->backwardsCoverPhotoConnections()->first()?->child;
+    }
+
+    /**
+     * Set or replace this collection's cover photo.
+     * Stores the photo as the subject and the collection as the object.
+     */
+    public function setCoverPhoto(Span $photo): bool
+    {
+        if (! $this->isCollection() || ! $photo->isPhoto()) {
+            return false;
+        }
+
+        if ($photo->access_level !== 'public') {
+            return false;
+        }
+
+        if (! \App\Support\StoredImageUrl::forSpan($photo, 'large')) {
+            return false;
+        }
+
+        $features = ConnectionType::find('features');
+        if (! $features || ! $features->allowsConnection($photo, $this)) {
+            return false;
+        }
+
+        $this->orientCoverPhotoConnections();
+
+        $existing = $this->coverPhotoConnections();
+        if ($existing->count() === 1
+            && $existing->first()->parent_id === $photo->id
+            && $existing->first()->child_id === $this->id) {
+            return true;
+        }
+
+        $this->removeCoverPhoto();
+
+        $connectionSpan = self::create([
+            'name' => "{$photo->name} features {$this->name}",
+            'type_id' => 'connection',
+            'owner_id' => auth()->id(),
+            'updater_id' => auth()->id(),
+            'state' => 'complete',
+            'access_level' => 'public',
+            'metadata' => [
+                'connection_type' => 'features',
+                'timeless' => true,
+            ],
+        ]);
+
+        Connection::create([
+            'parent_id' => $photo->id,
+            'child_id' => $this->id,
+            'type_id' => 'features',
+            'connection_span_id' => $connectionSpan->id,
+        ]);
+
+        return true;
+    }
+
+    /**
+     * Remove this collection's cover photo connection, if it has one.
+     */
+    public function removeCoverPhoto(): bool
+    {
+        if (! $this->isCollection()) {
+            return false;
+        }
+
+        $connections = $this->coverPhotoConnections()
+            ->concat($this->backwardsCoverPhotoConnections());
+        if ($connections->isEmpty()) {
+            return false;
+        }
+
+        foreach ($connections as $connection) {
+            if ($connection->connectionSpan) {
+                $connection->connectionSpan->delete();
+            }
+
+            $connection->delete();
+        }
+
+        return true;
+    }
+
+    /**
+     * Swap any cover connection stored as collection features photo.
+     */
+    public function orientCoverPhotoConnections(): void
+    {
+        if (! $this->isCollection()) {
+            return;
+        }
+
+        $yamlSpanService = app(\App\Services\YamlSpanService::class);
+        foreach ($this->backwardsCoverPhotoConnections() as $connection) {
+            $yamlSpanService->orientStoredConnection($connection);
+        }
+    }
+
+    /**
+     * Cover connections stored with the collection as subject and the photo as object.
+     *
+     * @return \Illuminate\Support\Collection<int, Connection>
+     */
+    public function backwardsCoverPhotoConnections()
+    {
+        if (! $this->isCollection()) {
+            return collect();
+        }
+
+        return Connection::query()
+            ->where('type_id', 'features')
+            ->where('parent_id', $this->id)
+            ->whereHas('child', function ($query) {
+                $query->where('type_id', 'thing')
+                    ->whereJsonContains('metadata->subtype', 'photo');
+            })
+            ->with(['parent', 'child', 'type', 'connectionSpan'])
+            ->get();
+    }
+
+    /**
      * Add an item to this collection
      */
     public function addToCollection(Span $item): bool
@@ -2987,17 +3236,35 @@ class Span extends Model
                 $query->where('type', 'contains');
             })
             ->first();
-        if ($connection) {
-            if ($connection->connectionSpan) {
-                $connection->connectionSpan->delete();
-            }
-            $result = $connection->delete();
-            if ($result) {
-                $this->clearCollectionCaches($item);
-            }
-            return $result;
+
+        return $connection ? $this->removeContainsConnection($connection) : false;
+    }
+
+    /**
+     * Remove one contains row from this collection.
+     * The same child can appear twice, for example a start and an end.
+     */
+    public function removeContainsConnection(Connection $connection): bool
+    {
+        if (! $this->isCollection()) {
+            return false;
         }
-        return false;
+
+        if ($connection->parent_id !== $this->id || $connection->type_id !== 'contains') {
+            return false;
+        }
+
+        $item = $connection->child;
+        if ($connection->connectionSpan) {
+            $connection->connectionSpan->delete();
+        }
+
+        $result = $connection->delete();
+        if ($result && $item) {
+            $this->clearCollectionCaches($item);
+        }
+
+        return $result;
     }
 
     /**
@@ -3016,7 +3283,7 @@ class Span extends Model
                     $query->where('type', 'contains');
                 })
                 ->with([
-                    'connectionSpan:id,description',
+                    'connectionSpan:id,description,metadata',
                     'child:id,name,type_id,description,start_year,end_year,owner_id,access_level,metadata',
                     'child.connectionsAsObject' => function ($query) {
                         $query->where(function ($q) {
@@ -3066,13 +3333,25 @@ class Span extends Model
     }
 
     /**
+     * Drop every viewer's cached copy of this collection's contents.
+     */
+    public function clearCollectionContentsCaches(): void
+    {
+        if (! $this->isCollection()) {
+            return;
+        }
+
+        ViewerCache::forget("collection_contents_{$this->id}", ViewerCache::everyViewerId());
+    }
+
+    /**
      * Clear collection-related caches
      */
     protected function clearCollectionCaches(Span $item): void
     {
-        $user = auth()->user();
-        \Cache::forget("collection_contents_{$this->id}_" . ($user?->id ?? 'guest'));
-        \Cache::forget("containing_collections_{$item->id}_" . ($user?->id ?? 'guest'));
+        $viewerIds = ViewerCache::everyViewerId();
+        ViewerCache::forget("collection_contents_{$this->id}", $viewerIds);
+        ViewerCache::forget("containing_collections_{$item->id}", $viewerIds);
         \Cache::forget("contains_item_{$this->id}_{$item->id}");
     }
 
@@ -3511,6 +3790,21 @@ class Span extends Model
         }
 
         $target = [$year, $month, $day];
+
+        if ($this->type_id === 'connection' && empty($this->start_year) && empty($this->end_year)) {
+            $connection = Connection::query()->where('connection_span_id', $this->id)->first();
+            $echolocationActive = $connection?->echolocationActiveAt(
+                \Carbon\Carbon::createFromDate($year, $month, $day)
+            );
+            if ($echolocationActive !== null) {
+                return [
+                    'status' => $echolocationActive ? 'active' : 'ended',
+                    'starts' => null,
+                    'ended' => null,
+                ];
+            }
+        }
+
         $startRange = $this->dateRangeForPrefix('start');
         $endRange = $this->dateRangeForPrefix('end');
 

@@ -1186,6 +1186,8 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
         Route::middleware(['auth', 'verified', 'profile.complete'])->group(function () {
             Route::get('/{photo}/edit', [PhotoController::class, 'edit'])->name('photos.edit');
             Route::get('/{photo}/compare', [PhotoController::class, 'compare'])->name('photos.compare');
+            Route::get('/{photo}/features/search', [PhotoController::class, 'searchFeaturedPeople'])->name('photos.features.search');
+            Route::post('/{photo}/features', [PhotoController::class, 'addFeaturedPerson'])->name('photos.features.store');
         });
 
         Route::middleware('span.access')->group(function () {
@@ -1396,7 +1398,11 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
             Route::post('/collections', [CollectionsController::class, 'store'])->name('collections.store');
             Route::post('/collections/{collection}/add-item', [CollectionsController::class, 'addItem'])->name('collections.add-item');
             Route::delete('/collections/{collection}/remove-item', [CollectionsController::class, 'removeItem'])->name('collections.remove-item');
+            Route::delete('/collections/{collection}/remove-items', [CollectionsController::class, 'removeItems'])->name('collections.remove-items');
             Route::post('/collections/{collection}/items', [CollectionsController::class, 'toggleItem'])->name('collections.toggle-item');
+            Route::get('/collections/{collection}/cover-photos', [CollectionsController::class, 'searchCoverPhotos'])->name('collections.cover-photos.search');
+            Route::post('/collections/{collection}/cover-photo', [CollectionsController::class, 'setCoverPhoto'])->name('collections.cover-photo.store');
+            Route::delete('/collections/{collection}/cover-photo', [CollectionsController::class, 'removeCoverPhoto'])->name('collections.cover-photo.destroy');
 
             // Import Management
             Route::prefix('import')->name('import.')->group(function () {

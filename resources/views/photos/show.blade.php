@@ -37,6 +37,8 @@
             <!-- Photo Image -->
             @php
                 $imageUrl = \App\Support\StoredImageUrl::forSpan($photo, 'large');
+                $featuredConnections = $featuredConnections ?? collect();
+                $canEdit = $canEdit ?? false;
             @endphp
             
             @if($imageUrl)
@@ -44,34 +46,27 @@
                     <div class="card-body p-0 position-relative">
                         <img src="{{ $imageUrl }}" 
                              alt="{{ $photo->name }}" 
-                             class="img-fluid w-100"
-                             style="max-height: 600px; object-fit: contain;">
-                        @php
-                            $featuredConnections = $photo->connectionsAsSubject()
-                                ->whereHas('type', function ($q) { $q->where('type', 'features'); })
-                                ->with('child')
-                                ->get();
-                        @endphp
-                        @if($featuredConnections->isNotEmpty())
-                            <div class="position-absolute bottom-0 end-0 p-2 d-flex flex-wrap gap-1 align-items-center justify-content-end photo-show-featured-badges">
-                                @foreach($featuredConnections->take(6) as $conn)
-                                    <a href="{{ route('photos.of', $conn->child) }}" class="badge bg-secondary text-decoration-none">
-                                        <i class="bi bi-person me-1"></i>{{ Str::limit($conn->child->name, 15) }}
-                                    </a>
-                                @endforeach
-                                @if($featuredConnections->count() > 6)
-                                    <span class="badge bg-light text-dark">+{{ $featuredConnections->count() - 6 }}</span>
-                                @endif
-                            </div>
-                        @endif
+                             class="img-fluid w-100 photo-show-image">
+                        @include('photos.partials.featured-badges', [
+                            'photo' => $photo,
+                            'featuredConnections' => $featuredConnections,
+                            'canEdit' => $canEdit,
+                            'overlay' => true,
+                        ])
                     </div>
                 </div>
             @else
                 <div class="card mb-4">
                     <div class="card-body text-center py-5">
-                        <i class="bi bi-image text-muted" style="font-size: 4rem;"></i>
+                        <i class="bi bi-image text-muted photo-show-missing-image"></i>
                         <p class="text-muted mt-3">No image available</p>
                     </div>
+                    @include('photos.partials.featured-badges', [
+                        'photo' => $photo,
+                        'featuredConnections' => $featuredConnections,
+                        'canEdit' => $canEdit,
+                        'overlay' => false,
+                    ])
                 </div>
             @endif
 
@@ -84,6 +79,8 @@
         <div class="col-lg-4">
             <!-- Story Card -->
             <x-spans.partials.story :span="$photo" />
+
+            <x-spans.cards.echo-card :span="$photo" />
             
             <!-- Location Card (if location connections exist) -->
             @php
@@ -118,12 +115,3 @@
     </div>
 </div>
 @endsection
-
-@push('styles')
-<style>
-.photo-show-featured-badges {
-    background: linear-gradient(to top, rgba(0,0,0,0.5), transparent);
-    pointer-events: auto;
-}
-</style>
-@endpush

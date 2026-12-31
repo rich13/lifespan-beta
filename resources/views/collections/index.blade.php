@@ -51,21 +51,10 @@
                 <div class="col-md-6 col-lg-4 mb-4">
                     @php
                         $contents = $collection->getCollectionContents();
-                        
-                        // Get cover photo for this collection
-                        $coverPhoto = \App\Models\Connection::where('type_id', 'features')
-                            ->where('child_id', $collection->id)
-                            ->whereHas('parent', function($q) {
-                                $q->where('type_id', 'thing')
-                                  ->whereJsonContains('metadata->subtype', 'photo');
-                            })
-                            ->with('parent')
-                            ->first();
-                            
-                        $imageUrl = null;
-                        if ($coverPhoto && $coverPhoto->parent) {
-                            $imageUrl = \App\Support\StoredImageUrl::forSpan($coverPhoto->parent, 'large');
-                        }
+                        $coverPhotoSpan = $collection->coverPhotoSpan();
+                        $imageUrl = $coverPhotoSpan
+                            ? \App\Support\StoredImageUrl::forSpan($coverPhotoSpan, 'large')
+                            : null;
                     @endphp
                     
                     <div class="card h-100 border-info collection-card">

@@ -2483,3 +2483,149 @@ $admin-tool-groups: (
   }
 }
 
+.photo-show-image {
+  max-height: 600px;
+  object-fit: contain;
+}
+
+.photo-show-missing-image {
+  font-size: 4rem;
+}
+
+.photo-show-featured-badges {
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.5), transparent);
+  pointer-events: auto;
+  max-width: 100%;
+}
+
+.photo-show-featured-badges-inline {
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.photo-show-feature-add {
+  position: relative;
+}
+
+.photo-show-feature-add-toggle {
+  border: 0;
+  background-color: #0d6efd;
+  color: #fff;
+  line-height: 1;
+}
+
+.photo-show-feature-search {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.4rem);
+  z-index: 4;
+  width: 16.5rem;
+  padding: 0.75rem;
+  background: #fff;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+}
+
+.photo-show-featured-badges-inline .photo-show-feature-search {
+  bottom: auto;
+  top: calc(100% + 0.4rem);
+}
+
+.photo-show-feature-results {
+  max-height: 14rem;
+  overflow: auto;
+  margin-top: 0.5rem;
+}
+
+.collection-item-card {
+  transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+}
+
+.collection-item-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.1);
+}
+
+.collection-item-card .card-img-top {
+  transition: transform 0.2s ease-in-out;
+}
+
+.collection-item-card:hover .card-img-top {
+  transform: scale(1.05);
+}
+
+.collection-item-select {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  z-index: 2;
+  margin: 0;
+  padding: 0.2rem 0.35rem;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 0.35rem;
+}
+
+.collection-cleanup-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.collection-cover-image {
+  height: 400px;
+  overflow: hidden;
+}
+
+.collection-cover-photo {
+  object-fit: cover;
+  object-position: center;
+}
+
+.collection-cover-caption {
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.7), transparent);
+}
+
+.collection-cover-search-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+}
+
+.collection-cover-search-result.is-selected {
+  border-color: var(--bs-primary);
+}
+
+.collection-header-icon {
+  width: 60px;
+  height: 60px;
+}
+
+.collection-item-image,
+.collection-item-placeholder {
+  height: 150px;
+}
+
+.collection-item-image {
+  object-fit: cover;
+}
+
+.collection-item-placeholder-icon {
+  font-size: 2rem;
+}
+
+.collection-item-type {
+  font-size: 0.65rem;
+}
+
+.collection-item-title {
+  font-size: 0.9rem;
+  line-height: 1.2;
+}
+
+.collection-item-description,
+.collection-item-dates {
+  font-size: 0.7rem;
+  line-height: 1.3;
+}
+

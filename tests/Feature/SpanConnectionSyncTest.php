@@ -112,7 +112,7 @@ class SpanConnectionSyncTest extends TestCase
         $this->assertEquals($parent->id, $childConnections[0]->parent_id);
         $this->assertEquals($connectionSpan->id, $childConnections[0]->connection_span_id);
 
-        // Manually refresh the materialized view since the trigger is disabled during tests
+        // Manually refresh the materialized view; connection writes no longer refresh it
         DB::statement('REFRESH MATERIALIZED VIEW span_connections');
 
         // Check materialized view
@@ -181,7 +181,7 @@ class SpanConnectionSyncTest extends TestCase
         $this->assertEquals($band->id, $memberConnections[0]->parent_id);
         $this->assertEquals($connectionSpan->id, $memberConnections[0]->connection_span_id);
 
-        // Manually refresh the materialized view since the trigger is disabled during tests
+        // Manually refresh the materialized view; connection writes no longer refresh it
         DB::statement('REFRESH MATERIALIZED VIEW span_connections');
 
         // Check materialized view
@@ -242,7 +242,7 @@ class SpanConnectionSyncTest extends TestCase
         $this->assertCount(0, $parent->connections()->get());
         $this->assertCount(0, $child->connections()->get());
 
-        // Manually refresh the materialized view since the trigger is disabled during tests
+        // Manually refresh the materialized view; connection writes no longer refresh it
         DB::statement('REFRESH MATERIALIZED VIEW span_connections');
 
         // Check materialized view was updated
