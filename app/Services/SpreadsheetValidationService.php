@@ -288,15 +288,8 @@ class SpreadsheetValidationService
             return $errors;
         }
 
-        $allowedSubjectTypes = $connectionType->getAllowedSubjectTypes();
-        $allowedObjectTypes = $connectionType->getAllowedObjectTypes();
-
-        if (!empty($allowedSubjectTypes) && !in_array($subject->type_id, $allowedSubjectTypes, true)) {
-            $errors[] = "Subject span type '{$subject->type_id}' is not permitted for {$typeId} connections.";
-        }
-
-        if (!empty($allowedObjectTypes) && !in_array($object->type_id, $allowedObjectTypes, true)) {
-            $errors[] = "Object span type '{$object->type_id}' is not permitted for {$typeId} connections.";
+        if (!$connectionType->allowsConnection($subject, $object)) {
+            $errors[] = $connectionType->connectionRejectionMessage($subject, $object);
         }
 
         return $errors;

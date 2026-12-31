@@ -231,7 +231,15 @@ $(document).ready(function() {
                 const openParents = Array.isArray(rules.unrestricted_child_parents) ? rules.unrestricted_child_parents : [];
                 let allowedTypesString = '';
 
-                if (!isReverseMode && openParents.indexOf(currentSpanType) !== -1) {
+                const pairs = Array.isArray(rules.pairs) ? rules.pairs : [];
+                if (pairs.length > 0) {
+                    const matched = pairs.filter(function (pair) {
+                        return isReverseMode ? pair.child === currentSpanType : pair.parent === currentSpanType;
+                    }).map(function (pair) {
+                        return isReverseMode ? pair.parent : pair.child;
+                    });
+                    allowedTypesString = Array.from(new Set(matched)).join(',');
+                } else if (!isReverseMode && openParents.indexOf(currentSpanType) !== -1) {
                     // A story may feature any span type, so the search is not filtered.
                     allowedTypesString = '';
                 } else if (isReverseMode && openParents.length > 0 && (rules.child || []).indexOf(currentSpanType) === -1) {
@@ -363,7 +371,8 @@ $(document).ready(function() {
         
         const params = new URLSearchParams({
             q: query,
-            exclude: currentSpanId
+            exclude: currentSpanId,
+            limit: '25'
         });
         
         if (allowedTypes) {

@@ -2025,6 +2025,25 @@ function getAllowedTypesForRole(connectionType, role) {
         return [];
     }
     const rules = connectionTypeDetails[connectionType].allowed_span_types || {};
+    const pairs = Array.isArray(rules.pairs) ? rules.pairs : [];
+    if (pairs.length > 0) {
+        const subjectType = spanData.connection_details?.subject_type || null;
+        const objectType = spanData.connection_details?.object_type || null;
+        if (role === 'object' && subjectType) {
+            return Array.from(new Set(pairs.filter(function (pair) {
+                return pair.parent === subjectType;
+            }).map(function (pair) {
+                return pair.child;
+            })));
+        }
+        if (role === 'subject' && objectType) {
+            return Array.from(new Set(pairs.filter(function (pair) {
+                return pair.child === objectType;
+            }).map(function (pair) {
+                return pair.parent;
+            })));
+        }
+    }
     const key = role === 'subject' ? 'parent' : 'child';
     const openParents = rules.unrestricted_child_parents || [];
     if (role === 'object') {

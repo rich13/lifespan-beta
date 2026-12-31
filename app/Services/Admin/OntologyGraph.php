@@ -68,7 +68,8 @@ class OntologyGraph
             $children = $this->expand($connectionType->getAllowedObjectTypes(), $knownIds);
 
             foreach ($parents as $parent) {
-                foreach ($children as $child) {
+                $childrenForParent = $connectionType->objectTypesForSubject($parent);
+                foreach ($childrenForParent as $child) {
                     $this->ensureNode($nodes, $parent, $counts);
                     $this->ensureNode($nodes, $child, $counts);
                     $key = $connectionType->type.'|'.$parent.'|'.$child;

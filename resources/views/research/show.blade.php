@@ -1407,6 +1407,16 @@ $(document).ready(function() {
                     return typeof subtype === 'string' && allowed.indexOf(subtype) !== -1;
                 }
 
+                function pairIsAllowed(connType, parentType, childType) {
+                    const pairs = (connType.allowed_span_types || {}).pairs || [];
+                    if (!Array.isArray(pairs) || pairs.length === 0) {
+                        return true;
+                    }
+                    return pairs.some(function (pair) {
+                        return pair.parent === parentType && pair.child === childType;
+                    });
+                }
+
                 function childIsAllowed(connType, parentType, childType, childSubtype) {
                     const rules = connType.allowed_span_types || {};
                     const openParents = rules.unrestricted_child_parents || [];
@@ -1415,7 +1425,9 @@ $(document).ready(function() {
                     }
                     const allowedChildren = rules.child || [];
                     const typeAllowed = allowedChildren.length === 0 || allowedChildren.indexOf(childType) !== -1;
-                    return typeAllowed && subtypeMatches(rules.child_subtypes || null, childType, childSubtype);
+                    return typeAllowed
+                        && subtypeMatches(rules.child_subtypes || null, childType, childSubtype)
+                        && pairIsAllowed(connType, parentType, childType);
                 }
                 
                 // Build connection type options with allowed_span_types (already prepared in controller)

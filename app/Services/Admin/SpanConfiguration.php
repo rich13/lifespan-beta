@@ -193,11 +193,11 @@ class SpanConfiguration
         if ($asSubject) {
             $counterpartIds = $unrestrictedObjects
                 ? $knownIds
-                : $this->expand($connectionType->getAllowedObjectTypes(), $knownIds);
+                : $this->expand($connectionType->objectTypesForSubject($spanTypeId), $knownIds);
         } elseif ($viaUnrestricted) {
             $counterpartIds = $connectionType->unrestrictedChildParentTypes();
         } else {
-            $counterpartIds = $this->expand($connectionType->getAllowedSubjectTypes(), $knownIds);
+            $counterpartIds = $this->expand($connectionType->subjectTypesForObject($spanTypeId), $knownIds);
         }
 
         $notes = $this->subtypeNotes($connectionType, $spanTypeId, $direction);

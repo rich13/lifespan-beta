@@ -185,6 +185,98 @@ class ConnectionType extends Model
     }
 
     /**
+     * Explicit subject/object pairs. Empty when the parent and child lists are a product.
+     *
+     * @return list<array{parent: string, child: string}>
+     */
+    public function allowedPairs(): array
+    {
+        $pairs = $this->allowed_span_types['pairs'] ?? [];
+        if (!is_array($pairs)) {
+            return [];
+        }
+
+        $normalised = [];
+        foreach ($pairs as $pair) {
+            if (!is_array($pair) || !is_string($pair['parent'] ?? null) || !is_string($pair['child'] ?? null)) {
+                continue;
+            }
+            $normalised[] = [
+                'parent' => $pair['parent'],
+                'child' => $pair['child'],
+            ];
+        }
+
+        return $normalised;
+    }
+
+    public function pairIsAllowed(string $parentType, string $childType): bool
+    {
+        $pairs = $this->allowedPairs();
+        if ($pairs === []) {
+            return true;
+        }
+
+        foreach ($pairs as $pair) {
+            if ($pair['parent'] === $parentType && $pair['child'] === $childType) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Object types this subject may connect to. The child list when no pairs are set.
+     *
+     * @return list<string>
+     */
+    public function objectTypesForSubject(string $subjectType): array
+    {
+        $pairs = $this->allowedPairs();
+        if ($pairs === []) {
+            return $this->getAllowedObjectTypes();
+        }
+
+        $types = [];
+        foreach ($pairs as $pair) {
+            if ($pair['parent'] === $subjectType) {
+                $types[] = $pair['child'];
+            }
+        }
+
+        $types = array_values(array_unique($types));
+        sort($types);
+
+        return $types;
+    }
+
+    /**
+     * Subject types that may connect to this object. The parent list when no pairs are set.
+     *
+     * @return list<string>
+     */
+    public function subjectTypesForObject(string $objectType): array
+    {
+        $pairs = $this->allowedPairs();
+        if ($pairs === []) {
+            return $this->getAllowedSubjectTypes();
+        }
+
+        $types = [];
+        foreach ($pairs as $pair) {
+            if ($pair['child'] === $objectType) {
+                $types[] = $pair['parent'];
+            }
+        }
+
+        $types = array_values(array_unique($types));
+        sort($types);
+
+        return $types;
+    }
+
+    /**
      * Whether this pair is allowed. A listed unrestricted subject may take any object type.
      */
     public function allowsConnection(Span $parent, Span $child): bool
@@ -197,13 +289,27 @@ class ConnectionType extends Model
             return true;
         }
 
-        return $this->allowsSpan($child, 'child');
+        if (!$this->allowsSpan($child, 'child')) {
+            return false;
+        }
+
+        return $this->pairIsAllowed($parent->type_id, $child->type_id);
     }
 
     public function connectionRejectionMessage(Span $parent, Span $child): string
     {
         if (!$this->allowsSpan($parent, 'parent')) {
             return $this->rejectionMessage($parent, 'parent');
+        }
+
+        if (!$this->allowsSpan($child, 'child')) {
+            return $this->rejectionMessage($child, 'child');
+        }
+
+        if (!$this->pairIsAllowed($parent->type_id, $child->type_id)) {
+            return $parent->name . ' cannot ' . $this->forward_predicate . ' ' . $child->name
+                . ': ' . $this->type . ' does not allow a ' . $parent->type_id
+                . ' as the subject of a ' . $child->type_id . '.';
         }
 
         return $this->rejectionMessage($child, 'child');
