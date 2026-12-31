@@ -256,4 +256,75 @@ connections:
         $this->assertCount(1, $employmentConnections);
         $this->assertEquals('Tech Company', $employmentConnections[0]['name']);
     }
+
+    public function test_merge_keeps_new_features_incoming_connections()
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $person = Span::factory()->create([
+            'name' => 'Merge Actor '.uniqid('feat_', true),
+            'type_id' => 'person',
+            'state' => 'complete',
+            'start_year' => 1980,
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'access_level' => 'private',
+            'metadata' => ['subtype' => 'public_figure'],
+        ]);
+
+        $existingFilm = Span::factory()->create([
+            'name' => 'Existing Feature '.uniqid('film_', true),
+            'type_id' => 'thing',
+            'state' => 'complete',
+            'start_year' => 2014,
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'access_level' => 'private',
+            'metadata' => ['subtype' => 'film'],
+        ]);
+
+        $connectionSpan = Span::factory()->create([
+            'name' => "{$existingFilm->name} features {$person->name}",
+            'type_id' => 'connection',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+        ]);
+
+        \App\Models\Connection::create([
+            'parent_id' => $existingFilm->id,
+            'child_id' => $person->id,
+            'type_id' => 'features',
+            'connection_span_id' => $connectionSpan->id,
+        ]);
+
+        $newFilmName = 'New Feature '.uniqid('film_', true);
+        $data = [
+            'name' => $person->name,
+            'type' => 'person',
+            'start' => '1980',
+            'connections' => [
+                'features_incoming' => [
+                    [
+                        'name' => $existingFilm->name,
+                        'id' => $existingFilm->id,
+                        'type' => 'thing',
+                    ],
+                    [
+                        'name' => $newFilmName,
+                        'type' => 'thing',
+                    ],
+                ],
+            ],
+        ];
+
+        $mergedData = app(YamlSpanService::class)->mergeYamlWithExistingSpan($person, $data);
+
+        $this->assertArrayHasKey('features_incoming', $mergedData['connections']);
+        $featuredNames = collect($mergedData['connections']['features_incoming'])->pluck('name')->all();
+        $this->assertContains($existingFilm->name, $featuredNames);
+        $this->assertContains($newFilmName, $featuredNames);
+        $this->assertCount(2, $featuredNames);
+        $this->assertArrayNotHasKey('features', $mergedData['connections']);
+    }
 } 
