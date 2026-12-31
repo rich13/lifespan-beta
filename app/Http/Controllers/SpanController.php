@@ -226,19 +226,35 @@ class SpanController extends Controller
                     }
                 }
 
-                // Handle subtype filtering for non-person types
+                // Handle subtype filtering for non-person types.
+                // Pair each subtype with its span type so shared names such as
+                // "other" or "programme" cannot leak across types.
+                $typesWithSubtypeFilters = [];
                 foreach ($types as $typeId) {
-                    if ($typeId !== 'person') {
-                        $subtypeParam = $request->input($typeId . '_subtype');
-                        if ($subtypeParam) {
-                            $subtypes = explode(',', $subtypeParam);
-                            $query->where(function($q) use ($typeId, $subtypes) {
-                                foreach ($subtypes as $subtype) {
-                                    $q->orWhereJsonContains('metadata->subtype', $subtype);
+                    if ($typeId === 'person') {
+                        continue;
+                    }
+                    $subtypeParam = $request->input($typeId . '_subtype');
+                    if ($subtypeParam) {
+                        $typesWithSubtypeFilters[$typeId] = explode(',', $subtypeParam);
+                    }
+                }
+                if ($typesWithSubtypeFilters !== []) {
+                    $query->where(function ($q) use ($types, $typesWithSubtypeFilters) {
+                        foreach ($types as $typeId) {
+                            $q->orWhere(function ($inner) use ($typeId, $typesWithSubtypeFilters) {
+                                $inner->where('type_id', $typeId);
+                                if (! isset($typesWithSubtypeFilters[$typeId])) {
+                                    return;
                                 }
+                                $inner->where(function ($sub) use ($typesWithSubtypeFilters, $typeId) {
+                                    foreach ($typesWithSubtypeFilters[$typeId] as $subtype) {
+                                        $sub->orWhereJsonContains('metadata->subtype', $subtype);
+                                    }
+                                });
                             });
                         }
-                    }
+                    });
                 }
             }
 

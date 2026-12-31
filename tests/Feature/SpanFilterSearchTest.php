@@ -29,7 +29,7 @@ class SpanFilterSearchTest extends TestCase
     {
         parent::setUp();
 
-        $types = ['person', 'organisation', 'place', 'event'];
+        $types = ['person', 'organisation', 'place', 'event', 'thing'];
         foreach ($types as $type) {
             if (! DB::table('span_types')->where('type_id', $type)->exists()) {
                 DB::table('span_types')->insert([
@@ -179,6 +179,52 @@ class SpanFilterSearchTest extends TestCase
 
         $response = $this->get('/spans/?search='.urlencode($this->token."'s"));
         $response->assertStatus(200);
+    }
+
+    public function test_subtype_filter_stays_within_its_span_type(): void
+    {
+        $this->actingAs($this->user);
+
+        $thingOther = Span::create([
+            'name' => "Thing {$this->token} Other",
+            'type_id' => 'thing',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'start_year' => 104,
+            'slug' => $this->uniqueSlug('thing-'.$this->token),
+            'access_level' => 'public',
+            'description' => "Thing with shared subtype {$this->token}",
+            'state' => 'complete',
+            'start_precision' => 'year',
+            'end_precision' => 'year',
+            'metadata' => ['subtype' => 'other'],
+        ]);
+
+        $thingAlbum = Span::create([
+            'name' => "Thing {$this->token} Album",
+            'type_id' => 'thing',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'start_year' => 105,
+            'slug' => $this->uniqueSlug('album-'.$this->token),
+            'access_level' => 'public',
+            'description' => "Album that should stay hidden {$this->token}",
+            'state' => 'complete',
+            'start_precision' => 'year',
+            'end_precision' => 'year',
+            'metadata' => ['subtype' => 'album'],
+        ]);
+
+        $this->eventSpan->update([
+            'metadata' => ['subtype' => 'other'],
+        ]);
+
+        $response = $this->get('/spans/?search='.urlencode($this->token).'&types=thing,event&thing_subtype=other');
+        $response->assertStatus(200);
+        $response->assertSee($thingOther->name);
+        $response->assertSee($this->eventSpan->name);
+        $response->assertDontSee($thingAlbum->name);
+        $response->assertDontSee($this->personSpan->name);
     }
 
     public function test_search_and_filter_ui_elements(): void
