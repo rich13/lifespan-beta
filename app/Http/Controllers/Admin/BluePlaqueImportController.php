@@ -694,7 +694,8 @@ class BluePlaqueImportController extends Controller
             $isImporting = $recentImports > 0 || $recentConnections > 0;
             
             // Get total counts for progress calculation
-            $totalImportedPlaques = \App\Models\Span::where('metadata->data_source', $config['data_source'])
+            $totalImportedPlaques = \App\Models\Span::where('type_id', 'thing')
+                ->where('metadata->data_source', $config['data_source'])
                 ->where('metadata->subtype', $config['plaque_type'])
                 ->count();
             

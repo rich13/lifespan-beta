@@ -265,7 +265,7 @@ class MusicBrainzCoverArtService
     public function fetchAndStoreForSpan(Span $span): void
     {
         $releaseGroupId = $span->music_brainz_id;
-        if ($span->subtype !== 'album' || !$releaseGroupId) {
+        if ($span->type_id !== 'thing' || $span->subtype !== 'album' || !$releaseGroupId) {
             return;
         }
 

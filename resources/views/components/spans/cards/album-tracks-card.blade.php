@@ -1,7 +1,7 @@
 @props(['span', 'precomputedConnections' => null])
 
 @php
-    if ($span->subtype !== 'album') {
+    if ($span->type_id !== 'thing' || $span->subtype !== 'album') {
         return;
     }
 

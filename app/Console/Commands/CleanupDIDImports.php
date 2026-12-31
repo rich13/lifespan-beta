@@ -31,7 +31,10 @@ class CleanupDIDImports extends Command
 
             // Find DID sets
             $this->line('Finding DID sets...');
-            $didSets = Span::whereJsonContains('metadata->subtype', 'desertislanddiscs')->pluck('id')->toArray();
+            $didSets = Span::where('type_id', 'set')
+                ->whereJsonContains('metadata->subtype', 'desertislanddiscs')
+                ->pluck('id')
+                ->toArray();
             $this->line("Found " . count($didSets) . " DID sets");
 
             // Find public DID spans

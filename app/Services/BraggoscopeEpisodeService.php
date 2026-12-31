@@ -407,6 +407,7 @@ class BraggoscopeEpisodeService
         $dataSource = $this->config['data_source'];
 
         $episodes = Span::query()
+            ->where('type_id', 'thing')
             ->whereRaw(
                 "metadata->>'data_source' = ? and metadata->>'subtype' = ?",
                 [$dataSource, 'episode']
