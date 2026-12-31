@@ -123,6 +123,7 @@
                             <x-spans.cards.description-card :span="$span" />
                             <x-spans.cards.place-geometry-card :span="$span" />
                             <x-spans.cards.lived-here-card :span="$span" />
+                            <x-spans.cards.echo-card :span="$span" />
                             <x-spans.partials.connections :span="$span" />
                     </div>
                 </div>
@@ -259,6 +260,12 @@
                                         <h6 class="text-muted small mb-2">Coordinates</h6>
                                         <p class="mb-0 small">
                                             {{ number_format($coordinates['latitude'], 6) }}, {{ number_format($coordinates['longitude'], 6) }}
+                                        </p>
+                                    </div>
+                                @elseif($span && $span->isCelestialBody())
+                                    <div class="mb-3">
+                                        <p class="mb-0 text-muted small">
+                                            This celestial body is not plotted on the Earth map.
                                         </p>
                                     </div>
                                 @else
@@ -404,7 +411,7 @@
                                         . Consider merging or disambiguating.
                                     </div>
                                 @endif
-                                @if(isset($geodataLevel) && $geodataLevel === 'none')
+                                @if(isset($geodataLevel) && $geodataLevel === 'none' && !($span && $span->isCelestialBody()))
                                     <p class="mb-0 text-muted small">
                                         Re-geocode this place to add location data and enable geo-aware traits.
                                     </p>
@@ -542,7 +549,11 @@
 
                                 @else
                                     <p class="mb-0 text-muted small">
-                                        No location point; place relations are not available. Re-geocode to add coordinates or boundary.
+                                        @if($span && $span->isCelestialBody())
+                                            Place relations use Earth location data, so they are not available for a celestial body.
+                                        @else
+                                            No location point; place relations are not available. Re-geocode to add coordinates or boundary.
+                                        @endif
                                     </p>
                                 @endif
                             </div>
@@ -578,7 +589,7 @@
                         <!-- Admin Actions -->
                         @if($span)
                         @auth
-                            @if(Auth::user()->getEffectiveAdminStatus())
+                            @if(Auth::user()->getEffectiveAdminStatus() && !$span->isCelestialBody())
                                 <div class="mb-3">
                                     <button type="button" class="btn btn-outline-secondary w-100 regeocode-trigger-btn" id="regeocode-btn">
                                         <span class="spinner-border spinner-border-sm me-1 d-none regeocode-btn-spinner" role="status" aria-hidden="true"></span>
@@ -658,7 +669,7 @@
 document.addEventListener('DOMContentLoaded', function() {
     // Initialize map - use coordinates if available, otherwise default to UK view
     let map;
-    @if($span && $coordinates)
+    @if($span && $coordinates && ($showOnEarthMap ?? true))
     const lat = {{ $coordinates['latitude'] }};
     const lng = {{ $coordinates['longitude'] }};
     map = L.map('place-map').setView([lat, lng], 13);
@@ -693,7 +704,7 @@ document.addEventListener('DOMContentLoaded', function() {
         attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
     
-    @if($span && $coordinates)
+    @if($span && $coordinates && ($showOnEarthMap ?? true))
     @php
         $shouldShowBoundary = $span && $span->hasBoundary();
     @endphp
@@ -2290,7 +2301,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         
         // Auto-search for place name if no coordinates exist (only when search card is visible, i.e. !$span)
-        @if($span && !$coordinates)
+        @if($span && !$coordinates && ($showOnEarthMap ?? true))
         // Pre-fill search input with place name
         unifiedSearchInput.value = @json($span->name);
         

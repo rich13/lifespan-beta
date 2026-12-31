@@ -260,8 +260,8 @@ class PartOfConnectionTest extends TestCase
         $this->assertSame('was part of', $type->forward_predicate);
         $this->assertSame('included', $type->inverse_predicate);
         $this->assertSame('non_overlapping', $type->constraint_type);
-        $this->assertSame(['organisation', 'thing'], $type->getAllowedSubjectTypes());
-        $this->assertSame(['organisation'], $type->getAllowedObjectTypes());
+        $this->assertSame(['organisation', 'thing', 'project', 'journey', 'event'], $type->getAllowedSubjectTypes());
+        $this->assertSame(['organisation', 'project', 'journey'], $type->getAllowedObjectTypes());
         $this->assertSame(['infrastructure', 'vehicle', 'device'], $type->allowedSubtypes('thing', 'parent'));
 
         $forward = $this->getJson('/api/connection-types?span_type=organisation&mode=forward')->assertOk()->json();

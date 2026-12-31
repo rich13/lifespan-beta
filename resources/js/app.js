@@ -97,6 +97,7 @@ import './admin-span-configuration';
 import './spans/show';
 import './stories/show';
 import './photos/show';
+import './places/celestial';
 import './collections/show';
 import './explore/echo';
 import './explore/echolocation';

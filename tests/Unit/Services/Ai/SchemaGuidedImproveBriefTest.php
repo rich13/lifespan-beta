@@ -18,6 +18,11 @@ class SchemaGuidedImproveBriefTest extends TestCase
         $this->assertStringContainsString('lived in', $brief);
         $this->assertStringContainsString('connections.children', $brief);
         $this->assertStringContainsString('at_organisation', $brief);
+        $this->assertStringContainsString('Incoming groups are as important as outgoing groups.', $brief);
+        $this->assertStringContainsString('Do not leave a documented relationship only in the description.', $brief);
+        $this->assertStringContainsString('connections.features_incoming', $brief);
+        $this->assertStringContainsString('Acting in, presenting, or appearing in a film, series, episode, play, or similar work is features, not created.', $brief);
+        $this->assertStringNotContainsString('Accuracy matters more than completeness.', $brief);
         $this->assertStringNotContainsString('connections.residence_incoming', $brief);
     }
 
@@ -38,6 +43,8 @@ class SchemaGuidedImproveBriefTest extends TestCase
         $this->assertTrue(SchemaGuidedImproveBrief::supports('person'));
         $this->assertTrue(SchemaGuidedImproveBrief::supports('animal'));
         $this->assertTrue(SchemaGuidedImproveBrief::supports('set'));
+        $this->assertTrue(SchemaGuidedImproveBrief::supports('project'));
+        $this->assertTrue(SchemaGuidedImproveBrief::supports('journey'));
         $this->assertFalse(SchemaGuidedImproveBrief::supports('connection'));
         $this->assertFalse(SchemaGuidedImproveBrief::supports('not_a_span_type'));
     }

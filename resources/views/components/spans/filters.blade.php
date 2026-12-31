@@ -57,7 +57,7 @@
             <!-- Type Filters -->
             <div class="btn-group rounded-3" role="group" aria-label="Filter by type">
                 @php
-                    $spanTypes = App\Models\SpanType::whereIn('type_id', ['person', 'organisation', 'place', 'event', 'band', 'thing'])->get();
+                    $spanTypes = App\Models\SpanType::whereIn('type_id', ['person', 'organisation', 'place', 'event', 'band', 'thing', 'project', 'journey'])->get();
                 @endphp
 
                 @foreach($spanTypes as $spanType)
@@ -89,7 +89,7 @@
                                    data-bs-toggle="tooltip" 
                                    data-bs-placement="bottom" 
                                    title="Filter by {{ $label }} people">
-                                <x-icon type="{{ $subtype }}" category="subtype" class="me-1" />
+                                <x-icon type="{{ $subtype }}" category="subtype" span-type="person" class="me-1" />
                             </label>
                         @endforeach
                     @endif
@@ -108,7 +108,7 @@
                                    data-bs-toggle="tooltip" 
                                    data-bs-placement="bottom" 
                                    title="Filter by {{ ucfirst($subtype) }} {{ $spanType->name }}">
-                                <x-icon type="{{ $subtype }}" category="subtype" class="me-1" />
+                                <x-icon type="{{ $subtype }}" category="subtype" span-type="{{ $spanType->type_id }}" class="me-1" />
                             </label>
                         @endforeach
                     @endif

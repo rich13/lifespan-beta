@@ -285,6 +285,47 @@ YAML;
         ));
     }
 
+    public function test_preview_accepts_a_journey_that_is_part_of_a_project(): void
+    {
+        $user = $this->createUserWithoutPersonalSpan();
+        $before = Span::count();
+
+        $yaml = <<<'YAML'
+name: 'Preview Journey Xk7'
+type: journey
+start: '1969'
+state: placeholder
+metadata:
+  subtype: spaceflight
+connections:
+  part_of:
+    - name: 'Preview Project Xk7'
+      type: project
+  travel:
+    - name: 'Preview Place Xk7'
+      type: place
+    - name: 'Preview Moon Xk7'
+      type: place
+      metadata:
+        subtype: celestial_body
+YAML;
+
+        $response = $this->actingAs($user)->postJson(route('spans.create.preview'), [
+            'ai_yaml' => $yaml,
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('parsed.type', 'journey');
+
+        $created = collect($response->json('span_effects.created'))->pluck('name')->all();
+        $this->assertContains('Preview Journey Xk7', $created);
+        $this->assertContains('Preview Project Xk7', $created);
+        $this->assertContains('Preview Place Xk7', $created);
+        $this->assertContains('Preview Moon Xk7', $created);
+        $this->assertSame($before, Span::count());
+    }
+
     public function test_identify_returns_the_model_suggestion_without_saving(): void
     {
         $user = $this->createUserWithoutPersonalSpan();

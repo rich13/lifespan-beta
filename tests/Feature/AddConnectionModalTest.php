@@ -201,6 +201,47 @@ class AddConnectionModalTest extends TestCase
         }
     }
 
+    public function test_span_search_limit_can_include_a_place_after_similarly_named_things(): void
+    {
+        $this->actingAs($this->user);
+
+        foreach (range(1, 12) as $index) {
+            Span::create([
+                'name' => 'The Moon song '.$index,
+                'type_id' => 'thing',
+                'owner_id' => $this->user->id,
+                'updater_id' => $this->user->id,
+                'slug' => $this->uniqueSlug('the-moon-song-'.$index),
+                'access_level' => 'public',
+                'state' => 'complete',
+                'start_year' => 1969,
+                'metadata' => ['subtype' => 'track'],
+            ]);
+        }
+
+        $moon = Span::create([
+            'name' => 'The Moon',
+            'type_id' => 'place',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'slug' => $this->uniqueSlug('the-moon'),
+            'access_level' => 'public',
+            'state' => 'placeholder',
+            'metadata' => ['subtype' => 'celestial_body'],
+        ]);
+
+        $default = $this->getJson('/api/spans/search?q='.urlencode('The Moon').'&types=person,organisation,place,event,band,thing');
+        $default->assertOk();
+        $defaultSpans = $default->json('spans') ?? [];
+        $this->assertLessThanOrEqual(10, count($defaultSpans));
+
+        $extended = $this->getJson('/api/spans/search?q='.urlencode('The Moon').'&types=person,organisation,place,event,band,thing&limit=25');
+        $extended->assertOk();
+        $extendedSpans = collect($extended->json('spans') ?? []);
+        $this->assertGreaterThan(10, $extendedSpans->count());
+        $this->assertTrue($extendedSpans->contains(fn ($span) => ($span['id'] ?? null) === $moon->id));
+    }
+
     /**
      * Test span search API no longer returns placeholder suggestions with null IDs
      * Note: API behavior changed - all spans must have IDs. Placeholders must be created explicitly.

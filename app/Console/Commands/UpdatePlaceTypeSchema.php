@@ -19,7 +19,7 @@ class UpdatePlaceTypeSchema extends Command
      *
      * @var string
      */
-    protected $description = 'Update place type schema to align with OSM admin levels';
+    protected $description = 'Update place type schema, with celestial bodies above OSM admin levels';
 
     /**
      * Execute the console command.
@@ -39,8 +39,9 @@ class UpdatePlaceTypeSchema extends Command
             $this->line("  - {$option}");
         }
 
-        // New options aligned with OSM admin levels
+        // Celestial bodies sit above country. The rest follow OSM admin levels.
         $newOptions = [
+            'celestial_body',
             'country',           // Level 2
             'state_region',      // Level 4
             'county_province',   // Level 6
@@ -51,7 +52,7 @@ class UpdatePlaceTypeSchema extends Command
             'building_property'  // Level 16
         ];
 
-        $this->info("\nNew place type options (aligned with OSM admin levels):");
+        $this->info("\nNew place type options:");
         foreach ($newOptions as $option) {
             $this->line("  - {$option}");
         }
@@ -64,7 +65,7 @@ class UpdatePlaceTypeSchema extends Command
         // Update the schema
         $metadata = $placeType->metadata;
         $metadata['schema']['subtype']['options'] = $newOptions;
-        $metadata['schema']['subtype']['help'] = 'OSM admin level type of place';
+        $metadata['schema']['subtype']['help'] = 'Kind of place. celestial_body is above country; the rest follow OSM admin levels.';
         
         $placeType->metadata = $metadata;
         $placeType->save();

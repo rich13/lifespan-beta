@@ -78,9 +78,15 @@ class SpanViewTest extends TestCase
             'user',
             'spanTypes',
             'aiSpanTypes',
+            'classicSpanTypes',
         ]);
         $this->assertEquals($user->id, $response->viewData('user')->id);
         $this->assertNotEmpty($response->viewData('spanTypes'));
+        $this->assertContains('journey', $response->viewData('aiSpanTypes'));
+        $this->assertContains('project', $response->viewData('aiSpanTypes'));
+        $this->assertNotContains('journey', $response->viewData('classicSpanTypes'));
+        $response->assertSee('value="journey"', false);
+        $response->assertSee('value="project"', false);
     }
 
     /**

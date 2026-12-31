@@ -90,6 +90,14 @@ $lifespan-colors: (
     'bg': #b45309,      // Amber - stories
     'text': #ffffff
   ),
+  'project': (
+    'bg': #4338ca,      // Indigo - organised efforts
+    'text': #ffffff
+  ),
+  'journey': (
+    'bg': #0e7490,      // Teal - movement
+    'text': #ffffff
+  ),
   
   // Connection Types
   'education': (
@@ -151,6 +159,14 @@ $lifespan-colors: (
   'located': (
     'bg': #8b5cf6,      // Violet - location/placement
     'text': #ffffff     // White text on violet
+  ),
+  'run_by': (
+    'bg': #4338ca,      // Indigo - project stewardship
+    'text': #ffffff
+  ),
+  'aboard': (
+    'bg': #0e7490,
+    'text': #ffffff
   ),
   
   // States
@@ -2627,5 +2643,122 @@ $admin-tool-groups: (
 .collection-item-dates {
   font-size: 0.7rem;
   line-height: 1.3;
+}
+
+.celestial-stage {
+    --places-panel-offset: 0.75rem;
+    --places-panel-left-width: 26rem;
+    --places-panel-right-width: 22rem;
+
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse at 50% 120%, rgba(48, 62, 92, 0.55), transparent 55%),
+        radial-gradient(ellipse at 20% 0%, rgba(70, 84, 130, 0.28), transparent 42%),
+        #070910;
+}
+
+.celestial-sky {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+}
+
+.celestial-sky::before,
+.celestial-sky::after {
+    content: "";
+    position: absolute;
+    width: 2px;
+    height: 2px;
+    border-radius: 50%;
+    background: #fff;
+    opacity: 0.85;
+}
+
+.celestial-sky::before {
+    top: 8%;
+    left: 12%;
+    box-shadow:
+        8vw 6vh #fff,
+        18vw 22vh rgba(255, 255, 255, 0.7),
+        27vw 11vh #fff,
+        36vw 28vh rgba(255, 255, 255, 0.55),
+        44vw 7vh #fff,
+        53vw 19vh rgba(255, 255, 255, 0.8),
+        61vw 9vh #fff,
+        72vw 24vh rgba(255, 255, 255, 0.65),
+        81vw 5vh #fff,
+        88vw 31vh rgba(255, 255, 255, 0.75),
+        14vw 48vh rgba(255, 255, 255, 0.6),
+        23vw 63vh #fff,
+        39vw 71vh rgba(255, 255, 255, 0.7),
+        58vw 66vh #fff,
+        74vw 58vh rgba(255, 255, 255, 0.55),
+        91vw 49vh #fff,
+        6vw 82vh rgba(255, 255, 255, 0.7),
+        31vw 88vh #fff,
+        67vw 84vh rgba(255, 255, 255, 0.65),
+        84vw 91vh #fff;
+}
+
+.celestial-sky::after {
+    top: 14%;
+    left: 21%;
+    width: 1px;
+    height: 1px;
+    opacity: 0.7;
+    box-shadow:
+        11vw 18vh #dbe4ff,
+        29vw 4vh #fff,
+        47vw 33vh #dbe4ff,
+        64vw 14vh #fff,
+        79vw 27vh #dbe4ff,
+        9vw 57vh #fff,
+        33vw 41vh #dbe4ff,
+        52vw 52vh #fff,
+        70vw 73vh #dbe4ff,
+        86vw 62vh #fff,
+        19vw 79vh #dbe4ff,
+        43vw 86vh #fff,
+        76vw 8vh #dbe4ff;
+}
+
+.celestial-photo {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: 1;
+    width: min(28rem, calc(100% - var(--places-panel-left-width) - var(--places-panel-right-width) - 3rem));
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+}
+
+.celestial-photo .card {
+    margin-bottom: 0;
+    box-shadow: 0 2px 16px rgba(0, 0, 0, 0.35);
+}
+
+.celestial-stage.has-crew-highlight .celestial-crew-member {
+    opacity: 0.45;
+}
+
+.celestial-stage.has-crew-highlight .celestial-crew-member.is-highlighted {
+    opacity: 1;
+    background: rgba(13, 110, 253, 0.08);
+}
+
+.celestial-stage [data-celestial-journey] {
+    cursor: default;
+}
+
+@media (max-width: 991.98px) {
+    .celestial-photo {
+        width: calc(100% - 1.5rem);
+        max-height: 28vh;
+        overflow: auto;
+    }
 }
 

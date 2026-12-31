@@ -537,6 +537,7 @@ class BluePlaqueService
 
         $this->debugLog('loadLookupMaps.plaques_query');
         $plaques = Span::query()
+            ->where('type_id', 'thing')
             ->whereRaw(
                 "metadata->>'data_source' = ? and metadata->>'subtype' = ?",
                 [$dataSource, $this->config['plaque_type']]
@@ -941,7 +942,7 @@ class BluePlaqueService
     {
         $validSubtypes = [
             'person' => ['private_individual', 'public_figure', 'historical_figure', 'artist', 'writer', 'scientist', 'politician'],
-            'place' => ['country', 'state_region', 'county_province', 'city_district', 'suburb_area', 'neighbourhood', 'sub_neighbourhood', 'building_property'],
+            'place' => ['celestial_body', 'country', 'state_region', 'county_province', 'city_district', 'suburb_area', 'neighbourhood', 'sub_neighbourhood', 'building_property'],
             'thing' => ['artwork', 'book', 'document', 'photo', 'plaque', 'monument', 'sculpture'],
             'event' => ['exhibition', 'performance', 'meeting', 'birth', 'death', 'marriage'],
             'organisation' => ['company', 'institution', 'government', 'charity', 'school', 'university'],

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Span;
 use App\Models\Connection;
+use App\Services\CelestialPlacePageService;
 use App\Services\PlaceBoundaryService;
 use App\Services\PlaceLocationService;
 use Illuminate\Http\Request;
@@ -19,10 +20,16 @@ class PlacesController extends Controller
 
     protected PlaceLocationService $locationService;
 
-    public function __construct(PlaceBoundaryService $boundaryService, PlaceLocationService $locationService)
-    {
+    protected CelestialPlacePageService $celestialPlacePage;
+
+    public function __construct(
+        PlaceBoundaryService $boundaryService,
+        PlaceLocationService $locationService,
+        CelestialPlacePageService $celestialPlacePage
+    ) {
         $this->boundaryService = $boundaryService;
         $this->locationService = $locationService;
+        $this->celestialPlacePage = $celestialPlacePage;
     }
 
     /**
@@ -34,6 +41,7 @@ class PlacesController extends Controller
         return view('places.show', [
             'span' => null,
             'coordinates' => null,
+            'showOnEarthMap' => true,
             'hierarchyWithSpans' => [],
             'placeRelationSummary' => null,
             'geodataLevel' => null,
@@ -93,8 +101,19 @@ class PlacesController extends Controller
             }
         }
 
+        if ($span->isCelestialBody()) {
+            $page = $this->celestialPlacePage->present($span);
+
+            return view('places.celestial', [
+                'span' => $span,
+                'visits' => $page['visits'],
+                'crew' => $page['crew'],
+            ]);
+        }
+
         // Get coordinates (may be null if not yet geocoded)
         $coordinates = $span->getCoordinates();
+        $showOnEarthMap = true;
         
         // Get location hierarchy with matching spans
         $locationHierarchy = $span->getLocationHierarchy();
@@ -147,6 +166,7 @@ class PlacesController extends Controller
         return view('places.show', compact(
             'span',
             'coordinates',
+            'showOnEarthMap',
             'hierarchyWithSpans',
             'placeRelationSummary',
             'geodataLevel',
@@ -263,6 +283,10 @@ class PlacesController extends Controller
         // Query place spans with coordinates
         $query = Span::query()
             ->where('type_id', 'place')
+            ->where(function ($query) {
+                $query->whereNull('metadata->subtype')
+                    ->orWhere('metadata->subtype', '!=', 'celestial_body');
+            })
             ->whereRaw("metadata->'coordinates'->>'latitude' IS NOT NULL")
             ->whereRaw("metadata->'coordinates'->>'longitude' IS NOT NULL")
             ->whereRaw("(metadata->'coordinates'->>'latitude')::float >= ?", [$south])

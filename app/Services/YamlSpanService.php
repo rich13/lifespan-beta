@@ -3571,22 +3571,27 @@ class YamlSpanService
         // Define which span types can be auto-created in which connection contexts
         $creatableTypes = [
             // People can be created when referenced in family, relationships, etc.
-            'person' => ['family', 'relationship', 'employment', 'education', 'residence', 'membership', 'travel', 'participation'],
+            'person' => ['family', 'relationship', 'employment', 'education', 'residence', 'membership', 'travel', 'participation', 'run_by', 'run_by_incoming', 'features', 'features_incoming'],
             
             // Organisations can be created when referenced in employment, membership, etc.
-            'organisation' => ['employment', 'membership', 'ownership', 'participation', 'part_of', 'part_of_incoming'],
+            'organisation' => ['employment', 'membership', 'ownership', 'participation', 'part_of', 'part_of_incoming', 'run_by', 'run_by_incoming'],
             
             // Places can be created when referenced in residence, travel, etc.
             'place' => ['residence', 'travel', 'participation'],
             
             // Things can be created when referenced in ownership, creation, etc.
-            'thing' => ['ownership', 'created', 'contains'],
+            'thing' => ['ownership', 'created', 'contains', 'aboard', 'aboard_incoming', 'features', 'features_incoming'],
             
             // Events can be created when referenced in participation
-            'event' => ['participation'],
+            'event' => ['participation', 'part_of'],
             
             // Bands can be created when referenced in membership
-            'band' => ['membership']
+            'band' => ['membership'],
+
+            // Projects can be created when an organisation or person is recorded as running them
+            'project' => ['run_by', 'run_by_incoming', 'part_of', 'part_of_incoming'],
+
+            'journey' => ['participation', 'participation_incoming', 'part_of', 'part_of_incoming', 'aboard', 'travel'],
         ];
         
         return isset($creatableTypes[$spanType]) && 
@@ -4254,6 +4259,10 @@ class YamlSpanService
                 return 'began';
             case 'band':
                 return 'was formed';
+            case 'project':
+                return 'began';
+            case 'journey':
+                return 'departed';
             default:
                 return 'started';
         }
@@ -4273,6 +4282,8 @@ class YamlSpanService
                 return 'ended';
             case 'band':
                 return 'disbanded';
+            case 'journey':
+                return 'arrived';
             default:
                 return 'ended';
         }
@@ -4296,6 +4307,10 @@ class YamlSpanService
                 return 'btn-thing';
             case 'band':
                 return 'btn-band';
+            case 'project':
+                return 'btn-project';
+            case 'journey':
+                return 'btn-journey';
             case 'role':
                 return 'btn-secondary';
             default:
@@ -4679,10 +4694,9 @@ class YamlSpanService
         
         $mergedConnections = [];
         
-        // Process new connections
+        // Process new connections, including incoming groups such as features_incoming
         foreach ($newConnections as $connectionType => $connections) {
-            // Skip virtual/readonly connection types
-            if (str_ends_with($connectionType, '_incoming')) {
+            if (!is_array($connections)) {
                 continue;
             }
             if (!isset($mergedConnections[$connectionType])) {
@@ -4690,6 +4704,9 @@ class YamlSpanService
             }
             
             foreach ($connections as $connection) {
+                if (!is_array($connection)) {
+                    continue;
+                }
                 $targetName = $connection['name'] ?? '';
                 $targetId = $connection['id'] ?? null;
                 
@@ -4718,20 +4735,23 @@ class YamlSpanService
      */
     private function findExistingConnection(Span $span, string $connectionType, string $targetName, ?string $targetId): ?array
     {
-        // Check outgoing connections
-        foreach ($span->connectionsAsSubject as $connection) {
-            if ($connection->type_id === $connectionType) {
-                $child = $connection->child;
-                if (($targetId && $child->id === $targetId) || 
-                    (!$targetId && $child->name === $targetName)) {
-                    return $this->connectionToArray($connection, 'outgoing');
+        $isIncoming = $connectionType === 'parents' || str_ends_with($connectionType, '_incoming');
+        $storageType = $this->storageConnectionType($connectionType);
+
+        if (!$isIncoming) {
+            foreach ($span->connectionsAsSubject as $connection) {
+                if ($connection->type_id === $storageType) {
+                    $child = $connection->child;
+                    if (($targetId && $child->id === $targetId) || 
+                        (!$targetId && $child->name === $targetName)) {
+                        return $this->connectionToArray($connection, 'outgoing');
+                    }
                 }
             }
         }
-        
-        // Check incoming connections
+
         foreach ($span->connectionsAsObject as $connection) {
-            if ($connection->type_id === $connectionType) {
+            if ($connection->type_id === $storageType) {
                 $parent = $connection->parent;
                 if (($targetId && $parent->id === $targetId) || 
                     (!$targetId && $parent->name === $targetName)) {
@@ -4741,6 +4761,30 @@ class YamlSpanService
         }
         
         return null;
+    }
+
+    /**
+     * YAML group name to the stored connection type.
+     */
+    private function storageConnectionType(string $yamlConnectionType): string
+    {
+        if ($yamlConnectionType === 'parents' || $yamlConnectionType === 'children') {
+            return 'family';
+        }
+
+        if (str_ends_with($yamlConnectionType, '_incoming')) {
+            return substr($yamlConnectionType, 0, -strlen('_incoming'));
+        }
+
+        return $yamlConnectionType;
+    }
+
+    /**
+     * YAML group used when preserving an existing incoming connection.
+     */
+    private function incomingYamlGroup(string $storageType): string
+    {
+        return $storageType === 'family' ? 'parents' : $storageType . '_incoming';
     }
 
     /**
@@ -4815,12 +4859,14 @@ class YamlSpanService
         
         // Add incoming connections that weren't processed
         foreach ($existingSpan->connectionsAsObject as $connection) {
-            $key = $connection->type_id . ':' . $connection->parent->id;
-            if (!isset($processedConnections[$key])) {
-                if (!isset($mergedConnections[$connection->type_id])) {
-                    $mergedConnections[$connection->type_id] = [];
+            $group = $this->incomingYamlGroup($connection->type_id);
+            $key = $group . ':' . $connection->parent->id;
+            $legacyKey = $connection->type_id . ':' . $connection->parent->id;
+            if (!isset($processedConnections[$key]) && !isset($processedConnections[$legacyKey])) {
+                if (!isset($mergedConnections[$group])) {
+                    $mergedConnections[$group] = [];
                 }
-                $mergedConnections[$connection->type_id][] = $this->connectionToArray($connection, 'incoming');
+                $mergedConnections[$group][] = $this->connectionToArray($connection, 'incoming');
             }
         }
     }
@@ -5272,18 +5318,8 @@ class YamlSpanService
             $data['end'] = $this->formatDate($span->end_year, $span->end_month, $span->end_day);
         }
 
-        // Add connections with depth limiting
-        $connections = [];
-        $connectionTypes = ['has_role', 'at_organisation', 'during', 'contains', 'located', 'created', 'features'];
-        
-        foreach ($connectionTypes as $connectionType) {
-            $typeConnections = $this->getConnectionsForType($span, $connectionType, $maxDepth, $currentDepth + 1);
-            if (!empty($typeConnections)) {
-                $connections[$connectionType] = $typeConnections;
-            }
-        }
-
-        if (!empty($connections)) {
+        $connections = $this->getSafeConnections($span, $maxDepth, $currentDepth);
+        if ($connections !== []) {
             $data['connections'] = $connections;
         }
 
@@ -5291,59 +5327,80 @@ class YamlSpanService
     }
 
     /**
-     * Get connections for a specific type with depth limiting
+     * Connections for the depth-limited export, including incoming groups.
+     *
+     * @return array<string, list<array<string, mixed>>>
      */
-    private function getConnectionsForType(Span $span, string $connectionType, int $maxDepth, int $currentDepth): array
+    private function getSafeConnections(Span $span, int $maxDepth, int $currentDepth): array
     {
         try {
+            $span->loadMissing([
+                'connectionsAsSubject.child',
+                'connectionsAsObject.parent',
+                'connectionsAsSubject.connectionSpan',
+                'connectionsAsObject.connectionSpan',
+            ]);
+
             $connections = [];
-            
-            // Get connections as subject
-            $subjectConnections = $span->connectionsAsSubject()
-                ->where('type_id', $connectionType)
-                ->with(['child:id,name,type_id,start_year,end_year,metadata'])
-                ->limit(50) // Limit to prevent excessive data
-                ->get();
 
-            foreach ($subjectConnections as $connection) {
-                $connectionData = [
-                    'name' => $connection->child->name,
-                    'type' => $connection->child->type_id,
-                    'id' => $connection->child->id,
-                ];
-
-                // Add dates if they exist
-                if ($connection->child->start_year) {
-                    $connectionData['start'] = $this->formatDate(
-                        $connection->child->start_year,
-                        $connection->child->start_month,
-                        $connection->child->start_day
-                    );
-                }
-                if ($connection->child->end_year) {
-                    $connectionData['end'] = $this->formatDate(
-                        $connection->child->end_year,
-                        $connection->child->end_month,
-                        $connection->child->end_day
-                    );
+            foreach ($span->connectionsAsSubject as $connection) {
+                $targetSpan = $connection->child;
+                if (!$targetSpan) {
+                    continue;
                 }
 
-                // Add metadata if it exists and is not too deep
-                if ($connection->child->metadata && $currentDepth < $maxDepth - 1) {
-                    $connectionData['metadata'] = $connection->child->metadata;
+                $connectionData = $this->safeConnectionItem($connection, $targetSpan, $maxDepth, $currentDepth);
+                $group = $connection->type_id === 'family' ? 'children' : $connection->type_id;
+                $connections[$group][] = $connectionData;
+            }
+
+            foreach ($span->connectionsAsObject as $connection) {
+                $sourceSpan = $connection->parent;
+                if (!$sourceSpan) {
+                    continue;
                 }
 
-                $connections[] = $connectionData;
+                $connectionData = $this->safeConnectionItem($connection, $sourceSpan, $maxDepth, $currentDepth);
+                $group = $connection->type_id === 'family' ? 'parents' : $connection->type_id . '_incoming';
+                $connections[$group][] = $connectionData;
             }
 
             return $connections;
         } catch (\Exception $e) {
-            Log::warning("Failed to get connections for type: $connectionType", [
+            Log::warning('Failed to get connections for safe YAML export', [
                 'span_id' => $span->id,
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ]);
+
             return [];
         }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function safeConnectionItem(Connection $connection, Span $relatedSpan, int $maxDepth, int $currentDepth): array
+    {
+        $connectionData = [
+            'name' => $relatedSpan->name,
+            'type' => $relatedSpan->type_id,
+            'id' => $relatedSpan->id,
+            'connection_id' => $connection->id,
+        ];
+
+        if ($relatedSpan->metadata && $currentDepth < $maxDepth - 1) {
+            $connectionData['metadata'] = $relatedSpan->metadata;
+        }
+
+        if ($relatedSpan->state) {
+            $connectionData['state'] = $relatedSpan->state;
+        }
+
+        if ($connection->connectionSpan) {
+            $this->addConnectionDates($connectionData, $connection->connectionSpan);
+        }
+
+        return $connectionData;
     }
 
     /**
@@ -5383,5 +5440,183 @@ class YamlSpanService
         
         // Use a custom YAML dump that ensures dates are quoted
         return $this->dumpYamlWithQuotedDates($data, 4, 2);
+    }
+
+    /**
+     * YAML for the AI improve prompt. Place connections and bulky place geometry
+     * are omitted: they do not help the research and can exhaust the token budget.
+     */
+    public function spanToYamlForAiImprove(Span $span): string
+    {
+        $data = $this->withoutPlacesForAiPrompt($this->spanToArray($span));
+
+        unset(
+            $data['start_year'],
+            $data['start_month'],
+            $data['start_day'],
+            $data['end_year'],
+            $data['end_month'],
+            $data['end_day']
+        );
+
+        return $this->dumpYamlWithQuotedDates($data, 4, 2);
+    }
+
+    /**
+     * Remove place connections and bulky place geometry from YAML before it is
+     * sent to the AI. Unparseable YAML is returned unchanged.
+     */
+    public function withoutPlacesFromYaml(string $yaml): string
+    {
+        try {
+            $data = Yaml::parse($yaml);
+        } catch (\Throwable $e) {
+            return $yaml;
+        }
+
+        if (!is_array($data)) {
+            return $yaml;
+        }
+
+        return $this->dumpYamlWithQuotedDates($this->withoutPlacesForAiPrompt($data), 4, 2);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function withoutPlacesForAiPrompt(array $data): array
+    {
+        $subjectType = $data['type'] ?? $data['type_id'] ?? null;
+        if ($subjectType === 'place' && isset($data['metadata']) && is_array($data['metadata'])) {
+            $data['metadata'] = $this->withoutBulkyPlaceGeometry($data['metadata']);
+        }
+
+        if (!isset($data['connections']) || !is_array($data['connections'])) {
+            return $data;
+        }
+
+        foreach ($data['connections'] as $group => $items) {
+            if ($this->isPlaceConnectionGroup((string) $group)) {
+                unset($data['connections'][$group]);
+                continue;
+            }
+
+            if (!is_array($items)) {
+                continue;
+            }
+
+            $kept = [];
+            $list = $this->connectionItemsAsList($items);
+            foreach ($list as $item) {
+                if (!is_array($item)) {
+                    $kept[] = $item;
+                    continue;
+                }
+
+                if ($this->isPlaceConnectionItem($item)) {
+                    continue;
+                }
+
+                if (isset($item['nested_connections']) && is_array($item['nested_connections'])) {
+                    $item['nested_connections'] = $this->withoutPlaceNestedConnections($item['nested_connections']);
+                    if ($item['nested_connections'] === []) {
+                        unset($item['nested_connections']);
+                    }
+                }
+
+                if (isset($item['metadata']) && is_array($item['metadata'])) {
+                    $item['metadata'] = $this->withoutBulkyPlaceGeometry($item['metadata']);
+                }
+
+                $kept[] = $item;
+            }
+
+            if ($kept === []) {
+                unset($data['connections'][$group]);
+            } else {
+                $data['connections'][$group] = array_values($kept);
+            }
+        }
+
+        if ($data['connections'] === []) {
+            unset($data['connections']);
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     * @return array<string, mixed>
+     */
+    private function withoutBulkyPlaceGeometry(array $metadata): array
+    {
+        unset(
+            $metadata['osm_data'],
+            $metadata['external_refs'],
+            $metadata['boundary_geojson'],
+            $metadata['geometry']
+        );
+
+        return $metadata;
+    }
+
+    private function isPlaceConnectionGroup(string $group): bool
+    {
+        return $group === 'located' || $group === 'located_incoming';
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     */
+    private function isPlaceConnectionItem(array $item): bool
+    {
+        return ($item['type'] ?? null) === 'place'
+            || ($item['target_type'] ?? null) === 'place';
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $items
+     * @return list<mixed>
+     */
+    private function connectionItemsAsList(array $items): array
+    {
+        if ($items === []) {
+            return [];
+        }
+
+        if (array_is_list($items)) {
+            return $items;
+        }
+
+        if (isset($items['name']) || isset($items['type']) || isset($items['id'])) {
+            return [$items];
+        }
+
+        return array_values($items);
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $nestedConnections
+     * @return list<mixed>
+     */
+    private function withoutPlaceNestedConnections(array $nestedConnections): array
+    {
+        $kept = [];
+        foreach ($this->connectionItemsAsList($nestedConnections) as $nested) {
+            if (!is_array($nested)) {
+                $kept[] = $nested;
+                continue;
+            }
+
+            if ($this->isPlaceConnectionItem($nested) || (($nested['type'] ?? null) === 'located')) {
+                continue;
+            }
+
+            $kept[] = $nested;
+        }
+
+        return $kept;
     }
 } 

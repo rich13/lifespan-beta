@@ -184,7 +184,7 @@
                 @endif
 
                 <!-- Legacy Album Cover (only for albums) -->
-                @if($span->subtype === 'album' && ($span->has_cover_art || $span->needsCoverArtFetch()))
+                @if($span->type_id === 'thing' && $span->subtype === 'album' && ($span->has_cover_art || $span->needsCoverArtFetch()))
                     <div class="card mb-4">
                         <div class="card-header">
                             <h6 class="card-title mb-0">
@@ -208,6 +208,14 @@
                 @if($span->type_id === 'thing' && ($span->metadata['subtype'] ?? null) === 'programme')
                     <x-spans.cards.programme-episodes-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
                 @endif
+
+                <!-- Parts of a project: journeys, nested projects, and events -->
+                @if($span->type_id === 'project')
+                    <x-spans.cards.project-parts-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+                @endif
+
+                <!-- Inverse of parts: the projects or journeys this span was part of -->
+                <x-spans.cards.part-of-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
                 
                 <!-- Featured person for plaque spans (sits under image gallery) -->
                 @if($span->type_id === 'thing' && isset($span->metadata['subtype']) && $span->metadata['subtype'] === 'plaque')
@@ -243,6 +251,11 @@
                 <!-- Works Card (for people) - books, films, albums and other things they created -->
                 @if($span->type_id === 'person')
                     <x-spans.cards.works-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+                @endif
+
+                <!-- Journeys Card (for people) - missions and other journeys they took part in -->
+                @if($span->type_id === 'person')
+                    <x-spans.cards.person-journeys-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
                 @endif
                 
                 <!-- Employee Card (for organisations) - placed under employment card -->
@@ -310,16 +323,18 @@
                     <x-spans.display.marker-reflection-card :span="$span" />
                 @endauth
 
+                <x-spans.cards.echo-card :span="$span" />
+
                 @if($span->type_id === 'connection')
                     <x-spans.temporal-relations :span="$span" :connectionForSpan="$connectionForSpan ?? null" :precomputedConnections="$precomputedConnections ?? null" />
                 @endif
                 
                 <!-- Album Tracks Card (only for albums) -->
-                @if($span->subtype === 'album')
+                @if($span->type_id === 'thing' && $span->subtype === 'album')
                     <x-spans.cards.album-tracks-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
                 @endif
 
-                @if($span->subtype === 'track')
+                @if($span->type_id === 'thing' && $span->subtype === 'track')
                     <x-spans.cards.track-album-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
                 @endif
                 

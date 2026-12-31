@@ -26,6 +26,8 @@ class SchemaGuidedImproveBrief
         'thing',
         'event',
         'animal',
+        'project',
+        'journey',
     ];
 
     public static function supports(string $spanType): bool
@@ -63,7 +65,7 @@ class SchemaGuidedImproveBrief
     private function standingRules(): string
     {
         return <<<'TEXT'
-You improve an existing Lifespan YAML record. Use only publicly verifiable information from authoritative sources. If you cannot verify a fact, omit it. Accuracy matters more than completeness.
+You improve an existing Lifespan YAML record. Use only publicly verifiable information from authoritative sources. If you cannot verify a fact, omit it. Accuracy comes first. Include every significant, publicly documented relationship that matches a connection group in the live schema.
 
 If the existing record has metadata.subtype private_individual, do not look it up on public reference sites and do not add public biographical claims.
 
@@ -80,6 +82,10 @@ Return only the YAML. No markdown fences and no commentary.
 - Each connection group is a YAML list. Each item needs name and type.
 - Put a connected span's subtype under that item's metadata.subtype. Never put subtype next to the connection itself.
 - A group named {connection_type}_incoming means the span you are writing is the object. Family is the exception: outgoing family is the children group, and incoming family is the parents group.
+- Incoming groups are as important as outgoing groups. If this span is the object of a relationship, list the other party under the incoming group named in the schema.
+- If a person, organisation, place, or other span is named as taking part, belonging, travelling, creating, holding a role, or otherwise related, write that as a connection. Do not leave a documented relationship only in the description.
+- Acting in, presenting, or appearing in a film, series, episode, play, or similar work is features, not created. On a person, list those works under features_incoming. The work is the subject ("Interstellar features David Gyasi"). Use created only when they wrote, directed, produced, designed, or otherwise made the work.
+- When sources give a role or position on a connection, put it in metadata.role.
 - Omit albums, singles, EPs, and tracks. MusicBrainz imports a musician's discography. That is an import rule, not a span type.
 TEXT;
     }
@@ -263,10 +269,10 @@ TEXT;
         $partnerTypeIds = [];
 
         foreach ($connectionTypes as $connectionType) {
-            $parents = $connectionType->getAllowedSubjectTypes();
-            $children = $connectionType->getAllowedObjectTypes();
-            $isSubject = $parents !== [] && in_array($type->type_id, $parents, true);
-            $isObject = $children !== [] && in_array($type->type_id, $children, true);
+            $parents = $connectionType->subjectTypesForObject($type->type_id);
+            $children = $connectionType->objectTypesForSubject($type->type_id);
+            $isSubject = $children !== [] && in_array($type->type_id, $connectionType->getAllowedSubjectTypes(), true);
+            $isObject = $parents !== [] && in_array($type->type_id, $connectionType->getAllowedObjectTypes(), true);
 
             if ($isSubject) {
                 $asSubject[] = $this->subjectLine($connectionType, $type->type_id, $children, $connectionTypes);

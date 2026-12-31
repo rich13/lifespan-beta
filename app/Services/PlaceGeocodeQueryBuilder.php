@@ -129,6 +129,19 @@ class PlaceGeocodeQueryBuilder
             );
         }
 
+        if ($subtype === 'celestial_body') {
+            return new PlaceGeocodeQuery(
+                originalName: $original,
+                cleanedName: $normalised,
+                primaryName: $normalised,
+                subtype: $subtype,
+                latitude: $latitude,
+                longitude: $longitude,
+                shouldSkip: true,
+                skipReason: 'Celestial bodies are not Earth OSM places',
+            );
+        }
+
         $parts = array_values(array_filter(array_map('trim', explode(',', $normalised)), fn ($part) => $part !== ''));
 
         $country = $countryHint ? ($this->matchCountry($countryHint)[0] ?? $countryHint) : null;

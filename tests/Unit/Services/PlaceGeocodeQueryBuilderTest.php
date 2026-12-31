@@ -138,6 +138,14 @@ class PlaceGeocodeQueryBuilderTest extends TestCase
         $this->assertTrue($query->shouldSkip);
     }
 
+    public function test_it_skips_celestial_bodies(): void
+    {
+        $query = $this->builder->fromName('Moon', subtype: 'celestial_body');
+
+        $this->assertTrue($query->shouldSkip);
+        $this->assertSame('Celestial bodies are not Earth OSM places', $query->skipReason);
+    }
+
     public function test_it_uses_existing_coordinates_as_london_hint(): void
     {
         $query = $this->builder->fromName('Somewhere', latitude: 51.5074, longitude: -0.1278);

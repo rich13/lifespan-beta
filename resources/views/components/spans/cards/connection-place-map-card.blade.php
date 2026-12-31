@@ -14,7 +14,7 @@
 
         if ($currentConnection && in_array($currentConnection->type_id, $placeConnectionTypes, true)) {
             $place = $currentConnection->child;
-            if ($place && $place->type_id === 'place') {
+            if ($place && $place->type_id === 'place' && !$place->isCelestialBody()) {
                 $coordinates = $place->getCoordinates();
                 if ($coordinates && isset($coordinates['latitude'], $coordinates['longitude'])) {
                     $showConnectionPlaceMap = true;

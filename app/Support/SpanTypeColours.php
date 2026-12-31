@@ -25,6 +25,8 @@ class SpanTypeColours
         'phase' => '#4f46e5',
         'role' => '#be123c',
         'set' => '#0369a1',
+        'project' => '#4338ca',
+        'journey' => '#0e7490',
     ];
 
     /** @var list<string> */
