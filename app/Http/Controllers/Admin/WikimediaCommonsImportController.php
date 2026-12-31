@@ -36,6 +36,7 @@ class WikimediaCommonsImportController extends Controller
         $originatingSpanUuid = $request->get('span_uuid', '');
         
         // If we have a search term but no span_uuid, try to find the span by name
+        $originatingSpan = null;
         $originatingSpanName = '';
         $originatingSpanId = '';
         if ($initialSearch && !$originatingSpanUuid) {
@@ -43,7 +44,8 @@ class WikimediaCommonsImportController extends Controller
                 ->orWhere('name', 'ilike', '%' . $initialSearch . '%')
                 ->first();
             if ($span) {
-                $originatingSpanUuid = $span->uuid;
+                $originatingSpan = $span;
+                $originatingSpanUuid = $span->id;
                 $originatingSpanName = $span->name;
                 $originatingSpanId = $span->id;
             }
@@ -51,12 +53,13 @@ class WikimediaCommonsImportController extends Controller
             // Get the span details if we have the UUID
             $span = Span::where('id', $originatingSpanUuid)->first();
             if ($span) {
+                $originatingSpan = $span;
                 $originatingSpanName = $span->name;
                 $originatingSpanId = $span->id;
             }
         }
         
-        return view('admin.import.wikimedia-commons.index', compact('initialSearch', 'originatingSpanId', 'originatingSpanName', 'originatingSpanUuid'));
+        return view('admin.import.wikimedia-commons.index', compact('initialSearch', 'originatingSpan', 'originatingSpanId', 'originatingSpanName', 'originatingSpanUuid'));
     }
 
     /**
@@ -72,7 +75,7 @@ class WikimediaCommonsImportController extends Controller
 
         $query = $request->input('query');
         $page = $request->input('page', 1);
-        $perPage = $request->input('per_page', 20);
+        $perPage = $request->input('per_page', 48);
 
         try {
             $results = $this->wikimediaService->searchImages($query, $page, $perPage);
@@ -114,7 +117,7 @@ class WikimediaCommonsImportController extends Controller
         $query = $request->input('query');
         $year = $request->input('year');
         $page = $request->input('page', 1);
-        $perPage = $request->input('per_page', 20);
+        $perPage = $request->input('per_page', 48);
 
         try {
             $results = $this->wikimediaService->searchImagesByYear($query, $year, $page, $perPage);

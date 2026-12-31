@@ -45,14 +45,15 @@ class WikimediaCommonsImportTest extends TestCase
                         [
                             'id' => '12345',
                             'title' => 'Test Image',
-                            'snippet' => 'Test image description',
+                            'thumbnail_url' => 'https://thumb.wikimedia.org/test-image.jpg',
+                            'mime' => 'image/jpeg',
                             'timestamp' => '2020-01-01T00:00:00Z'
                         ]
                     ],
                     'meta' => [
                         'total' => 1,
                         'current_page' => 1,
-                        'per_page' => 20,
+                        'per_page' => 48,
                         'last_page' => 1
                     ]
                 ]);
@@ -64,14 +65,15 @@ class WikimediaCommonsImportTest extends TestCase
                         [
                             'id' => '12345',
                             'title' => 'Test Image 2020',
-                            'snippet' => 'Test image from 2020',
+                            'thumbnail_url' => 'https://thumb.wikimedia.org/test-image-2020.jpg',
+                            'mime' => 'image/jpeg',
                             'timestamp' => '2020-01-01T00:00:00Z'
                         ]
                     ],
                     'meta' => [
                         'total' => 1,
                         'current_page' => 1,
-                        'per_page' => 20,
+                        'per_page' => 48,
                         'last_page' => 1
                     ]
                 ]);
@@ -115,6 +117,32 @@ class WikimediaCommonsImportTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertViewIs('admin.import.wikimedia-commons.index');
+        $response->assertSee('wikimedia-commons-results-grid', false);
+        $response->assertSee('wikimedia-commons-import-page', false);
+        $response->assertSee('id="wikimediaImageModal"', false);
+        $response->assertSee('Import Image', false);
+        $response->assertDontSee('<h1', false);
+        $response->assertDontSee('id="imageDetailsCard"', false);
+        $response->assertDontSee('id="importPanel"', false);
+    }
+
+    /** @test */
+    public function it_links_back_to_the_originating_span()
+    {
+        SpanType::firstOrCreate(['type_id' => 'person'], ['name' => 'Person', 'description' => 'A person']);
+
+        $span = Span::factory()->create([
+            'name' => 'Donald Trump Jr.',
+            'type_id' => 'person',
+            'owner_id' => $this->adminUser->id,
+        ]);
+
+        $response = $this->actingAs($this->adminUser)
+            ->get('/admin/import/wikimedia-commons?search=Donald+Trump+Jr.&span_uuid=' . $span->id);
+
+        $response->assertStatus(200);
+        $response->assertSee(route('spans.show', $span), false);
+        $response->assertSee('Donald Trump Jr.', false);
     }
 
     /** @test */
@@ -134,6 +162,27 @@ class WikimediaCommonsImportTest extends TestCase
                 'page',
                 'per_page'
             ]
+        ]);
+    }
+
+    /** @test */
+    public function it_returns_an_error_when_commons_search_fails()
+    {
+        $this->mock(\App\Services\WikimediaCommonsApiService::class, function ($mock) {
+            $mock->shouldReceive('searchImages')
+                ->once()
+                ->andThrow(new \RuntimeException('Search is currently too busy. Please try again later.'));
+        });
+
+        $response = $this->actingAs($this->adminUser)
+            ->post('/admin/import/wikimedia-commons/search', [
+                'query' => 'Donald Trump Jr.'
+            ]);
+
+        $response->assertStatus(500);
+        $response->assertJson([
+            'success' => false,
+            'message' => 'Failed to search images: Search is currently too busy. Please try again later.',
         ]);
     }
 

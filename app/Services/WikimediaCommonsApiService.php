@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Cache;
@@ -10,9 +13,12 @@ class WikimediaCommonsApiService
 {
     protected string $baseUrl = 'https://commons.wikimedia.org/w/api.php';
     protected array $headers;
+    protected int $searchChunkSize = 48;
+    protected int $searchWindowPages = 4;
 
-    public function __construct()
-    {
+    public function __construct(
+        protected WikimediaPhotoDateParser $photoDateParser
+    ) {
         $this->headers = [
             'Accept' => 'application/json',
             'User-Agent' => config('app.user_agent')
@@ -22,67 +28,345 @@ class WikimediaCommonsApiService
     /**
      * Search for images in Wikimedia Commons
      */
-    public function searchImages(string $query, int $page = 1, int $perPage = 20): array
+    public function searchImages(string $query, int $page = 1, int $perPage = 48): array
     {
-        $cacheKey = "wikimedia_search_{$query}_{$page}_{$perPage}";
-        
-        return Cache::remember($cacheKey, 3600, function () use ($query, $page, $perPage) {
+        $perPage = max($perPage, 1);
+        $page = max($page, 1);
+        $windowSize = $perPage * $this->searchWindowPages;
+        $windowOffset = intdiv(($page - 1) * $perPage, $windowSize) * $windowSize;
+
+        // v4 stores taken dates and a reordered relevance window.
+        $cacheKey = "wikimedia_search_v4_{$query}_{$windowOffset}_{$windowSize}";
+
+        $window = Cache::remember($cacheKey, 3600, function () use ($query, $windowOffset, $windowSize) {
+            return $this->fetchPrioritisedSearchWindow($query, $windowOffset, $windowSize);
+        });
+
+        $indexInWindow = (($page - 1) * $perPage) - $windowOffset;
+        $totalHits = (int) ($window['meta']['total'] ?? 0);
+
+        return [
+            'data' => array_slice($window['data'] ?? [], $indexInWindow, $perPage),
+            'meta' => [
+                'total' => $totalHits,
+                'current_page' => $page,
+                'per_page' => $perPage,
+                'last_page' => (int) ceil($totalHits / $perPage),
+            ],
+        ];
+    }
+
+    /**
+     * Fetch a relevance window, resolve taken dates, and put dated images first.
+     *
+     * @return array{data: list<array<string, mixed>>, meta: array{total: int}}
+     */
+    protected function fetchPrioritisedSearchWindow(string $query, int $windowOffset, int $windowSize): array
+    {
+        $results = [];
+        $totalHits = 0;
+        $fetched = 0;
+
+        while ($fetched < $windowSize) {
+            $limit = min($this->searchChunkSize, $windowSize - $fetched);
+            $chunk = $this->fetchSearchChunk($query, $windowOffset + $fetched, $limit);
+            $totalHits = $chunk['total'];
+            $results = array_merge($results, $chunk['data']);
+            $fetched += $limit;
+
+            if ($chunk['received'] < $limit) {
+                break;
+            }
+        }
+
+        return [
+            'data' => $this->prioritiseDatedResults($this->attachMissingTakenDates($results)),
+            'meta' => [
+                'total' => $totalHits,
+            ],
+        ];
+    }
+
+    /**
+     * @return array{data: list<array<string, mixed>>, total: int, received: int}
+     */
+    protected function fetchSearchChunk(string $query, int $offset, int $limit): array
+    {
+        $attempt = 0;
+        $data = null;
+
+        while ($attempt < 3) {
+            $attempt++;
+
             try {
-                $offset = ($page - 1) * $perPage;
-                
-                $response = Http::withHeaders($this->headers)
-                    ->get($this->baseUrl, [
-                        'action' => 'query',
-                        'list' => 'search',
-                        'srsearch' => $query,
-                        'srnamespace' => 6, // File namespace
-                        'sroffset' => $offset,
-                        'srlimit' => $perPage,
-                        'format' => 'json'
-                    ]);
-
-                if ($response->successful()) {
-                    $data = $response->json();
-                    
-                    // Transform the data to match our expected format
-                    $results = [
-                        'data' => [],
-                        'meta' => [
-                            'total' => $data['query']['searchinfo']['totalhits'] ?? 0,
-                            'current_page' => $page,
-                            'per_page' => $perPage,
-                            'last_page' => ceil(($data['query']['searchinfo']['totalhits'] ?? 0) / $perPage)
-                        ]
-                    ];
-
-                    foreach ($data['query']['search'] ?? [] as $item) {
-                        $results['data'][] = [
-                            'id' => $item['pageid'],
-                            'title' => $item['title'],
-                            'snippet' => $item['snippet'],
-                            'timestamp' => $item['timestamp']
-                        ];
-                    }
-
-                    return $results;
-                }
-
-                Log::error('Wikimedia Commons API search failed', [
-                    'query' => $query,
-                    'status' => $response->status(),
-                    'response' => $response->body()
+                $response = $this->commonsGet([
+                    'action' => 'query',
+                    'generator' => 'search',
+                    'gsrsearch' => $query,
+                    'gsrnamespace' => 6, // File namespace
+                    'gsroffset' => $offset,
+                    'gsrlimit' => $limit,
+                    'gsrinfo' => 'totalhits',
+                    'prop' => 'imageinfo',
+                    'iiprop' => 'url|mime|size|timestamp|extmetadata',
+                    'iiextmetadatafilter' => 'DateTimeOriginal|DateTime',
+                    'iiurlwidth' => 320,
+                    'format' => 'json'
                 ]);
-
-                return ['data' => [], 'meta' => ['total' => 0]];
             } catch (\Exception $e) {
                 Log::error('Wikimedia Commons API search exception', [
                     'query' => $query,
                     'error' => $e->getMessage()
                 ]);
 
-                return ['data' => [], 'meta' => ['total' => 0]];
+                throw new \RuntimeException('Wikimedia Commons search failed: '.$e->getMessage(), 0, $e);
             }
+
+            if (! $response->successful()) {
+                Log::error('Wikimedia Commons API search failed', [
+                    'query' => $query,
+                    'status' => $response->status(),
+                    'response' => $response->body()
+                ]);
+
+                throw new \RuntimeException('Wikimedia Commons search failed with HTTP '.$response->status());
+            }
+
+            $data = $response->json();
+            $tooBusy = is_array($data) && (($data['error']['code'] ?? '') === 'cirrussearch-too-busy-error');
+
+            if ($tooBusy && $attempt < 3) {
+                if (! app()->runningUnitTests()) {
+                    usleep(500000);
+                }
+                continue;
+            }
+
+            break;
+        }
+
+        // Commons often returns API errors, including "search too busy", with HTTP 200.
+        if (! is_array($data) || isset($data['error']) || ! isset($data['query']) || ! is_array($data['query'])) {
+            $message = is_array($data)
+                ? (string) ($data['error']['info'] ?? $data['error']['code'] ?? 'Wikimedia Commons search returned an invalid response')
+                : 'Wikimedia Commons search returned an invalid response';
+
+            Log::error('Wikimedia Commons API search returned an error payload', [
+                'query' => $query,
+                'error' => $message,
+                'response' => is_array($data) ? json_encode($data) : null
+            ]);
+
+            throw new \RuntimeException($message);
+        }
+
+        $pages = $data['query']['pages'] ?? [];
+        if (! is_array($pages)) {
+            $pages = [];
+        }
+
+        uasort($pages, function ($left, $right) {
+            return ((int) ($left['index'] ?? 0)) <=> ((int) ($right['index'] ?? 0));
         });
+
+        $results = [];
+        foreach ($pages as $pageData) {
+            $mapped = $this->mapSearchPage($pageData);
+            if ($mapped !== null) {
+                $results[] = $mapped;
+            }
+        }
+
+        return [
+            'data' => $results,
+            'total' => (int) ($data['query']['searchinfo']['totalhits'] ?? 0),
+            'received' => count($pages),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $pageData
+     * @return array<string, mixed>|null
+     */
+    protected function mapSearchPage(array $pageData): ?array
+    {
+        $imageInfo = $pageData['imageinfo'][0] ?? null;
+        if (! is_array($imageInfo)) {
+            return null;
+        }
+
+        $mime = (string) ($imageInfo['mime'] ?? '');
+        if ($mime !== '' && ! str_starts_with($mime, 'image/')) {
+            return null;
+        }
+
+        $thumbnailUrl = $imageInfo['thumburl'] ?? $imageInfo['url'] ?? null;
+        if (! is_string($thumbnailUrl) || $thumbnailUrl === '') {
+            return null;
+        }
+
+        return array_merge([
+            'id' => $pageData['pageid'],
+            'title' => $pageData['title'] ?? '',
+            'thumbnail_url' => $thumbnailUrl,
+            'mime' => $mime,
+            'timestamp' => $imageInfo['timestamp'] ?? ($pageData['timestamp'] ?? null),
+        ], $this->takenDateFromPage($pageData));
+    }
+
+    /**
+     * Commons search stays thumbnail-sized. Taken dates come from a file lookup
+     * when the search payload did not already include them.
+     *
+     * @param  list<array<string, mixed>>  $results
+     * @return list<array<string, mixed>>
+     */
+    protected function attachMissingTakenDates(array $results): array
+    {
+        $missingIds = [];
+        foreach ($results as $result) {
+            if (empty($result['date_year']) && ! empty($result['id'])) {
+                $missingIds[] = (string) $result['id'];
+            }
+        }
+
+        if ($missingIds === []) {
+            return $results;
+        }
+
+        $datesById = [];
+        foreach (array_chunk($missingIds, 20) as $chunk) {
+            $response = $this->commonsGet([
+                'action' => 'query',
+                'pageids' => implode('|', $chunk),
+                'prop' => 'imageinfo|revisions|categories',
+                'iiprop' => 'timestamp|extmetadata',
+                'iiextmetadatafilter' => 'DateTimeOriginal|DateTime',
+                'rvprop' => 'content',
+                'cllimit' => 50,
+                'format' => 'json',
+            ]);
+
+            if (! $response->successful()) {
+                throw new \RuntimeException('Wikimedia Commons date lookup failed with HTTP '.$response->status());
+            }
+
+            $data = $response->json();
+            if (! is_array($data) || isset($data['error'])) {
+                $message = is_array($data)
+                    ? (string) ($data['error']['info'] ?? $data['error']['code'] ?? 'Wikimedia Commons date lookup returned an invalid response')
+                    : 'Wikimedia Commons date lookup returned an invalid response';
+
+                throw new \RuntimeException($message);
+            }
+
+            foreach ($data['query']['pages'] ?? [] as $page) {
+                if (! is_array($page) || empty($page['pageid'])) {
+                    continue;
+                }
+
+                $datesById[(string) $page['pageid']] = $this->takenDateFromPage($page);
+            }
+        }
+
+        foreach ($results as $index => $result) {
+            $dates = $datesById[(string) ($result['id'] ?? '')] ?? null;
+            if (! is_array($dates) || empty($dates['date_year'])) {
+                continue;
+            }
+
+            $results[$index] = array_merge($result, $dates);
+        }
+
+        return $results;
+    }
+
+    /**
+     * @param  array<string, mixed>  $pageData
+     * @return array{date_year: int|null, date_month: int|null, date_day: int|null, date_label: string|null}
+     */
+    protected function takenDateFromPage(array $pageData): array
+    {
+        $imageInfo = $pageData['imageinfo'][0] ?? [];
+        if (! is_array($imageInfo)) {
+            $imageInfo = [];
+        }
+
+        $content = (string) (
+            $pageData['revisions'][0]['slots']['main']['*']
+            ?? $pageData['revisions'][0]['*']
+            ?? ''
+        );
+        $metadata = $this->extractMetadata($content);
+        $extDate = $imageInfo['extmetadata']['DateTimeOriginal']['value'] ?? '';
+        if (($metadata['date'] ?? '') === '' && is_string($extDate) && $extDate !== '') {
+            $metadata['date'] = trim(strip_tags($extDate));
+        }
+
+        $categories = $metadata['categories'] ?? [];
+        foreach ($pageData['categories'] ?? [] as $category) {
+            $title = is_array($category) ? (string) ($category['title'] ?? '') : (string) $category;
+            $title = preg_replace('/^Category:/', '', $title) ?? $title;
+            if ($title !== '') {
+                $categories[] = $title;
+            }
+        }
+
+        $parsed = $this->photoDateParser->resolveFromSources([
+            'date' => (string) ($metadata['date'] ?? ''),
+            'title' => (string) ($pageData['title'] ?? ''),
+            'description' => (string) ($metadata['description'] ?? ''),
+            'uploaded_at' => (string) ($imageInfo['timestamp'] ?? ($pageData['timestamp'] ?? '')),
+            'categories' => array_values(array_unique($categories)),
+            'taken_on' => (string) ($metadata['taken_on'] ?? ''),
+        ]);
+
+        return [
+            'date_year' => $parsed['year'],
+            'date_month' => $parsed['month'],
+            'date_day' => $parsed['day'],
+            'date_label' => $this->formatTakenDateLabel($parsed),
+        ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $results
+     * @return list<array<string, mixed>>
+     */
+    protected function prioritiseDatedResults(array $results): array
+    {
+        $dated = [];
+        $undated = [];
+
+        foreach ($results as $result) {
+            if (! empty($result['date_year'])) {
+                $dated[] = $result;
+            } else {
+                $undated[] = $result;
+            }
+        }
+
+        return array_merge($dated, $undated);
+    }
+
+    /**
+     * @param  array{year: int|null, month: int|null, day: int|null}  $parsed
+     */
+    protected function formatTakenDateLabel(array $parsed): ?string
+    {
+        if (empty($parsed['year'])) {
+            return null;
+        }
+
+        if (! empty($parsed['month']) && ! empty($parsed['day'])) {
+            return \Carbon\Carbon::createFromDate($parsed['year'], $parsed['month'], $parsed['day'])->format('j F Y');
+        }
+
+        if (! empty($parsed['month'])) {
+            return \Carbon\Carbon::createFromDate($parsed['year'], $parsed['month'], 1)->format('F Y');
+        }
+
+        return (string) $parsed['year'];
     }
 
     /**
@@ -167,13 +451,12 @@ class WikimediaCommonsApiService
         try {
             Log::info('Wikimedia Commons API: Fetching image data', ['image_id' => $logId]);
 
-            $response = Http::withHeaders($this->headers)
-                ->get($this->baseUrl, array_merge([
-                    'action' => 'query',
-                    'prop' => 'imageinfo|extracts',
-                    'iiprop' => 'url|size|mime|timestamp|user|comment|extmetadata',
-                    'format' => 'json',
-                ], $query));
+            $response = $this->commonsGet(array_merge([
+                'action' => 'query',
+                'prop' => 'imageinfo|extracts',
+                'iiprop' => 'url|size|mime|timestamp|user|comment|extmetadata',
+                'format' => 'json',
+            ], $query));
 
             Log::info('Wikimedia Commons API: Image info response', [
                 'image_id' => $logId,
@@ -212,14 +495,13 @@ class WikimediaCommonsApiService
 
             $imageId = (string) $page['pageid'];
 
-            $contentResponse = Http::withHeaders($this->headers)
-                ->get($this->baseUrl, [
-                    'action' => 'query',
-                    'pageids' => $imageId,
-                    'prop' => 'revisions',
-                    'rvprop' => 'content',
-                    'format' => 'json',
-                ]);
+            $contentResponse = $this->commonsGet([
+                'action' => 'query',
+                'pageids' => $imageId,
+                'prop' => 'revisions',
+                'rvprop' => 'content',
+                'format' => 'json',
+            ]);
 
             Log::info('Wikimedia Commons API: Content response', [
                 'image_id' => $imageId,
@@ -499,6 +781,57 @@ class WikimediaCommonsApiService
             'url' => '',
             'requires_attribution' => true // Assume attribution is required for unknown licenses
         ];
+    }
+
+    /**
+     * Docker networks here are IPv4-only, while Wikimedia DNS often returns IPv6 first.
+     *
+     * @param  array<string, mixed>  $query
+     */
+    protected function commonsGet(array $query): Response
+    {
+        $attempt = 0;
+        $lastException = null;
+
+        while ($attempt < 3) {
+            $attempt++;
+
+            try {
+                return $this->commonsHttp()->get($this->baseUrl, $query);
+            } catch (ConnectionException $e) {
+                $lastException = $e;
+                Log::warning('Wikimedia Commons API connection failed', [
+                    'attempt' => $attempt,
+                    'error' => $e->getMessage(),
+                ]);
+
+                if ($attempt < 3 && ! app()->runningUnitTests()) {
+                    usleep(400000);
+                }
+            }
+        }
+
+        throw $lastException ?? new ConnectionException('Wikimedia Commons connection failed');
+    }
+
+    protected function commonsHttp(): PendingRequest
+    {
+        $request = Http::withHeaders($this->headers);
+
+        if ($this->prefersIpv4()) {
+            $request = $request->withOptions([
+                'curl' => [
+                    \CURLOPT_IPRESOLVE => \CURL_IPRESOLVE_V4,
+                ],
+            ]);
+        }
+
+        return $request;
+    }
+
+    protected function prefersIpv4(): bool
+    {
+        return file_exists('/.dockerenv') || getenv('DOCKER_CONTAINER') === 'true';
     }
 
     /**
