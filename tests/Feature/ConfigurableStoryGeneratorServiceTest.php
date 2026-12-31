@@ -411,22 +411,110 @@ class ConfigurableStoryGeneratorServiceTest extends TestCase
         $service = new ConfigurableStoryGeneratorService();
         $story = $service->generateStory($photo);
 
-        $storyText = $story['paragraphs'][0] ?? '';
+        $storyText = implode(' ', $story['paragraphs']);
 
         // Should include basic photo information
         $this->assertStringContainsString('This is a photo of', $storyText);
         $this->assertStringContainsString('Richard Northover', $storyText);
+        $this->assertStringContainsString('<ul', $storyText);
+        $this->assertStringContainsString('<li>', $storyText);
 
         // Should include age (8 years old in 1985)
         $this->assertStringContainsString('8 years old', $storyText);
 
         // Should include education at photo date
-        $this->assertStringContainsString('He studied at', $storyText);
+        $this->assertStringContainsString('studied at', $storyText);
         $this->assertStringContainsString('St Saviours School', $storyText);
 
         // Should include residence at photo date
-        $this->assertStringContainsString('He lived in', $storyText);
+        $this->assertStringContainsString('lived in', $storyText);
         $this->assertStringContainsString('London', $storyText);
+        $this->assertStringNotContainsString('He studied at', $story['paragraphs'][0] ?? '');
+    }
+
+    public function test_photo_story_lists_each_person_as_a_bullet(): void
+    {
+        $richard = Span::factory()->create([
+            'name' => 'Richard Northover',
+            'type_id' => 'person',
+            'start_year' => 1976,
+            'start_month' => 2,
+            'start_day' => 13,
+            'metadata' => ['gender' => 'male'],
+        ]);
+        $simon = Span::factory()->create([
+            'name' => 'Simon Northover',
+            'type_id' => 'person',
+            'start_year' => 1978,
+            'start_month' => 8,
+            'start_day' => 15,
+            'metadata' => ['gender' => 'male'],
+        ]);
+        $photo = Span::factory()->create([
+            'name' => 'Brothers',
+            'type_id' => 'thing',
+            'metadata' => ['subtype' => 'photo'],
+            'start_year' => 2006,
+            'start_month' => 6,
+            'start_day' => 25,
+            'end_year' => 2006,
+            'end_month' => 6,
+            'end_day' => 25,
+        ]);
+        Connection::factory()->create([
+            'parent_id' => $photo->id,
+            'child_id' => $simon->id,
+            'type_id' => 'features',
+        ]);
+        Connection::factory()->create([
+            'parent_id' => $photo->id,
+            'child_id' => $richard->id,
+            'type_id' => 'features',
+        ]);
+
+        $bbc = Span::factory()->create([
+            'name' => 'BBC',
+            'type_id' => 'organisation',
+        ]);
+        $role = Span::factory()->create([
+            'name' => 'Web Developer',
+            'type_id' => 'role',
+        ]);
+        $roleSpan = Span::factory()->create([
+            'type_id' => 'connection',
+            'start_year' => 2006,
+            'start_month' => 2,
+            'end_year' => 2015,
+            'end_month' => 9,
+        ]);
+        Connection::factory()->create([
+            'parent_id' => $richard->id,
+            'child_id' => $role->id,
+            'type_id' => 'has_role',
+            'connection_span_id' => $roleSpan->id,
+        ]);
+        Connection::factory()->create([
+            'parent_id' => $roleSpan->id,
+            'child_id' => $bbc->id,
+            'type_id' => 'at_organisation',
+        ]);
+
+        $story = (new ConfigurableStoryGeneratorService())->generateStory($photo->fresh());
+        $storyText = implode(' ', $story['paragraphs']);
+
+        $this->assertStringContainsString('<li>', $storyText);
+        $this->assertSame(2, substr_count($storyText, '<li>'));
+        $this->assertStringContainsString('Richard Northover was 30 years old', $storyText);
+        $this->assertStringContainsString('Simon Northover was 27 years old', $storyText);
+        $this->assertTrue(
+            strpos($story['paragraphs'][0], 'Richard Northover') < strpos($story['paragraphs'][0], 'Simon Northover')
+        );
+        $this->assertTrue(
+            strpos($storyText, 'Richard Northover was 30 years old') < strpos($storyText, 'Simon Northover was 27 years old')
+        );
+        $this->assertStringContainsString('Web Developer', $storyText);
+        $this->assertStringContainsString('BBC', $storyText);
+        $this->assertStringNotContainsString('He was Web Developer', $storyText);
     }
 
     public function test_residence_places_deduplicate_by_city(): void
@@ -826,6 +914,10 @@ class ConfigurableStoryGeneratorServiceTest extends TestCase
         $partner = Span::factory()->create([
             'name' => 'Jim Simpson',
             'type_id' => 'person',
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+            'end_precision' => null,
             'access_level' => 'public',
         ]);
 
@@ -854,11 +946,19 @@ class ConfigurableStoryGeneratorServiceTest extends TestCase
         $pastPartner = Span::factory()->create([
             'name' => 'Alex Past',
             'type_id' => 'person',
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+            'end_precision' => null,
             'access_level' => 'public',
         ]);
         $currentPartner = Span::factory()->create([
             'name' => 'Jim Simpson',
             'type_id' => 'person',
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+            'end_precision' => null,
             'access_level' => 'public',
         ]);
 
@@ -895,7 +995,7 @@ class ConfigurableStoryGeneratorServiceTest extends TestCase
 
         $storyText = $this->storyText($person);
 
-        $this->assertStringContainsString('had a relationship with', $storyText);
+        $this->assertStringContainsString('has had a relationship with', $storyText);
         $this->assertStringContainsString('Alex Past', $storyText);
         $this->assertStringNotContainsString('current relationship', $storyText);
     }

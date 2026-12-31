@@ -541,9 +541,14 @@ class ConfigurableStoryGeneratorService
             $debug['used_fallback'] = true;
         }
 
+        $paragraphs = $this->groupIntoSentences($sentences);
+        if ($span->type_id === 'thing' && ($span->metadata['subtype'] ?? null) === 'photo') {
+            $paragraphs = $this->photoStoryParagraphs($generatedSentences, $sentences);
+        }
+
         return [
             'title' => "The Story of {$span->name}",
-            'paragraphs' => $this->groupIntoSentences($sentences),
+            'paragraphs' => $paragraphs,
             'metadata' => $this->generateMetadata($span),
             'debug' => $debug,
         ];
@@ -921,6 +926,10 @@ class ConfigurableStoryGeneratorService
         // Check for single template
         if (isset($sentenceConfig['single_template'])) {
             if ($this->isSingleData($data)) {
+                if (isset($sentenceConfig['deceased_single_template']) && $this->shouldUseDeceasedTemplate($data, $span)) {
+                    return $sentenceConfig['deceased_single_template'];
+                }
+
                 return $sentenceConfig['single_template'];
             }
             // For roles: count the number of <a> tags to determine single vs multiple
@@ -1208,6 +1217,7 @@ class ConfigurableStoryGeneratorService
             'getPhotoDate' => $this->getPhotoDate($span),
             'getPhotoDatePreposition' => $this->getPhotoDatePreposition($span),
             'getFeaturedSpanAgeAtPhotoDate' => $this->getFeaturedSpanAgeAtPhotoDate($span),
+            'getPhotoPeopleAtPhotoDate' => $this->getPhotoPeopleAtPhotoDate($span),
             'getFeaturedPersonPronoun' => $this->getFeaturedPersonPronoun($span),
             'getRoleAtPhotoDate' => $this->getRoleAtPhotoDate($span),
             'getRoleOrganisationAtPhotoDate' => $this->getRoleOrganisationAtPhotoDate($span),
@@ -2441,6 +2451,32 @@ class ConfigurableStoryGeneratorService
     }
 
     /**
+     * @param  array<string, string>  $generatedSentences
+     * @param  list<string>  $sentences
+     * @return list<string>
+     */
+    protected function photoStoryParagraphs(array $generatedSentences, array $sentences): array
+    {
+        $people = $generatedSentences['photo_people'] ?? null;
+        unset($generatedSentences['photo_people']);
+
+        $intro = array_values(array_filter($generatedSentences));
+        if ($intro === [] && $people === null) {
+            return $this->groupIntoSentences($sentences);
+        }
+
+        $paragraphs = [];
+        if ($intro !== []) {
+            $paragraphs[] = implode(' ', $intro);
+        }
+        if (is_string($people) && $people !== '') {
+            $paragraphs[] = $people;
+        }
+
+        return $paragraphs;
+    }
+
+    /**
      * Generate metadata for the story
      */
     protected function generateMetadata(Span $span): array
@@ -3430,8 +3466,10 @@ class ConfigurableStoryGeneratorService
             return null;
         }
         
-        $featuredSpans = $featuresConnections->map(function ($connection) {
-            return $this->makeSpanLink($connection->child->name, $connection->child);
+        $featuredSpans = Span::sortByAgeOldestFirst(
+            $featuresConnections->pluck('child')->filter()
+        )->map(function (Span $span) {
+            return $this->makeSpanLink($span->name, $span);
         });
         
         // Join multiple spans with commas and "and" for the last one
@@ -3548,6 +3586,207 @@ class ConfigurableStoryGeneratorService
             $lastAge = array_pop($ageDescriptions);
             return implode(', ', $ageDescriptions) . ' and ' . $lastAge;
         }
+    }
+
+    protected function getPhotoPeopleAtPhotoDate(Span $photo): ?string
+    {
+        $people = $photo->connectionsAsSubject()
+            ->where('type_id', 'features')
+            ->whereHas('child', function ($query) {
+                $query->where('type_id', 'person');
+            })
+            ->with(['child'])
+            ->get()
+            ->pluck('child')
+            ->filter()
+            ->unique('id')
+            ->values();
+
+        $people = Span::sortByAgeOldestFirst($people);
+
+        if ($people->isEmpty()) {
+            return null;
+        }
+
+        $items = $people->map(fn (Span $person) => '<li>'.$this->photoPersonBullet($photo, $person).'</li>');
+
+        return '<ul class="mb-0 ps-3">'.$items->implode('').'</ul>';
+    }
+
+    protected function photoPersonBullet(Span $photo, Span $person): string
+    {
+        $parts = [];
+        $name = $this->makeSpanLink($person->name, $person);
+        $age = $this->photoPersonAge($photo, $person);
+
+        if ($age !== null) {
+            $photoDateUrl = $this->formatPhotoDateForUrl($photo);
+            $ageText = $person->name.' was '.$age.' years old';
+            $parts[] = $this->makeSpanLink($ageText, $person, $photoDateUrl).'.';
+        } else {
+            $parts[] = $name.'.';
+        }
+
+        $pronoun = ucfirst($this->getPronoun($person, 'subject'));
+        foreach ($this->photoPersonActivities($photo, $person) as $activity) {
+            $parts[] = $pronoun.' '.$activity.'.';
+        }
+
+        return implode(' ', $parts);
+    }
+
+    protected function photoPersonAge(Span $photo, Span $person): ?int
+    {
+        if (! $person->start_year || ! $photo->start_year) {
+            return null;
+        }
+
+        $photoDate = $this->createDateFromSpan($photo);
+        $birthDate = $this->createDateFromSpan($person);
+        if (! $photoDate || ! $birthDate) {
+            return null;
+        }
+
+        $age = $birthDate->diff($photoDate)->y;
+
+        return ($age >= 0 && $age <= 150) ? $age : null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function photoPersonActivities(Span $photo, Span $person): array
+    {
+        $from = $this->photoBoundDate($photo->start_min);
+        $to = $this->photoBoundDate($photo->start_max);
+        if ((! $from || ! $to) && $photo->exists) {
+            $photo->refresh();
+            $from = $this->photoBoundDate($photo->start_min);
+            $to = $this->photoBoundDate($photo->start_max);
+        }
+        if (! $from || ! $to) {
+            return [];
+        }
+
+        $activities = [];
+        $connections = $person->connectionsAsSubjectWithAccess($this->currentUser)
+            ->whereIn('type_id', ['has_role', 'employment', 'education', 'membership', 'residence'])
+            ->with(['child', 'connectionSpan'])
+            ->get();
+
+        foreach ($connections as $connection) {
+            $activity = $this->photoActivityPhrase($connection, $from, $to);
+            if ($activity) {
+                $activities[] = $activity;
+            }
+        }
+
+        $relationships = Connection::query()
+            ->where('type_id', 'relationship')
+            ->where(function ($query) use ($person) {
+                $query->where('parent_id', $person->id)->orWhere('child_id', $person->id);
+            })
+            ->with(['parent', 'child', 'connectionSpan'])
+            ->get();
+
+        foreach ($relationships as $connection) {
+            $other = $connection->parent_id === $person->id ? $connection->child : $connection->parent;
+            if (! $other || ! $other->isAccessibleBy($this->currentUser)) {
+                continue;
+            }
+            if ($connection->connectionSpan && ! $connection->connectionSpan->isAccessibleBy($this->currentUser)) {
+                continue;
+            }
+
+            $overlap = $this->photoConnectionOverlap($connection->connectionSpan, $from, $to);
+            if (! $overlap) {
+                continue;
+            }
+
+            $phrase = 'was in a relationship with '.$this->makeSpanLink($other->name, $other);
+            $activities[] = $overlap === 'possibly' ? 'possibly '.$phrase : $phrase;
+        }
+
+        return $activities;
+    }
+
+    protected function photoActivityPhrase(Connection $connection, Carbon $from, Carbon $to): ?string
+    {
+        if (! $connection->child || ! $connection->connectionSpan) {
+            return null;
+        }
+
+        $overlap = $this->photoConnectionOverlap($connection->connectionSpan, $from, $to);
+        if (! $overlap) {
+            return null;
+        }
+
+        $named = $this->makeSpanLink($connection->child->name, $connection->child);
+        $phrase = match ($connection->type_id) {
+            'has_role' => $this->photoRolePhrase($connection, $named),
+            'employment' => 'worked at '.$named,
+            'education' => 'studied at '.$named,
+            'membership' => 'was a member of '.$named,
+            'residence' => 'lived in '.$named,
+            default => null,
+        };
+
+        if (! $phrase) {
+            return null;
+        }
+
+        return $overlap === 'possibly' ? 'possibly '.$phrase : $phrase;
+    }
+
+    protected function photoRolePhrase(Connection $connection, string $namedRole): string
+    {
+        $atOrg = Connection::query()
+            ->where('type_id', 'at_organisation')
+            ->where('parent_id', $connection->connectionSpan->id)
+            ->with('child')
+            ->first();
+
+        if ($atOrg?->child && $atOrg->child->isAccessibleBy($this->currentUser)) {
+            return 'was '.$namedRole.' at '.$this->makeSpanLink($atOrg->child->name, $atOrg->child);
+        }
+
+        return 'was '.$namedRole;
+    }
+
+    protected function photoConnectionOverlap(?Span $connectionSpan, Carbon $from, Carbon $to): ?string
+    {
+        if (! $connectionSpan) {
+            return null;
+        }
+
+        $startMin = $this->photoBoundDate($connectionSpan->start_min);
+        $startMax = $this->photoBoundDate($connectionSpan->start_max);
+        $endMin = $this->photoBoundDate($connectionSpan->end_min, true);
+        $endMax = $this->photoBoundDate($connectionSpan->end_max, true) ?? Carbon::parse('9999-12-31');
+
+        if (! $startMin || $startMin->gt($to) || $endMax->lt($from)) {
+            return null;
+        }
+
+        $definitely = $startMax
+            && $startMax->lte($from)
+            && ($endMin === null || $endMin->gte($to));
+
+        return $definitely ? 'definitely' : 'possibly';
+    }
+
+    protected function photoBoundDate(mixed $value, bool $allowInfinity = false): ?Carbon
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $value = (string) $value;
+        if ($value === 'infinity' || $value === '-infinity') {
+            return null;
+        }
+
+        return Carbon::parse($value)->startOfDay();
     }
 
     // Photo condition methods

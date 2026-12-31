@@ -58,7 +58,11 @@
                             return 'href="' . $cleanUrl . '"';
                         }, $paragraph);
                     @endphp
-                    <p class="mb-4">{!! $cleanParagraph !!}</p>
+                    @if(str_starts_with(ltrim($cleanParagraph), '<ul'))
+                        {!! $cleanParagraph !!}
+                    @else
+                        <p class="mb-4">{!! $cleanParagraph !!}</p>
+                    @endif
                 @endforeach
             </div>
             

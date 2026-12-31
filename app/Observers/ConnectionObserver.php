@@ -6,6 +6,7 @@ use App\Jobs\WarmPublicSpanPagesJob;
 use App\Models\Connection;
 use App\Services\Lifespan\EpistemicRevisionRecorder;
 use App\Services\PublicSpanCache;
+use App\Services\RelationshipConnectionEndDateService;
 use Illuminate\Support\Facades\Log;
 
 class ConnectionObserver
@@ -21,6 +22,11 @@ class ConnectionObserver
     public function created(Connection $connection): void
     {
         $this->epistemicRevisionRecorder->recordConnectionIfChanged($connection);
+
+        if ($connection->type_id === 'relationship') {
+            app(RelationshipConnectionEndDateService::class)->endConnectionIfNeeded($connection);
+        }
+
         $this->invalidateAndRewarmAffectedSpans($connection);
     }
 

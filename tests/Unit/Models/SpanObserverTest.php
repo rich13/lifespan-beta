@@ -172,7 +172,7 @@ class SpanObserverTest extends TestCase
     }
 
     /** @test */
-    public function it_does_not_sync_non_family_connections()
+    public function it_ends_relationship_connections_on_death_without_changing_the_start_date()
     {
         // Create two people
         $person1 = Span::create([
@@ -220,8 +220,8 @@ class SpanObserverTest extends TestCase
         // Refresh the connection span
         $connectionSpan->refresh();
 
-        // The connection should NOT be updated since it's not a family connection
+        // Relationship start dates stay as recorded, but the connection ends on death
         $this->assertEquals(2000, $connectionSpan->start_year);
-        $this->assertNull($connectionSpan->end_year);
+        $this->assertEquals(2020, $connectionSpan->end_year);
     }
 } 

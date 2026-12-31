@@ -6,6 +6,7 @@ use App\Jobs\WarmPublicSpanPagesJob;
 use App\Models\Span;
 use App\Services\Lifespan\EpistemicRevisionRecorder;
 use App\Services\PublicSpanCache;
+use App\Services\RelationshipConnectionEndDateService;
 use App\Services\SlackNotificationService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -104,6 +105,13 @@ class SpanObserver
             $this->endFamilyConnectionsOnDeath($span);
             // Clear family caches only when death date changes
             $this->clearFamilyCaches($span);
+        }
+
+        // End relationship connections when a person dies, without changing start dates
+        if ($span->type_id === 'person' && $span->end_year && (
+            $span->wasChanged('end_year') || $span->wasChanged('end_month') || $span->wasChanged('end_day')
+        )) {
+            app(RelationshipConnectionEndDateService::class)->endConnectionsForPerson($span);
         }
         
         // Sync family connection dates when birth/death dates change

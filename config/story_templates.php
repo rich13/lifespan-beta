@@ -98,6 +98,8 @@ return [
             'relationships' => [
                 'template' => '{subject} {has_verb} had relationships with {count} people.',
                 'single_template' => '{subject} {has_verb} had a relationship with {partner}.',
+                'deceased_template' => '{subject} had relationships with {count} people.',
+                'deceased_single_template' => '{subject} had a relationship with {partner}.',
                 'data_methods' => [
                     'subject' => 'getPronoun',
                     'has_verb' => 'getHasVerb',
@@ -301,7 +303,7 @@ return [
         ],
     ],
     'thing_photo' => [
-        'story_template' => '{photo_subject}{photo_date}{photo_age}{photo_role}{photo_membership}{photo_residence}{photo_education}{photo_employment}',
+        'story_template' => '{photo_subject}{photo_date}{photo_people}',
         'sentences' => [
             'photo_subject' => [
                 'template' => 'This is a photo of {featured_span}.',
@@ -317,6 +319,13 @@ return [
                     'photo_date' => 'getPhotoDate',
                 ],
                 'condition' => 'hasPhotoDate',
+            ],
+            'photo_people' => [
+                'template' => '{people}',
+                'data_methods' => [
+                    'people' => 'getPhotoPeopleAtPhotoDate',
+                ],
+                'condition' => 'hasFeaturedSpan',
             ],
             'photo_age' => [
                 'template' => 'At the time, {age}.',

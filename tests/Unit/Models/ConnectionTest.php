@@ -99,8 +99,22 @@ class ConnectionTest extends TestCase
 
     public function test_dated_predicate_keeps_present_tense_when_the_connection_is_ongoing(): void
     {
-        $person = Span::factory()->create(['type_id' => 'person', 'name' => 'Richard']);
-        $partner = Span::factory()->create(['type_id' => 'person', 'name' => 'Jenny']);
+        $person = Span::factory()->create([
+            'type_id' => 'person',
+            'name' => 'Richard',
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+            'end_precision' => null,
+        ]);
+        $partner = Span::factory()->create([
+            'type_id' => 'person',
+            'name' => 'Jenny',
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
+            'end_precision' => null,
+        ]);
         $connectionSpan = Span::factory()->create([
             'type_id' => 'connection',
             'start_year' => 2000,
