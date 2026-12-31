@@ -48,7 +48,11 @@
                     @if(!empty($story['paragraphs']))
                         <div class="story-content">
                             @foreach($story['paragraphs'] as $paragraph)
-                                <p class="lead mb-4">{!! $paragraph !!}</p>
+                                @if(str_starts_with(ltrim($paragraph), '<ul'))
+                                    {!! $paragraph !!}
+                                @else
+                                    <p class="lead mb-4">{!! $paragraph !!}</p>
+                                @endif
                             @endforeach
                         </div>
                     @else
