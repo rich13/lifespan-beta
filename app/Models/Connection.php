@@ -178,6 +178,31 @@ class Connection extends Model
     }
 
     /**
+     * People are members of bands. Refuse a new employment connection to a band.
+     * An existing mistaken pair can stay as it is.
+     */
+    public function assertAllowedSpanPair(): void
+    {
+        if ($this->type_id !== 'employment' || !$this->parent_id || !$this->child_id) {
+            return;
+        }
+
+        if ($this->exists && !$this->isDirty(['parent_id', 'child_id', 'type_id'])) {
+            return;
+        }
+
+        $parent = Span::find($this->parent_id);
+        $child = Span::find($this->child_id);
+        if (!$parent || !$child) {
+            return;
+        }
+
+        if ($child->type_id === 'band') {
+            throw new \InvalidArgumentException($parent->name . ' cannot be employed by ' . $child->name . ': people are members of bands.');
+        }
+    }
+
+    /**
      * Validate that the connection_span_id references a span of type 'connection'
      */
     protected static function boot()
@@ -192,6 +217,8 @@ class Connection extends Model
                     throw new \InvalidArgumentException('connection_span_id must reference a span with type=connection');
                 }
             }
+
+            $connection->assertAllowedSpanPair();
         });
 
         // Clear timeline caches when connections are created, updated, or deleted

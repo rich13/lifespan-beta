@@ -396,18 +396,27 @@ class ConnectionType extends Model
             ->with(['type', 'parent', 'child'])
             ->get();
 
+        $before = self::spanBeforeUpdate($span);
+
         foreach ($connections as $connection) {
             $type = $connection->type;
             if (!$type instanceof self) {
                 continue;
             }
 
-            $direction = $connection->parent_id === $span->id ? 'parent' : 'child';
-            if ($type->allowsSpan($span, $direction)) {
+            $parent = $connection->parent_id === $span->id ? $span : $connection->parent;
+            $child = $connection->child_id === $span->id ? $span : $connection->child;
+            if ($parent && $child && $type->allowsConnection($parent, $child)) {
                 continue;
             }
 
-            $other = $direction === 'parent' ? $connection->child : $connection->parent;
+            $beforeParent = $connection->parent_id === $span->id ? $before : $connection->parent;
+            $beforeChild = $connection->child_id === $span->id ? $before : $connection->child;
+            if ($beforeParent && $beforeChild && !$type->allowsConnection($beforeParent, $beforeChild)) {
+                continue;
+            }
+
+            $other = $connection->parent_id === $span->id ? $connection->child : $connection->parent;
             $otherName = $other?->name ?? 'another span';
 
             throw ValidationException::withMessages([
@@ -415,6 +424,15 @@ class ConnectionType extends Model
                     . $type->type . ' connection with ' . $otherName . '.',
             ]);
         }
+    }
+
+    private static function spanBeforeUpdate(Span $span): Span
+    {
+        $before = clone $span;
+        $before->type_id = $span->getOriginal('type_id');
+        $before->metadata = $span->getOriginal('metadata');
+
+        return $before;
     }
 
     /**
