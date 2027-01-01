@@ -4,22 +4,41 @@ namespace App\Services;
 
 use App\Helpers\DateHelper;
 use App\Models\Connection;
+use App\Models\Moment;
 use App\Models\StoredEcho;
 use App\Models\Span;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class EchoService
 {
+    public const LISTEN_FAMILY = 'family';
+
+    public const LISTEN_PERSONAL = 'personal';
+
+    public const LISTEN_PUBLIC = 'public';
+
+    public const LISTEN_LINKED = 'linked';
+
+    public const LISTEN_CURRENT = 'current';
+
+    public function __construct(
+        private MomentRebuildService $moments,
+        private EchoCollectionService $echoCollection,
+    ) {
+    }
+
     /** @var array<string, Collection<int, array<string, mixed>>> */
     private array $listenCache = [];
 
     /** @var array<string, Collection<int, Span>> */
     private array $familyCircleCache = [];
+
+    /** @var array<string, Collection<int, Span>> */
+    private array $personalCircleCache = [];
 
     /** @var array<string, Collection<string, Collection<int, Span>>> */
     private array $familyRelationshipCache = [];
@@ -77,17 +96,20 @@ class EchoService
 
     public const PLACE_QUESTION_LIMIT = 4;
 
+    public const PERSON_ECHO_LIMIT = 5;
+
     /**
      * Echoes in the circle around $standingAt, as heard by $viewer on $date.
      *
      * @return Collection<int, array<string, mixed>>
      */
-    public function listen(?User $viewer, Span $standingAt, Carbon $date): Collection
+    public function listen(?User $viewer, Span $standingAt, Carbon $date, string $listen = self::LISTEN_FAMILY): Collection
     {
-        $key = 'listen|'.($viewer?->id ?? 'guest').'|'.$standingAt->id.'|'.$date->toDateString();
+        $listen = $this->normaliseListen($listen);
+        $key = 'listen|'.$listen.'|'.($viewer?->id ?? 'guest').'|'.$standingAt->id.'|'.$date->toDateString();
 
         return $this->listenCache[$key] ??= $this->decorateEchoes(
-            $this->rawListen($viewer, $standingAt, $date),
+            $this->rawListen($viewer, $standingAt, $date, $listen),
             $viewer,
             $date
         );
@@ -96,19 +118,38 @@ class EchoService
     /**
      * @return Collection<int, array<string, mixed>>
      */
-    private function rawListen(?User $viewer, Span $standingAt, Carbon $date): Collection
+    private function rawListen(?User $viewer, Span $standingAt, Carbon $date, string $listen = self::LISTEN_FAMILY): Collection
     {
-        $key = 'raw-listen|'.($viewer?->id ?? 'guest').'|'.$standingAt->id.'|'.$date->toDateString();
+        $listen = $this->normaliseListen($listen);
+        $key = 'raw-listen|'.$listen.'|'.($viewer?->id ?? 'guest').'|'.$standingAt->id.'|'.$date->toDateString();
+        if (isset($this->listenCache[$key])) {
+            return $this->listenCache[$key];
+        }
 
-        $circle = $this->circle($standingAt);
+        if ($listen === self::LISTEN_PUBLIC && $viewer) {
+            return $this->listenCache[$key] = $this->publicEchoes($viewer, $standingAt, $date);
+        }
 
-        return $this->listenCache[$key] ??= $this->listenAmong(
+        $circle = $listen === self::LISTEN_PERSONAL
+            ? $this->personalListenCircle($standingAt)
+            : $this->circle($standingAt);
+        $echoes = $this->listenAmong(
             $viewer,
             $standingAt,
             $date,
             $circle,
-            $this->cachedEventsFor($standingAt, $circle)
+            $this->cachedEventsFor($standingAt, $circle),
+            null,
+            $listen === self::LISTEN_PERSONAL
         );
+
+        if ($listen === self::LISTEN_CURRENT) {
+            $echoes = $echoes->concat($this->culturalEchoes($viewer, $standingAt, $date));
+        }
+
+        return $this->listenCache[$key] = $echoes
+            ->unique(fn (array $echo) => $this->identityKey($echo))
+            ->values();
     }
 
     /**
@@ -184,7 +225,8 @@ class EchoService
         Carbon $date,
         Collection $circle,
         ?Collection $events = null,
-        ?Span $onlyInvolving = null
+        ?Span $onlyInvolving = null,
+        bool $standingAtOnly = false
     ): Collection {
         $people = Span::query()
             ->whereIn('id', $circle->pluck('id'))
@@ -232,7 +274,7 @@ class EchoService
                     continue;
                 }
 
-                if (! $this->isAlive($now)) {
+                if ($standingAtOnly && $now->id !== $standingAt->id && $then->id !== $standingAt->id) {
                     continue;
                 }
 
@@ -249,6 +291,10 @@ class EchoService
 
                 if ($echoMin->gt($echoMax)) {
                     [$echoMin, $echoMax] = [$echoMax, $echoMin];
+                }
+
+                if (! $this->echoFallsWithinLife($now, $echoMin, $echoMax)) {
+                    continue;
                 }
 
                 $echoDate = $this->midpoint($echoMin, $echoMax);
@@ -314,7 +360,9 @@ class EchoService
         $echo['sentence_parts'] = $this->sentenceParts($echo, $viewer, $date);
         $echo['sentence'] = $this->partsToText($echo['sentence_parts']);
         $echo['age_label'] = $this->ageLabel($echo, $viewer);
-        $echo['then_age_label'] = $this->personAgeLabel($echo['then'], $echo['event_min'], $echo['event_max']);
+        $echo['then_age_label'] = $echo['then']->type_id !== 'person'
+            ? null
+            : $this->personAgeLabel($echo['then'], $echo['event_min'], $echo['event_max']);
         $echo['now_age_label'] = $this->personAgeLabel($echo['now'], $echo['echo_min'], $echo['echo_max']);
         $echo['event_date_label'] = $this->formatRange($echo['event_min'], $echo['event_max'], $echo['approximate']);
         $echo['echo_date_label'] = $this->formatRange($echo['echo_min'], $echo['echo_max'], $echo['approximate']);
@@ -344,9 +392,16 @@ class EchoService
      *
      * @return Collection<int, Span>
      */
-    public function pagePeople(Span $standingAt): Collection
+    public function pagePeople(Span $standingAt, string $listen = self::LISTEN_FAMILY): Collection
     {
-        return $this->familyCircle($standingAt)
+        $listen = $this->normaliseListen($listen);
+        $people = match ($listen) {
+            self::LISTEN_PERSONAL => $this->personalListenCircle($standingAt),
+            self::LISTEN_PUBLIC => collect([$standingAt]),
+            default => $this->familyCircle($standingAt),
+        };
+
+        return $people
             ->filter(fn (Span $person) => (bool) $person->start_min)
             ->sortBy(fn (Span $person) => ($person->id === $standingAt->id ? '0' : '1').mb_strtolower($person->name))
             ->values();
@@ -357,40 +412,63 @@ class EchoService
      *
      * @return Collection<int, array<string, mixed>>
      */
-    public function pageSlice(User $viewer, Span $standingAt, Carbon $date, Span $person): Collection
+    public function pageSlice(User $viewer, Span $standingAt, Carbon $date, Span $person, string $listen = self::LISTEN_FAMILY): Collection
     {
         return $this->decorateEchoes(
-            $this->rememberMany($this->rawSlice($viewer, $standingAt, $date, $person)),
+            $this->rememberMany($this->rawSlice($viewer, $standingAt, $date, $person, $listen)),
             $viewer,
             $date
         );
     }
 
     /**
-     * The slice the page actually shows: the current window, plus the nearest later and earlier echoes.
+     * The slice the page actually shows: up to five ranked echoes for each person,
+     * including later and earlier dates.
      *
      * @return Collection<int, array<string, mixed>>
      */
-    public function displaySlice(User $viewer, Span $standingAt, Carbon $date, Span $person): Collection
+    public function displaySlice(User $viewer, Span $standingAt, Carbon $date, Span $person, string $listen = self::LISTEN_FAMILY): Collection
     {
+        $listen = $this->normaliseListen($listen);
+        $echoes = $this->rawSlice($viewer, $standingAt, $date, $person, $listen);
+        if ($listen === self::LISTEN_PUBLIC) {
+            $echoes = $this->focusPublicEchoes($echoes, $date, $standingAt);
+        } else {
+            $echoes = $this->focusSliceEchoes($echoes, $date, $standingAt, $person);
+        }
+
         return $this->decorateEchoes(
-            $this->rememberMany($this->visibleSliceEchoes($this->rawSlice($viewer, $standingAt, $date, $person))),
+            $this->rememberMany($echoes),
             $viewer,
             $date
-        );
+        )->sortBy(fn (array $echo) => $echo['echo_date']->timestamp)->values();
     }
 
     /**
      * @return Collection<int, array<string, mixed>>
      */
-    private function rawSlice(User $viewer, Span $standingAt, Carbon $date, Span $person): Collection
+    private function rawSlice(User $viewer, Span $standingAt, Carbon $date, Span $person, string $listen = self::LISTEN_FAMILY): Collection
     {
-        $key = 'raw-slice|'.$viewer->id.'|'.$standingAt->id.'|'.$person->id.'|'.$date->toDateString();
+        $listen = $this->normaliseListen($listen);
+        $key = 'raw-slice|'.$listen.'|'.$viewer->id.'|'.$standingAt->id.'|'.$person->id.'|'.$date->toDateString();
         if (isset($this->listenCache[$key])) {
             return $this->listenCache[$key];
         }
 
-        $circle = $this->circle($standingAt);
+        if ($listen === self::LISTEN_PUBLIC) {
+            $echoes = $this->publicEchoes($viewer, $standingAt, $date);
+            if ($person->id !== $standingAt->id) {
+                $echoes = $echoes->filter(
+                    fn (array $echo) => $echo['now']->id === $person->id || $echo['then']->id === $person->id
+                )->values();
+            }
+
+            return $this->listenCache[$key] = $echoes;
+        }
+
+        $circle = $listen === self::LISTEN_PERSONAL
+            ? $this->personalListenCircle($standingAt)
+            : $this->circle($standingAt);
         if (! $circle->contains(fn (Span $member) => $member->id === $person->id)) {
             return $this->listenCache[$key] = collect();
         }
@@ -401,10 +479,11 @@ class EchoService
             $date,
             $circle,
             $this->cachedEventsFor($standingAt, $circle),
-            $person
+            $person,
+            $listen === self::LISTEN_PERSONAL
         );
 
-        if ($person->id === $standingAt->id) {
+        if ($person->id === $standingAt->id && $listen === self::LISTEN_CURRENT) {
             $echoes = $echoes->concat($this->culturalEchoes($viewer, $standingAt, $date));
         }
 
@@ -414,26 +493,40 @@ class EchoService
     }
 
     /**
+     * Keep up to five ranked echoes for the person this slice is listening to.
+     *
      * @param  Collection<int, array<string, mixed>>  $echoes
      * @return Collection<int, array<string, mixed>>
      */
-    private function visibleSliceEchoes(Collection $echoes): Collection
+    private function focusSliceEchoes(Collection $echoes, Carbon $date, Span $standingAt, Span $person): Collection
     {
-        $window = $echoes->filter(fn (array $echo) => in_array($echo['group'], ['now', 'coming_up', 'just_gone'], true));
-        $later = $echoes
-            ->where('group', 'later')
-            ->sortBy(fn (array $echo) => $echo['echo_date']->timestamp)
-            ->take(1);
-        $earlier = $echoes
-            ->where('group', 'earlier')
-            ->sortByDesc(fn (array $echo) => $echo['echo_date']->timestamp)
-            ->take(1);
+        if ($person->id !== $standingAt->id) {
+            return $echoes
+                ->sortBy(fn (array $echo) => $this->echoSortKey($echo, $date, $standingAt))
+                ->take(self::PERSON_ECHO_LIMIT)
+                ->values();
+        }
 
-        return $window
-            ->concat($later)
-            ->concat($earlier)
-            ->unique(fn (array $echo) => $this->identityKey($echo))
-            ->values();
+        $kept = collect();
+        $counts = [];
+        foreach ($echoes->sortBy(fn (array $echo) => $this->echoSortKey($echo, $date, $standingAt)) as $echo) {
+            $ids = collect([$echo['now']->id, $echo['then']->id])
+                ->reject(fn (string $id) => $id === $standingAt->id)
+                ->unique()
+                ->values();
+            if ($ids->isEmpty()) {
+                continue;
+            }
+            if (! $ids->contains(fn (string $id) => ($counts[$id] ?? 0) < self::PERSON_ECHO_LIMIT)) {
+                continue;
+            }
+            $kept->push($echo);
+            foreach ($ids as $id) {
+                $counts[$id] = ($counts[$id] ?? 0) + 1;
+            }
+        }
+
+        return $kept->values();
     }
 
     /**
@@ -465,16 +558,18 @@ class EchoService
     {
         if (($echo['group'] ?? '') === 'now') {
             return '0-'.sprintf(
-                '%d-%d-%010d',
+                '%d-%03d-%d-%010d',
                 $this->echoPriority($echo, $standingAt),
+                999 - $this->echoWeight($echo, $standingAt),
                 $echo['involves_standing_at'] ? 0 : 1,
                 abs($echo['echo_date']->diffInDays($date))
             );
         }
 
         return sprintf(
-            '%d-%d-%010d',
+            '%d-%03d-%d-%010d',
             $echo['involves_standing_at'] ? 0 : 1,
+            999 - $this->echoWeight($echo, $standingAt),
             ($echo['group'] ?? '') === 'coming_up' ? 0 : 1,
             abs($echo['echo_date']->diffInDays($date))
         );
@@ -494,12 +589,15 @@ class EchoService
      *     questions: Collection<int, array<string, mixed>>
      * }
      */
-    public function page(?User $viewer, Span $standingAt, Carbon $date): array
+    public function page(?User $viewer, Span $standingAt, Carbon $date, string $listen = self::LISTEN_FAMILY): array
     {
+        $listen = $this->normaliseListen($listen);
         $echoes = $this->rememberMany(
-            $this->rawListen($viewer, $standingAt, $date)
-                ->concat($this->culturalEchoes($viewer, $standingAt, $date))
+            $this->rawListen($viewer, $standingAt, $date, $listen)
         );
+        if ($listen === self::LISTEN_PUBLIC) {
+            $echoes = $this->focusPublicEchoes($echoes, $date, $standingAt);
+        }
         $now = $this->presentGroup($echoes, 'now', $date, $standingAt);
         $comingUp = $this->presentGroup($echoes, 'coming_up', $date, $standingAt);
         $justGone = $this->presentGroup($echoes, 'just_gone', $date, $standingAt);
@@ -509,16 +607,19 @@ class EchoService
             ->unique(fn (array $echo) => $echo['identity_key'] ?? $this->identityKey($echo))
             ->filter(fn (array $echo) => in_array($echo['group'], ['later', 'earlier'], true))
             ->values();
-        $displayed = $now->concat($comingUp)->concat($justGone)->concat($familyFurther)
+        $further = in_array($listen, [self::LISTEN_FAMILY, self::LISTEN_PERSONAL, self::LISTEN_PUBLIC], true)
+            ? $echoes->filter(fn (array $echo) => in_array($echo['group'], ['later', 'earlier'], true))->values()
+            : $familyFurther;
+        $displayed = $now->concat($comingUp)->concat($justGone)->concat($further)
             ->unique(fn (array $echo) => $echo['identity_key'] ?? $this->identityKey($echo))
             ->values();
         $byFamily = $this->appendUngroupedDisplayedEchoes($byFamily, $displayed);
         $byPerson = $this->groupByPerson($displayed, $date, $standingAt);
-        $later = $familyFurther
+        $later = $further
             ->where('group', 'later')
             ->sortBy(fn (array $echo) => $echo['echo_date']->timestamp)
             ->values();
-        $earlier = $familyFurther
+        $earlier = $further
             ->where('group', 'earlier')
             ->sortByDesc(fn (array $echo) => $echo['echo_date']->timestamp)
             ->values();
@@ -551,7 +652,7 @@ class EchoService
             'by_person' => $this->decorateEchoGroups($byPerson, $viewer, $date),
             'by_family' => $this->decorateEchoGroups($byFamily, $viewer, $date),
             'concurrent' => $concurrent,
-            'questions' => $this->questions($viewer, $standingAt),
+            'questions' => $this->questions($viewer, $standingAt, self::QUESTION_LIMIT, $listen),
         ];
     }
 
@@ -589,7 +690,7 @@ class EchoService
      */
     private function displayedEchoes(User $viewer, Span $standingAt, Carbon $date): Collection
     {
-        $page = $this->page($viewer, $standingAt, $date);
+        $page = $this->page($viewer, $standingAt, $date, self::LISTEN_CURRENT);
 
         return collect()
             ->concat($page['now'])
@@ -676,6 +777,7 @@ class EchoService
                 'just_gone' => collect(),
                 'later' => collect(),
                 'earlier' => collect(),
+                'sections' => collect(),
                 'concurrent' => collect(),
                 'questions' => collect(),
             ];
@@ -715,16 +817,94 @@ class EchoService
             $hero = $this->decorateEcho($hero, $viewer, $date);
         }
 
+        $nowEchoes = $this->decorateEchoes($now, $viewer, $date);
+        $comingUpEchoes = $this->decorateEchoes($comingUp, $viewer, $date);
+        $justGoneEchoes = $this->decorateEchoes($justGone, $viewer, $date);
+        $laterEchoes = $this->decorateEchoes($later, $viewer, $date);
+        $earlierEchoes = $this->decorateEchoes($earlier, $viewer, $date);
+        $listed = collect();
+        if ($hero) {
+            $listed->push($hero);
+        }
+        $listed = $listed
+            ->concat($nowEchoes)
+            ->concat($comingUpEchoes)
+            ->concat($justGoneEchoes)
+            ->concat($laterEchoes)
+            ->concat($earlierEchoes)
+            ->unique(fn (array $echo) => $echo['identity_key'] ?? $this->identityKey($echo))
+            ->values();
+
         return [
             'hero' => $hero,
-            'now' => $this->decorateEchoes($now, $viewer, $date),
-            'coming_up' => $this->decorateEchoes($comingUp, $viewer, $date),
-            'just_gone' => $this->decorateEchoes($justGone, $viewer, $date),
-            'later' => $this->decorateEchoes($later, $viewer, $date),
-            'earlier' => $this->decorateEchoes($earlier, $viewer, $date),
+            'now' => $nowEchoes,
+            'coming_up' => $comingUpEchoes,
+            'just_gone' => $justGoneEchoes,
+            'later' => $laterEchoes,
+            'earlier' => $earlierEchoes,
+            'sections' => $this->spanEchoSections($listed, $date),
             'concurrent' => $concurrent,
             'questions' => $this->spanQuestions($viewer, $standingAt),
         ];
+    }
+
+    /**
+     * Span Echoes page: past and future, then a card for each moment type.
+     *
+     * @param  Collection<int, array<string, mixed>>  $echoes
+     * @return Collection<int, array{title: string, cards: Collection<int, array{title: string, items: Collection<int, array<string, mixed>>}>}>
+     */
+    public function spanEchoSections(Collection $echoes, Carbon $date): Collection
+    {
+        $day = $date->copy()->startOfDay();
+        $past = $echoes
+            ->filter(fn (array $echo) => $echo['echo_date']->copy()->startOfDay()->lt($day))
+            ->values();
+        $future = $echoes
+            ->filter(fn (array $echo) => $echo['echo_date']->copy()->startOfDay()->gte($day))
+            ->values();
+
+        return collect([
+            ['title' => 'Past', 'cards' => $this->spanEchoTypeCards($past)],
+            ['title' => 'Future', 'cards' => $this->spanEchoTypeCards($future)],
+        ])->filter(fn (array $section) => $section['cards']->isNotEmpty())->values();
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $echoes
+     * @return Collection<int, array{title: string, items: Collection<int, array<string, mixed>>}>
+     */
+    private function spanEchoTypeCards(Collection $echoes): Collection
+    {
+        $order = [
+            'family' => 'Births',
+            'residence' => 'Places',
+            'education' => 'Education',
+            'employment' => 'Work',
+            'has_role' => 'Roles',
+            'membership' => 'Memberships',
+            'relationship' => 'Relationships',
+            'travel' => 'Travel',
+            'created' => 'Works',
+            'band_created' => 'Works',
+            'features' => 'Appearances',
+            'ownership' => 'Belongings',
+            'participation' => 'Taking part',
+            'death' => 'Deaths',
+        ];
+
+        return $echoes
+            ->groupBy(fn (array $echo) => $order[$echo['relation'] ?? ''] ?? 'Other')
+            ->map(fn (Collection $items, string $title) => [
+                'title' => $title,
+                'items' => $items->sortBy(fn (array $echo) => $echo['echo_date']->timestamp)->values(),
+            ])
+            ->sortBy(function (array $card) use ($order) {
+                $position = array_search($card['title'], array_values(array_unique($order)), true);
+
+                return $position === false ? 99 : $position;
+            })
+            ->values();
     }
 
     /**
@@ -740,8 +920,28 @@ class EchoService
             return null;
         }
 
+        $this->moments->ensurePeople(collect([$now, $then]));
+
         $echo = $this->listenAmong($viewer, $now, $date, collect([$now, $then]))
             ->first(fn (array $item) => $this->identityKey($item) === $stored->identity_key);
+
+        if (! $echo && $viewer?->personalSpan) {
+            $you = $viewer->personalSpan;
+            $echo = $this->listenAmong(
+                $viewer,
+                $you,
+                $date,
+                $this->personalListenCircle($you),
+                null,
+                null,
+                true
+            )->first(fn (array $item) => $this->identityKey($item) === $stored->identity_key);
+        }
+
+        if (! $echo && $viewer?->personalSpan) {
+            $echo = $this->publicEchoes($viewer, $viewer->personalSpan, $date)
+                ->first(fn (array $item) => $this->identityKey($item) === $stored->identity_key);
+        }
 
         if (! $echo && $viewer?->personalSpan) {
             $echo = $this->culturalEchoes($viewer, $viewer->personalSpan, $date)
@@ -863,6 +1063,43 @@ class EchoService
     }
 
     /**
+     * You, plus friends and band members who are not already in the family circle.
+     *
+     * @return Collection<int, Span>
+     */
+    public function personalListenCircle(Span $standingAt): Collection
+    {
+        return collect([$standingAt])
+            ->merge($this->personalCircle($standingAt))
+            ->filter(fn ($span) => $span instanceof Span && $span->type_id === 'person')
+            ->unique('id')
+            ->values();
+    }
+
+    /**
+     * Friends and band members, excluding family and relationships.
+     *
+     * @return Collection<int, Span>
+     */
+    public function personalCircle(Span $standingAt): Collection
+    {
+        if (isset($this->personalCircleCache[$standingAt->id])) {
+            return $this->personalCircleCache[$standingAt->id];
+        }
+
+        $familyIds = $this->familyCircle($standingAt)->pluck('id');
+        $people = collect()
+            ->merge($this->friendsOf($standingAt))
+            ->merge($this->bandMembersOf($standingAt));
+
+        return $this->personalCircleCache[$standingAt->id] = $people
+            ->filter(fn ($span) => $span instanceof Span && $span->type_id === 'person')
+            ->reject(fn (Span $span) => $familyIds->contains($span->id) || $span->id === $standingAt->id)
+            ->unique('id')
+            ->values();
+    }
+
+    /**
      * Family-page relationship groups, in the same order as the family card.
      *
      * @return Collection<string, Collection<int, Span>>
@@ -911,6 +1148,10 @@ class EchoService
      */
     public function concurrentEvents(?User $viewer, array $hero): Collection
     {
+        if (($hero['then']->type_id ?? null) !== 'person') {
+            return collect();
+        }
+
         $from = $hero['event_min']->toDateString();
         $to = $hero['event_max']->toDateString();
 
@@ -970,13 +1211,16 @@ class EchoService
      *
      * @return Collection<int, array{question: string, span: Span, edge: string, can_answer: bool, start_year: ?int, start_month: ?int, start_day: ?int}>
      */
-    public function questions(?User $viewer, Span $standingAt, int $limit = self::QUESTION_LIMIT): Collection
+    public function questions(?User $viewer, Span $standingAt, int $limit = self::QUESTION_LIMIT, ?string $listen = null): Collection
     {
         $candidates = collect();
         $seen = [];
         $you = $viewer?->personalSpan;
         $aboutViewer = $this->questionsAreAboutViewer($you, $standingAt);
-        $people = $this->questionPeople($viewer, $standingAt);
+        $listen = $listen !== null ? $this->normaliseListen($listen) : null;
+        $people = $listen !== null && $aboutViewer
+            ? $this->questionPeopleForListen($viewer, $standingAt, $listen)
+            : $this->questionPeople($viewer, $standingAt);
 
         $this->pushStandingQuestion($candidates, $seen, $viewer, $standingAt);
         if ($aboutViewer) {
@@ -1051,7 +1295,7 @@ class EchoService
         }
 
         return $dateQuestions
-            ->concat($this->placeQuestions($viewer, $standingAt))
+            ->concat($this->placeQuestions($viewer, $standingAt, $listen ?? self::LISTEN_FAMILY))
             ->values();
     }
 
@@ -1089,6 +1333,50 @@ class EchoService
             ->filter(fn (Span $span) => $this->viewerCanViewSpan($viewer, $span))
             ->reject(fn (Span $span) => ! $aboutViewer && $you && $span->id === $you->id)
             ->unique('id')
+            ->values();
+    }
+
+    /**
+     * People whose missing dates belong on this Echoes listen.
+     *
+     * @return Collection<int, Span>
+     */
+    private function questionPeopleForListen(?User $viewer, Span $standingAt, string $listen): Collection
+    {
+        $listen = $this->normaliseListen($listen);
+        $you = $viewer?->personalSpan;
+        $people = match ($listen) {
+            self::LISTEN_PERSONAL => $this->personalListenCircle($standingAt),
+            self::LISTEN_PUBLIC => $this->publicQuestionPeople($standingAt),
+            default => $this->familyCircle($standingAt),
+        };
+
+        if ($you) {
+            $people = $people->prepend($you);
+        }
+
+        return $people
+            ->filter(fn ($span) => $span instanceof Span && $span->type_id === 'person')
+            ->filter(fn (Span $span) => $this->viewerCanViewSpan($viewer, $span))
+            ->unique('id')
+            ->values();
+    }
+
+    /**
+     * Collected public people, excluding Family and Personal, plus the viewer.
+     *
+     * @return Collection<int, Span>
+     */
+    private function publicQuestionPeople(Span $standingAt): Collection
+    {
+        $excludedIds = $this->familyCircle($standingAt)->pluck('id')
+            ->merge($this->personalCircle($standingAt)->pluck('id'))
+            ->push($standingAt->id)
+            ->unique();
+
+        return $this->echoCollection->people()
+            ->filter(fn (Span $span) => $span->access_level === 'public')
+            ->reject(fn (Span $span) => $excludedIds->contains($span->id))
             ->values();
     }
 
@@ -1483,14 +1771,9 @@ class EchoService
         $people = $circle->contains(fn ($person) => $person instanceof Span)
             ? $circle->filter(fn ($person) => $person instanceof Span)->keyBy('id')
             : $circle;
-        $ids = $people->keys()->sort()->values()->implode(',');
-        $key = 'echo-events:v1:'.$standingAt->id.':'.sha1($ids);
+        $this->moments->ensurePeople($people);
 
-        $payload = Cache::remember($key, now()->addMinutes(10), function () use ($people) {
-            return $this->serializeEvents($this->eventsFor($people));
-        });
-
-        return $this->hydrateEvents($payload);
+        return $this->storedEventsFor($people);
     }
 
     /**
@@ -1564,7 +1847,7 @@ class EchoService
      * @param  Collection<string, Span>  $people
      * @return Collection<int, array<string, mixed>>
      */
-    private function eventsFor(Collection $people): Collection
+    public function liveEventsFor(Collection $people): Collection
     {
         $ids = $people->keys();
         $events = collect();
@@ -1656,6 +1939,7 @@ class EchoService
         }
 
         $events = $events->merge($this->bandAlbumEvents($memberships, $events));
+        $events = $events->merge($this->siblingBirthEvents($people));
 
         foreach ($people as $person) {
             if (! $person->end_year) {
@@ -1676,6 +1960,302 @@ class EchoService
         }
 
         return $events->filter(fn (array $event) => $event['d_min'] && $event['d_max'])->values();
+    }
+
+    /**
+     * @param  Collection<int, Span>|Collection<string, Span>  $people
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function storedEventsFor(Collection $people): Collection
+    {
+        $ids = $people->pluck('id')->filter()->unique()->values();
+        if ($ids->isEmpty()) {
+            return collect();
+        }
+
+        $moments = Moment::query()
+            ->whereIn('subject_id', $ids)
+            ->get();
+
+        return $this->eventsFromMoments($moments);
+    }
+
+    /**
+     * @param  Collection<int, Moment>  $moments
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function eventsFromMoments(Collection $moments): Collection
+    {
+        $ids = $moments->flatMap(function (Moment $moment) {
+            return array_filter([
+                $moment->event_span_id,
+                $moment->other_span_id,
+                $moment->phrase_span_id,
+                $moment->via_span_id,
+                $moment->connection_span_id,
+            ]);
+        })->unique()->values();
+
+        $spans = $ids->isEmpty()
+            ? collect()
+            : Span::query()->whereIn('id', $ids)->get()->keyBy('id');
+
+        return $moments->map(function (Moment $moment) use ($spans) {
+            $eventSpan = $spans->get($moment->event_span_id ?? '');
+            $otherSpan = $spans->get($moment->other_span_id ?? '');
+            $phraseSpan = $spans->get($moment->phrase_span_id ?? '');
+            if (! $eventSpan || ! $otherSpan || ! $phraseSpan) {
+                return null;
+            }
+
+            return [
+                'person_id' => $moment->subject_id,
+                'relation' => $moment->relation,
+                'edge' => $moment->edge,
+                'event_span' => $eventSpan,
+                'other_span' => $otherSpan,
+                'phrase_span' => $phraseSpan,
+                'via_span' => $spans->get($moment->via_span_id ?? ''),
+                'connection_id' => $moment->connection_id,
+                'connection_span' => $spans->get($moment->connection_span_id ?? ''),
+                'd_min' => $moment->d_min?->toDateString() ?? (string) $moment->d_min,
+                'd_max' => $moment->d_max?->toDateString() ?? (string) $moment->d_max,
+                'is_public' => $moment->is_public,
+                'is_first' => $moment->is_first,
+            ];
+        })->filter()->values();
+    }
+
+    /**
+     * Public relative echoes for collected people, landed on the viewer's life.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function publicEchoes(User $viewer, Span $standingAt, Carbon $date): Collection
+    {
+        $you = $viewer->personalSpan;
+        if (! $you || $standingAt->id !== $you->id || ! $this->isAlive($you)) {
+            return collect();
+        }
+
+        $key = 'public|'.$viewer->id.'|'.$you->id.'|'.$date->toDateString();
+        if (isset($this->listenCache[$key])) {
+            return $this->listenCache[$key];
+        }
+
+        $excludedIds = $this->familyCircle($you)->pluck('id')
+            ->merge($this->personalCircle($you)->pluck('id'))
+            ->push($you->id)
+            ->unique()
+            ->values();
+
+        $collectionPeopleIds = $this->echoCollection->people()->pluck('id');
+        $publicPeople = Span::query()
+            ->where('type_id', 'person')
+            ->where('access_level', 'public')
+            ->whereNotNull('start_min')
+            ->whereIn('id', $collectionPeopleIds)
+            ->whereNotIn('id', $excludedIds)
+            ->get();
+        $this->moments->ensurePeople($publicPeople);
+
+        $moments = $publicPeople->isEmpty()
+            ? collect()
+            : Moment::query()
+                ->where('is_public', true)
+                ->whereIn('subject_id', $publicPeople->pluck('id'))
+                ->get();
+
+        $events = $this->eventsFromMoments($moments);
+        $thenPeople = $publicPeople->keyBy('id');
+        $linkedIds = $this->linkedSpanIds($viewer, $you)->flip();
+
+        $echoes = collect();
+        foreach ($events as $event) {
+            $then = $thenPeople->get($event['person_id']);
+            if (! $then || $excludedIds->contains($then->id)) {
+                continue;
+            }
+
+            $paired = $this->pairEvent($event, $then, $you, $standingAt, $viewer, $date);
+            if ($paired) {
+                $paired['linked_public'] = $this->echoTouchesLinkedSpans($paired, $linkedIds);
+                $echoes->push($paired);
+            }
+        }
+
+        $viewableIds = $this->viewableIds($viewer, $echoes);
+
+        return $this->listenCache[$key] = $echoes
+            ->filter(fn (array $echo) => $this->echoIsViewable($echo, $viewableIds))
+            ->unique(fn (array $echo) => $this->identityKey($echo))
+            ->values();
+    }
+
+    /**
+     * Keep up to five relative echoes for each collected person.
+     *
+     * @param  Collection<int, array<string, mixed>>  $echoes
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function focusPublicEchoes(Collection $echoes, Carbon $date, Span $standingAt): Collection
+    {
+        return $echoes
+            ->groupBy(fn (array $echo) => $echo['then']->id === $standingAt->id ? $echo['now']->id : $echo['then']->id)
+            ->flatMap(function (Collection $personEchoes) use ($date, $standingAt) {
+                return $personEchoes
+                    ->sortBy(fn (array $echo) => $this->echoSortKey($echo, $date, $standingAt))
+                    ->take(self::PERSON_ECHO_LIMIT)
+                    ->values();
+            })
+            ->unique(fn (array $echo) => $this->identityKey($echo))
+            ->values();
+    }
+
+    /**
+     * @param  array<string, mixed>  $echo
+     * @param  Collection<string, int>  $linkedIds
+     */
+    private function echoTouchesLinkedSpans(array $echo, Collection $linkedIds): bool
+    {
+        foreach ([
+            $echo['then']->id ?? null,
+            $echo['event_span']?->id,
+            $echo['other_span']?->id,
+            $echo['via_span']?->id,
+            $echo['connection_span']?->id,
+        ] as $id) {
+            if ($id && $linkedIds->has($id)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Family, connected sets, and places, organisations, and bands the viewer is connected to.
+     *
+     * @return Collection<int, string>
+     */
+    private function linkedSpanIds(User $viewer, Span $you): Collection
+    {
+        $ids = $this->familyCircle($you)->pluck('id');
+
+        $direct = Connection::query()
+            ->where(function ($query) use ($you) {
+                $query->where('parent_id', $you->id)->orWhere('child_id', $you->id);
+            })
+            ->with(['parent', 'child'])
+            ->get();
+
+        foreach ($direct as $connection) {
+            foreach ([$connection->parent, $connection->child] as $related) {
+                if (! $related instanceof Span || $related->id === $you->id) {
+                    continue;
+                }
+                if (in_array($related->type_id, ['place', 'organisation', 'band', 'set', 'person'], true)) {
+                    $ids->push($related->id);
+                }
+            }
+        }
+
+        $setIds = $direct
+            ->flatMap(fn (Connection $connection) => [$connection->parent, $connection->child])
+            ->filter(fn ($related) => $related instanceof Span && $related->type_id === 'set')
+            ->pluck('id')
+            ->unique()
+            ->values();
+
+        if ($setIds->isNotEmpty()) {
+            $ids = $ids->merge($setIds);
+            $ids = $ids->merge(
+                Connection::query()
+                    ->whereIn('parent_id', $setIds)
+                    ->where('type_id', 'contains')
+                    ->pluck('child_id')
+            );
+        }
+
+        return $ids->filter()->unique()->values();
+    }
+
+    /**
+     * @param  array<string, mixed>  $event
+     * @return array<string, mixed>|null
+     */
+    private function pairEvent(array $event, Span $then, Span $now, Span $standingAt, ?User $viewer, Carbon $date): ?array
+    {
+        $eventMin = $this->boundDate($event['d_min']);
+        $eventMax = $this->boundDate($event['d_max']);
+        $thenStartMax = $this->boundDate($then->start_max);
+        $thenEndMax = $this->boundDate($then->end_max, true);
+
+        if (! $eventMin || ! $eventMax || ! $thenStartMax) {
+            return null;
+        }
+
+        if ($eventMin->lte($thenStartMax)) {
+            return null;
+        }
+
+        if ($thenEndMax && $eventMin->gt($thenEndMax)) {
+            return null;
+        }
+
+        $nowStartMin = $this->boundDate($now->start_min);
+        $nowStartMax = $this->boundDate($now->start_max);
+        $thenStartMin = $this->boundDate($then->start_min);
+
+        if (! $nowStartMin || ! $nowStartMax || ! $thenStartMin) {
+            return null;
+        }
+
+        $echoMin = $eventMin->copy()->addDays($thenStartMax->diffInDays($nowStartMin, false));
+        $echoMax = $eventMax->copy()->addDays($thenStartMin->diffInDays($nowStartMax, false));
+
+        if ($echoMin->gt($echoMax)) {
+            [$echoMin, $echoMax] = [$echoMax, $echoMin];
+        }
+
+        if (! $this->echoFallsWithinLife($now, $echoMin, $echoMax)) {
+            return null;
+        }
+
+        $echoDate = $this->midpoint($echoMin, $echoMax);
+        $spreadDays = $echoMin->diffInDays($echoMax);
+
+        return [
+            'then' => $then,
+            'now' => $now,
+            'relation' => $event['relation'],
+            'edge' => $event['edge'],
+            'event_span' => $event['event_span'],
+            'other_span' => $event['other_span'],
+            'via_span' => $event['via_span'] ?? null,
+            'connection_id' => $event['connection_id'],
+            'connection_span' => $event['connection_span'],
+            'event_min' => $eventMin,
+            'event_max' => $eventMax,
+            'echo_min' => $echoMin,
+            'echo_max' => $echoMax,
+            'echo_date' => $echoDate,
+            'approximate' => $spreadDays > 31,
+            'involves_standing_at' => $then->id === $standingAt->id || $now->id === $standingAt->id,
+            'event_phrase' => $this->partsToText($this->eventPhraseParts($event, $then, $viewer)),
+            'event_span_for_phrase' => $event['phrase_span'],
+            'group' => $this->groupFor($echoDate, $date),
+        ];
+    }
+
+    public function normaliseListen(?string $listen): string
+    {
+        return match ($listen) {
+            self::LISTEN_PERSONAL => self::LISTEN_PERSONAL,
+            self::LISTEN_PUBLIC, self::LISTEN_LINKED => self::LISTEN_PUBLIC,
+            self::LISTEN_CURRENT => self::LISTEN_CURRENT,
+            default => self::LISTEN_FAMILY,
+        };
     }
 
     /**
@@ -1752,6 +2332,73 @@ class EchoService
         }
 
         return $albumEvents;
+    }
+
+    /**
+     * A sibling's birth, stored on each brother or sister.
+     *
+     * @param  Collection<string, Span>  $people
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function siblingBirthEvents(Collection $people): Collection
+    {
+        $ids = $people->keys();
+        $parentLinks = Connection::query()
+            ->where('type_id', 'family')
+            ->whereIn('child_id', $ids)
+            ->orderBy('parent_id')
+            ->get();
+
+        if ($parentLinks->isEmpty()) {
+            return collect();
+        }
+
+        $siblingLinks = Connection::query()
+            ->where('type_id', 'family')
+            ->whereIn('parent_id', $parentLinks->pluck('parent_id')->unique()->values())
+            ->with(['child', 'connectionSpan'])
+            ->orderBy('parent_id')
+            ->orderBy('id')
+            ->get();
+
+        $parentsByChild = $parentLinks->groupBy('child_id');
+        $childrenByParent = $siblingLinks->groupBy('parent_id');
+        $events = collect();
+        $seen = [];
+
+        foreach ($people as $person) {
+            $parentIds = $parentsByChild->get($person->id, collect())->pluck('parent_id')->unique()->sort()->values();
+            foreach ($parentIds as $parentId) {
+                foreach ($childrenByParent->get($parentId, collect()) as $link) {
+                    $sibling = $link->child;
+                    if (! $sibling || $sibling->id === $person->id || $sibling->type_id !== 'person') {
+                        continue;
+                    }
+
+                    $key = $person->id.':'.$sibling->id;
+                    if (isset($seen[$key])) {
+                        continue;
+                    }
+                    $seen[$key] = true;
+
+                    $events->push([
+                        'person_id' => $person->id,
+                        'relation' => 'family',
+                        'edge' => 'start',
+                        'event_span' => $sibling,
+                        'other_span' => $sibling,
+                        'phrase_span' => $sibling,
+                        'via_span' => null,
+                        'connection_id' => $link->id,
+                        'connection_span' => $link->connectionSpan,
+                        'd_min' => $sibling->start_min,
+                        'd_max' => $sibling->start_max,
+                    ]);
+                }
+            }
+        }
+
+        return $events;
     }
 
     /**
@@ -1928,6 +2575,52 @@ class EchoService
             ->filter();
     }
 
+    /**
+     * @return Collection<int, Span>
+     */
+    private function friendsOf(Span $you): Collection
+    {
+        return Connection::query()
+            ->where('type_id', 'friend')
+            ->where(function ($query) use ($you) {
+                $query->where('parent_id', $you->id)->orWhere('child_id', $you->id);
+            })
+            ->with(['parent', 'child'])
+            ->get()
+            ->map(fn (Connection $connection) => $connection->parent_id === $you->id
+                ? $connection->child
+                : $connection->parent)
+            ->filter(fn ($span) => $span instanceof Span);
+    }
+
+    /**
+     * @return Collection<int, Span>
+     */
+    private function bandMembersOf(Span $you): Collection
+    {
+        $bandIds = Connection::query()
+            ->where('type_id', 'membership')
+            ->where('parent_id', $you->id)
+            ->whereHas('child', fn ($query) => $query->where('type_id', 'band'))
+            ->pluck('child_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($bandIds->isEmpty()) {
+            return collect();
+        }
+
+        return Connection::query()
+            ->where('type_id', 'membership')
+            ->whereIn('child_id', $bandIds)
+            ->where('parent_id', '!=', $you->id)
+            ->with('parent')
+            ->get()
+            ->pluck('parent')
+            ->filter(fn ($span) => $span instanceof Span);
+    }
+
     private function relationshipPartners(Span $standingAt): Collection
     {
         $connections = Connection::query()
@@ -1999,8 +2692,9 @@ class EchoService
             ->where('group', $group)
             ->sortBy(function (array $echo) use ($date, $standingAt) {
                 return sprintf(
-                    '%d-%d-%010d',
+                    '%d-%03d-%d-%010d',
                     $this->echoPriority($echo, $standingAt),
+                    999 - $this->echoWeight($echo, $standingAt),
                     $echo['involves_standing_at'] ? 0 : 1,
                     abs($echo['echo_date']->diffInDays($date))
                 );
@@ -2010,8 +2704,8 @@ class EchoService
 
     /**
      * Group the echoes already chosen for the page by person.
-     * The signed-in user comes first, with every displayed echo that involves them.
-     * Everyone else who appears in those echoes gets a group of the echoes that involve them.
+     * The signed-in user is omitted, because each of their echoes already appears
+     * under the other person. Each person keeps the top few ranked echoes.
      *
      * @param  Collection<int, array<string, mixed>>  $echoes
      * @return Collection<int, array{person: Span, is_you: bool, items: Collection<int, array<string, mixed>>}>
@@ -2024,10 +2718,12 @@ class EchoService
             ->reject(fn (Span $person) => $person->id === $standingAt->id)
             ->values();
 
-        $groups = $people
-            ->map(function (Span $person) use ($echoes) {
+        return $people
+            ->map(function (Span $person) use ($echoes, $date, $standingAt) {
                 $items = $echoes
                     ->filter(fn (array $echo) => $echo['now']->id === $person->id || $echo['then']->id === $person->id)
+                    ->sortBy(fn (array $echo) => $this->echoSortKey($echo, $date, $standingAt))
+                    ->take(self::PERSON_ECHO_LIMIT)
                     ->sortBy(fn (array $echo) => $echo['echo_date']->timestamp)
                     ->values();
 
@@ -2050,21 +2746,6 @@ class EchoService
                 );
             })
             ->values();
-
-        $yours = $echoes
-            ->filter(fn (array $echo) => $echo['now']->id === $standingAt->id || $echo['then']->id === $standingAt->id)
-            ->sortBy(fn (array $echo) => $echo['echo_date']->timestamp)
-            ->values();
-
-        if ($yours->isEmpty()) {
-            return $groups;
-        }
-
-        return collect([[
-            'person' => $standingAt,
-            'is_you' => true,
-            'items' => $yours,
-        ]])->concat($groups)->values();
     }
 
     /**
@@ -2206,6 +2887,31 @@ class EchoService
         }
 
         return 1;
+    }
+
+    /**
+     * Rank an echo by distance, loudness, resonance, and clarity.
+     *
+     * @param  array<string, mixed>  $echo
+     */
+    public function echoWeight(array $echo, Span $standingAt): int
+    {
+        $distance = ! empty($echo['involves_standing_at']) ? 30 : 20;
+        if (! empty($echo['linked_public']) || ! empty($echo['cultural'])) {
+            $distance = 10;
+        }
+
+        $loudness = 10;
+        if (in_array($echo['relation'] ?? '', self::NOTABLE_RELATIONS, true)) {
+            $loudness = 20;
+        } elseif (in_array($echo['relation'] ?? '', ['family', 'relationship', 'death'], true)) {
+            $loudness = 5;
+        }
+
+        $resonance = ! empty($echo['linked_public']) ? 10 : 0;
+        $clarity = ! empty($echo['approximate']) ? 5 : 10;
+
+        return $distance + $loudness + $resonance + $clarity;
     }
 
     /**
@@ -2513,6 +3219,22 @@ class EchoService
         return $person->end_year === null;
     }
 
+    /**
+     * A relative echo can land on a dead person's life. Keep it when the echo
+     * window overlaps the years they were alive.
+     */
+    private function echoFallsWithinLife(Span $person, Carbon $echoMin, Carbon $echoMax): bool
+    {
+        $birth = $this->boundDate($person->start_min);
+        if ($birth && $echoMax->lt($birth)) {
+            return false;
+        }
+
+        $death = $this->boundDate($person->end_max, true);
+
+        return ! $death || $echoMin->lte($death);
+    }
+
     private function isViewer(?User $viewer, Span $person): bool
     {
         return $viewer?->personalSpan && $viewer->personalSpan->id === $person->id;
@@ -2733,7 +3455,7 @@ class EchoService
     /**
      * @return Collection<int, array<string, mixed>>
      */
-    private function placeQuestions(?User $viewer, Span $standingAt): Collection
+    private function placeQuestions(?User $viewer, Span $standingAt, string $listen = self::LISTEN_FAMILY): Collection
     {
         $you = $viewer?->personalSpan;
         if (! $viewer || ! $you) {
@@ -2766,7 +3488,7 @@ class EchoService
 
         $date = DateHelper::getCurrentDate();
         $echoes = $standingAt->id === $you->id
-            ? $this->pageSlice($viewer, $standingAt, $date, $you)
+            ? $this->pageSlice($viewer, $standingAt, $date, $you, $listen)
             : $this->rawListenForSpan($viewer, $standingAt, $date);
 
         $seenWindows = [];

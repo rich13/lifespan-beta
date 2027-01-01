@@ -271,7 +271,7 @@ Route::middleware('web')->group(function () {
     });
 
     Route::middleware(['auth', 'verified', 'profile.complete'])->group(function () {
-        Route::get('/echoes', [EchoController::class, 'index'])
+        Route::get('/echoes', [EchoController::class, 'redirectToListen'])
             ->name('echoes.index');
         Route::get('/echoes/slice/{person}', [EchoController::class, 'slice'])
             ->name('echoes.slice');
@@ -280,6 +280,9 @@ Route::middleware('web')->group(function () {
         Route::get('/echoes/concurrent/{storedEcho}', [EchoController::class, 'concurrent'])
             ->where('storedEcho', '[0-9A-Za-z]{8}')
             ->name('echoes.concurrent');
+        Route::get('/echoes/{listen}', [EchoController::class, 'index'])
+            ->where('listen', 'family|personal|public|linked')
+            ->name('echoes.listen');
         Route::get('/echoes/{storedEcho}', [EchoController::class, 'show'])
             ->where('storedEcho', '[0-9A-Za-z]{8}')
             ->name('echoes.show');
@@ -425,6 +428,7 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
             })->name('spans.notes.update');
             Route::delete('/{span}', [SpanController::class, 'destroy'])->name('spans.destroy');
             Route::get('/{span}/compare', [SpanController::class, 'compare'])->name('spans.compare');
+            Route::get('/{span}/echoes', [EchoController::class, 'forSpan'])->name('spans.echoes');
             
             // New route for opening YAML editor with content (for new spans)
             Route::post('/editor/new', [SpanController::class, 'yamlEditorNew'])->name('spans.yaml-editor-new');

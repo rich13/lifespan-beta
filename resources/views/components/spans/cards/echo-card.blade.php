@@ -35,7 +35,8 @@
     <div class="card mb-4" id="span-echo-card-{{ $span->id }}">
         <div class="card-header">
             <h6 class="card-title mb-0">
-                <i class="bi bi-soundwave me-2"></i>Echoes
+                <i class="bi bi-soundwave me-2"></i>
+                <a href="{{ route('spans.echoes', $span) }}" class="text-decoration-none">Echoes</a>
             </h6>
         </div>
         <div class="card-body">

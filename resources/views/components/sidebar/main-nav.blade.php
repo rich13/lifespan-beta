@@ -85,7 +85,7 @@
     
     @if(auth()->user()->personalSpan)
         <li class="nav-item">
-            <a class="nav-link {{ request()->routeIs('echoes.*') ? 'active' : '' }}" href="{{ route('echoes.index') }}" data-tour="main-menu-echoes">
+            <a class="nav-link {{ request()->routeIs('echoes.*') ? 'active' : '' }}" href="{{ route('echoes.listen', ['listen' => 'family']) }}" data-tour="main-menu-echoes">
                 <i class="bi bi-soundwave me-1"></i> <span>Echoes</span>
             </a>
         </li>

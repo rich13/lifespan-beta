@@ -8,6 +8,8 @@ $(function () {
     const questionsUrl = $page.attr('data-echo-questions-url');
     const concurrentBase = $page.attr('data-echo-concurrent-url');
     const standingAt = String($page.attr('data-echo-standing-at') || '');
+    const listen = String($page.attr('data-echo-listen') || 'family');
+    const personEchoLimit = 5;
     const echoesByKey = {};
     const people = [];
     let hero = null;
@@ -25,162 +27,26 @@ $(function () {
         });
     });
 
-    $page.on('change', 'input[name="echo-group"]', function () {
-        const group = $(this).val();
-        $page.find('[data-echo-group]').addClass('d-none');
-        $page.find('[data-echo-group="' + group + '"]').removeClass('d-none');
-        if (group === 'chronological') {
-            $page.find('[data-echo-further]').toggleClass('d-none', !$page.find('[data-echo-further] .list-group-item').length);
-        }
-    });
-
     function echoList() {
         return Object.keys(echoesByKey).map(function (key) {
             return echoesByKey[key];
         });
     }
 
-    function sortEchoes(items, chronological) {
+    function sortEchoes(items, byWeight) {
         return items.slice().sort(function (a, b) {
-            if (chronological) {
+            if (byWeight) {
                 return a.sort < b.sort ? -1 : (a.sort > b.sort ? 1 : 0);
             }
             return a.echo_timestamp - b.echo_timestamp;
         });
     }
 
-    function fillList($list, items, chronological, newestFirst) {
-        const $empty = $page.find('[data-echo-empty="' + $list.attr('data-echo-list') + '"]');
-        $list.empty();
-        const ordered = newestFirst
-            ? items.slice().sort(function (a, b) {
-                return b.echo_timestamp - a.echo_timestamp;
-            })
-            : sortEchoes(items, chronological);
-        ordered.forEach(function (echo) {
-            $list.append(echo.html);
-        });
-        const hasItems = items.length > 0;
-        $list.toggleClass('d-none', !hasItems);
-        if ($empty.length) {
-            $empty.toggleClass('d-none', hasItems);
-        }
-    }
-
-    function familyItems(groupMembers, complete) {
-        const ids = groupMembers;
-        const involving = echoList().filter(function (echo) {
-            return ids.indexOf(echo.now_id) !== -1 || ids.indexOf(echo.then_id) !== -1;
-        });
-        const current = sortEchoes(involving.filter(function (echo) {
-            return echo.group === 'now' || echo.group === 'coming_up' || echo.group === 'just_gone';
-        }), false);
-
-        if (!complete) {
-            return current;
-        }
-
-        const covered = {};
-        current.forEach(function (echo) {
-            covered[echo.now_id] = true;
-            covered[echo.then_id] = true;
-        });
-
-        const further = [];
-        const seen = {};
-        ids.forEach(function (memberId) {
-            if (covered[memberId]) {
-                return;
-            }
-            const memberEchoes = involving.filter(function (echo) {
-                return echo.now_id === memberId || echo.then_id === memberId;
-            });
-            const later = sortEchoes(memberEchoes.filter(function (echo) {
-                return echo.group === 'later';
-            }), false)[0];
-            const earlier = memberEchoes.filter(function (echo) {
-                return echo.group === 'earlier';
-            }).sort(function (a, b) {
-                return b.echo_timestamp - a.echo_timestamp;
-            })[0];
-            [earlier, later].forEach(function (echo) {
-                if (echo && !seen[echo.identity_key]) {
-                    seen[echo.identity_key] = true;
-                    further.push(echo);
-                }
-            });
-        });
-
-        return current.concat(further);
-    }
-
-    function renderBoard(complete) {
+    function renderBoard() {
         const echoes = echoList();
-        ['now', 'coming_up', 'just_gone'].forEach(function (group) {
-            fillList($page.find('[data-echo-list="' + group + '"]'), echoes.filter(function (echo) {
-                return echo.group === group;
-            }), true);
-        });
-
-        const furtherKeys = {};
-        const groupedKeys = {};
-        $page.find('[data-echo-family-group]').each(function () {
-            const $group = $(this);
-            const members = String($group.attr('data-echo-family-members') || '').split(',').filter(Boolean);
-            const items = members.length ? familyItems(members, complete) : [];
-            const $list = $group.find('[data-echo-family-list]');
-            $list.empty();
-            items.forEach(function (echo) {
-                $list.append(echo.html);
-                groupedKeys[echo.identity_key] = true;
-                if (echo.group === 'later' || echo.group === 'earlier') {
-                    furtherKeys[echo.identity_key] = echo;
-                }
-            });
-            $group.toggleClass('d-none', items.length === 0);
-        });
-
-        if (complete) {
-            const later = Object.keys(furtherKeys).map(function (key) {
-                return furtherKeys[key];
-            }).filter(function (echo) {
-                return echo.group === 'later';
-            });
-            const earlier = Object.keys(furtherKeys).map(function (key) {
-                return furtherKeys[key];
-            }).filter(function (echo) {
-                return echo.group === 'earlier';
-            });
-            fillList($page.find('[data-echo-list="later"]'), later, false);
-            fillList($page.find('[data-echo-list="earlier"]'), earlier, false, true);
-            $page.find('[data-echo-further-group="later"]').toggleClass('d-none', later.length === 0);
-            $page.find('[data-echo-further-group="earlier"]').toggleClass('d-none', earlier.length === 0);
-            const chronologicalVisible = $page.find('input[name="echo-group"]:checked').val() === 'chronological';
-            $page.find('[data-echo-further]').toggleClass('d-none', !chronologicalVisible || (later.length === 0 && earlier.length === 0));
-        }
-
-        const $personGroup = $page.find('[data-echo-group="person"]');
+        const $personGroup = $page.find('[data-echo-person-board]');
         $personGroup.empty();
-        const displayed = echoes.filter(function (echo) {
-            return echo.group === 'now' || echo.group === 'coming_up' || echo.group === 'just_gone';
-        });
-        if (complete) {
-            Object.keys(furtherKeys).forEach(function (key) {
-                displayed.push(furtherKeys[key]);
-            });
-        }
-        const leftover = displayed.filter(function (echo) {
-            return !groupedKeys[echo.identity_key];
-        });
-        const $others = $page.find('[data-echo-family-group="Others"]');
-        if ($others.length) {
-            const $othersList = $others.find('[data-echo-family-list]');
-            $othersList.empty();
-            sortEchoes(leftover, false).forEach(function (echo) {
-                $othersList.append(echo.html);
-            });
-            $others.toggleClass('d-none', leftover.length === 0);
-        }
+        const displayed = echoes.slice();
 
         const columnPeople = people.slice();
         const seenPeople = {};
@@ -205,6 +71,9 @@ $(function () {
 
         const personColumns = [];
         columnPeople.forEach(function (person) {
+            if (person.isYou || person.id === standingAt) {
+                return;
+            }
             const items = displayed.filter(function (echo) {
                 return echo.now_id === person.id || echo.then_id === person.id;
             });
@@ -213,7 +82,7 @@ $(function () {
             }
             personColumns.push({
                 person: person,
-                items: sortEchoes(items, false)
+                items: sortEchoes(sortEchoes(items, true).slice(0, personEchoLimit), false)
             });
         });
 
@@ -221,12 +90,11 @@ $(function () {
             const photo = column.person.photo
                 ? '<img src="' + column.person.photo + '" alt="" class="rounded explore-echo-person-thumb" loading="lazy">'
                 : '<div class="rounded bg-light d-flex align-items-center justify-content-center explore-echo-person-thumb-placeholder"></div>';
-            const label = column.person.isYou ? 'You' : column.person.name;
             const $column = $(
-                '<div class="col-md-6 col-lg-4">' +
+                '<div class="col-md-6 col-lg-3">' +
                     '<div class="d-flex align-items-center gap-3 mb-3">' +
                         '<a href="' + column.person.url + '" class="text-decoration-none flex-shrink-0">' + photo + '</a>' +
-                        '<h2 class="h5 mb-0"><a href="' + column.person.url + '" class="text-decoration-none">' + $('<div>').text(label).html() + '</a></h2>' +
+                        '<h2 class="h5 mb-0"><a href="' + column.person.url + '" class="text-decoration-none">' + $('<div>').text(column.person.name).html() + '</a></h2>' +
                     '</div>' +
                     '<ul class="list-group"></ul>' +
                 '</div>'
@@ -256,9 +124,9 @@ $(function () {
     }
 
     function finishLoading() {
-        renderBoard(true);
+        renderBoard();
         $page.find('[data-echo-loading]').addClass('d-none');
-        $.get(questionsUrl)
+        $.get(questionsUrl, { listen: listen })
             .done(function (html) {
                 $page.find('[data-echo-questions-slot]').html(html);
                 $(document).trigger('echo-questions:loaded');
@@ -281,13 +149,13 @@ $(function () {
         loadedCount += 1;
         $page.find('[data-echo-loading]').text('Listening for echoes with ' + (person.isYou ? 'you' : person.name) + '…');
 
-        $.getJSON(sliceBase + '/' + encodeURIComponent(person.slug))
+        $.getJSON(sliceBase + '/' + encodeURIComponent(person.slug), { listen: listen })
             .done(function (data) {
                 (data.echoes || []).forEach(function (echo) {
                     echoesByKey[echo.identity_key] = echo;
                 });
                 setHero(data.hero);
-                renderBoard(false);
+                renderBoard();
             })
             .always(function () {
                 loadNext();

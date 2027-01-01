@@ -3405,7 +3405,7 @@ class Span extends Model
     /**
      * Clear collection-related caches
      */
-    protected function clearCollectionCaches(Span $item): void
+    public function clearCollectionCaches(Span $item): void
     {
         $viewerIds = ViewerCache::everyViewerId();
         ViewerCache::forget("collection_contents_{$this->id}", $viewerIds);

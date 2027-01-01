@@ -20,7 +20,7 @@ class EchoQuestionAnswerTest extends TestCase
             $this->undatedChild($user, $you, $name);
         }
 
-        $response = $this->actingAs($user)->get(route('echoes.index'));
+        $response = $this->actingAs($user)->get(route('echoes.listen', ['listen' => 'family']));
 
         $response->assertOk();
         $response->assertDontSee('Hear more');

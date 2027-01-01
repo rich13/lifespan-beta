@@ -9,6 +9,7 @@ use App\Services\EchoService;
 use App\Support\SpanShowLookups;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
@@ -18,7 +19,14 @@ class EchoController extends Controller
     {
     }
 
-    public function index(): View
+    public function redirectToListen(): RedirectResponse
+    {
+        return redirect()->route('echoes.listen', [
+            'listen' => $this->pageListen(request('listen')),
+        ], 301);
+    }
+
+    public function index(string $listen): View|RedirectResponse
     {
         $user = Auth::user();
         $personalSpan = $user?->personalSpan;
@@ -27,25 +35,41 @@ class EchoController extends Controller
             abort(403, 'You must have a personal span to view this page.');
         }
 
-        $people = $this->echoes->pagePeople($personalSpan);
-        $familyGroups = $this->echoes->familyRelationshipGroups($personalSpan)
-            ->map(fn ($members, string $title) => [
-                'title' => $title,
-                'member_ids' => $members->pluck('id')->all(),
-            ])
-            ->values()
-            ->push([
-                'title' => 'Others',
-                'member_ids' => [],
-            ]);
+        $listen = $this->pageListen($listen);
+        if ($listen !== request()->route('listen')) {
+            return redirect()->route('echoes.listen', ['listen' => $listen], 301);
+        }
+
+        $people = $this->echoes->pagePeople($personalSpan, $listen);
 
         return view('echoes.index', [
             'personalSpan' => $personalSpan,
             'people' => $people,
-            'familyGroups' => $familyGroups,
             'personPhotoUrls' => SpanShowLookups::firstFeaturedPhotoUrlBySpanId(
                 $people->pluck('id')->all()
             ),
+            'listen' => $listen,
+        ]);
+    }
+
+    public function forSpan(Span $span): View
+    {
+        $user = Auth::user();
+        $personalSpan = $user?->personalSpan;
+
+        if (! $user || ! $personalSpan) {
+            abort(403, 'You must have a personal span to view this page.');
+        }
+
+        if (! $span->hasPermission($user, 'view')) {
+            abort(403, 'You do not have permission to view this span.');
+        }
+
+        $page = $this->echoes->spanPage($user, $span, DateHelper::getCurrentDate());
+
+        return view('spans.echoes', [
+            'span' => $span,
+            'page' => $page,
         ]);
     }
 
@@ -59,8 +83,9 @@ class EchoController extends Controller
         }
 
         $date = DateHelper::getCurrentDate();
-        $echoes = $this->echoes->displaySlice($user, $personalSpan, $date, $person);
-        if ($echoes->isEmpty() && ! $this->echoes->pagePeople($personalSpan)->contains(fn (Span $member) => $member->id === $person->id)) {
+        $listen = $this->pageListen(request('listen'));
+        $echoes = $this->echoes->displaySlice($user, $personalSpan, $date, $person, $listen);
+        if ($echoes->isEmpty() && ! $this->echoes->pagePeople($personalSpan, $listen)->contains(fn (Span $member) => $member->id === $person->id)) {
             abort(404);
         }
 
@@ -75,7 +100,7 @@ class EchoController extends Controller
                 'name' => $person->name,
                 'slug' => $person->slug,
                 'is_you' => $person->id === $personalSpan->id,
-                'url' => route('spans.show', $person),
+                'url' => route('spans.echoes', $person),
             ],
             'echoes' => $echoes->map(function (array $echo) use ($date, $personalSpan, $photoUrls) {
                 return [
@@ -113,7 +138,12 @@ class EchoController extends Controller
         }
 
         return view('explore.partials.echo-questions', [
-            'questions' => $this->echoes->questions($user, $personalSpan),
+            'questions' => $this->echoes->questions(
+                $user,
+                $personalSpan,
+                EchoService::QUESTION_LIMIT,
+                $this->pageListen(request('listen'))
+            ),
         ]);
     }
 
@@ -217,6 +247,17 @@ class EchoController extends Controller
         ]);
     }
 
+    private function pageListen(?string $listen): string
+    {
+        $listen = $this->echoes->normaliseListen($listen);
+
+        return in_array($listen, [
+            EchoService::LISTEN_FAMILY,
+            EchoService::LISTEN_PERSONAL,
+            EchoService::LISTEN_PUBLIC,
+        ], true) ? $listen : EchoService::LISTEN_FAMILY;
+    }
+
     /**
      * @param  \Illuminate\Support\Collection<string, string>  $photoUrls
      * @return array{id: string, name: string, url: string, isYou: bool, photo: string}
@@ -228,7 +269,7 @@ class EchoController extends Controller
         return [
             'id' => (string) $person->id,
             'name' => $person->name,
-            'url' => route('spans.show', $person),
+            'url' => route('spans.echoes', $person),
             'isYou' => $person->id === $standingAt->id,
             'photo' => is_string($photo) ? $photo : '',
         ];

@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Connection;
+use App\Models\Moment;
 use App\Models\Span;
 use App\Models\User;
 use App\Services\EchoService;
+use App\Services\MomentRebuildService;
 use Carbon\Carbon;
 use Tests\TestCase;
 
@@ -75,6 +77,7 @@ class EchoExploreTest extends TestCase
             'connection_span_id' => $created->id,
         ]);
         $this->addToStarterCollection($created, $owner, 'same_age');
+        $this->addToEchoCollection($bowie, $owner);
 
         $echoes = app(EchoService::class)->culturalEchoes($user, $you->fresh(), Carbon::parse('2026-12-31'));
         $echo = $echoes->first(fn (array $item) => $item['event_span']->id === $album->id);
@@ -87,11 +90,23 @@ class EchoExploreTest extends TestCase
 
         $page = $this->actingAs($user)
             ->withCookie('time_travel_date', '2026-12-31')
-            ->get(route('echoes.index'));
+            ->get(route('echoes.listen', ['listen' => 'family']));
         $page->assertOk();
         $assembled = $this->assembledEchoPage($user, '2026-12-31');
-        $this->assertStringContainsString('Hunky Dory', $assembled);
-        $this->assertStringContainsString('Where were you living', $assembled);
+        $this->assertStringNotContainsString('Hunky Dory', $assembled);
+
+        $publicBeforeStar = $this->assembledEchoPage($user, '2026-12-31', 'public');
+        $this->assertStringContainsString('Hunky Dory', $publicBeforeStar);
+        $this->assertStringContainsString('David Bowie', $publicBeforeStar);
+
+        $this->starSpan($user, $you->fresh(), $album);
+        $family = $this->assembledEchoPage($user, '2026-12-31');
+        $this->assertStringNotContainsString('Hunky Dory', $family);
+        $personal = $this->assembledEchoPage($user, '2026-12-31', 'personal');
+        $this->assertStringNotContainsString('Hunky Dory', $personal);
+        $public = $this->assembledEchoPage($user, '2026-12-31', 'public');
+        $this->assertStringContainsString('Hunky Dory', $public);
+        $this->assertStringContainsString('David Bowie', $public);
     }
 
     public function test_maya_echoes_the_bristol_move(): void
@@ -125,6 +140,39 @@ class EchoExploreTest extends TestCase
 
         $this->assertNotNull($birthEcho);
         $this->assertSame($child->id, $birthEcho['event_span']->id);
+    }
+
+    public function test_sibling_birth_is_stored_on_the_other_sibling_and_can_echo(): void
+    {
+        $user = User::factory()->create();
+        $you = $this->person($user, 'You', 1976, 2, 13);
+        $this->attachPersonalSpan($user, $you);
+        $father = $this->person($user, 'David', 1948, 6, 19, 1974, 11, 25);
+        $sibling = $this->person($user, 'Simon', 1978, 8, 15);
+        $you->addParent($father);
+        $sibling->addParent($father);
+
+        app(MomentRebuildService::class)->rebuildPerson($you->fresh());
+        app(MomentRebuildService::class)->rebuildPerson($sibling->fresh());
+
+        $yourMoments = Moment::query()->where('subject_id', $you->id)->get();
+        $this->assertTrue($yourMoments->contains(
+            fn ($moment) => $moment->relation === 'family' && $moment->event_span_id === $sibling->id
+        ));
+        $this->assertFalse($yourMoments->contains(
+            fn ($moment) => $moment->event_span_id === $you->id && $moment->relation === 'family'
+        ));
+
+        $echoes = app(EchoService::class)->listenForSpan($user, $father, Carbon::parse('1978-08-15'));
+        $siblingEcho = $echoes->first(
+            fn (array $item) => $item['then']->id === $you->id
+                && $item['now']->id === $father->id
+                && $item['event_span']?->id === $sibling->id
+        );
+
+        $this->assertNotNull($siblingEcho);
+        $this->assertStringContainsString('Simon was born', $siblingEcho['sentence']);
+        $this->assertSame('1950-12-20', $siblingEcho['echo_date']->toDateString());
     }
 
     public function test_year_only_event_is_approximate(): void
@@ -223,18 +271,19 @@ class EchoExploreTest extends TestCase
 
         $response = $this->actingAs($user)
             ->withCookie('time_travel_date', '2026-12-29')
-            ->get(route('echoes.index'));
+            ->get(route('echoes.listen', ['listen' => 'family']));
 
         $response->assertOk();
-        $response->assertSee('By family');
-        $response->assertSee('Great-Grandparents');
-        $response->assertSee('Partners & Children');
+        $response->assertDontSee('By family');
+        $response->assertDontSee('By person');
+        $response->assertDontSee('Great-Grandparents');
+        $response->assertDontSee('Partners & Children');
         $assembled = $this->assembledEchoPage($user, '2026-12-29');
         $this->assertStringContainsString('Great Gran', $assembled);
         $this->assertStringContainsString('Maya', $assembled);
     }
 
-    public function test_dead_person_is_never_the_now_person(): void
+    public function test_dead_person_can_be_the_now_person_when_the_echo_lands_in_their_life(): void
     {
         $user = User::factory()->create();
         $you = $this->person($user, 'You', 1980, 5, 4);
@@ -242,12 +291,36 @@ class EchoExploreTest extends TestCase
         $father = $this->person($user, 'David', 1950, 1, 1, 2000, 1, 1);
         $you->addParent($father);
         $this->residence($user, $father, 'Bristol', 1972, 6, 1);
+        $this->residence($user, $you, 'Leeds', 2002, 6, 1);
+        $this->residence($user, $you, 'York', 2035, 6, 1);
 
         $echoes = app(EchoService::class)->listen($user, $you, Carbon::parse('2002-06-01'));
+        $spanEchoes = app(EchoService::class)->spanPage($user, $father, Carbon::parse('2002-06-01'));
+        $spanItems = collect([$spanEchoes['hero']])
+            ->concat($spanEchoes['now'])
+            ->concat($spanEchoes['coming_up'])
+            ->concat($spanEchoes['just_gone'])
+            ->concat($spanEchoes['later'])
+            ->concat($spanEchoes['earlier'])
+            ->filter()
+            ->unique(fn (array $item) => $item['identity_key'] ?? $item['sentence']);
 
-        $this->assertTrue($echoes->isNotEmpty());
-        $this->assertTrue($echoes->every(fn (array $item) => $item['now']->id !== $father->id));
-        $this->assertTrue($echoes->contains(fn (array $item) => $item['then']->id === $father->id && $item['now']->id === $you->id));
+        $this->assertTrue($echoes->contains(
+            fn (array $item) => $item['then']->id === $father->id && $item['now']->id === $you->id
+        ));
+        $this->assertTrue($echoes->contains(
+            fn (array $item) => $item['then']->id === $you->id
+                && $item['now']->id === $father->id
+                && $item['event_span']?->name === 'Leeds'
+        ));
+        $this->assertFalse($echoes->contains(
+            fn (array $item) => $item['then']->id === $you->id
+                && $item['now']->id === $father->id
+                && $item['event_span']?->name === 'York'
+        ));
+        $this->assertTrue($spanItems->contains(
+            fn (array $item) => $item['now']->id === $father->id && $item['event_span']?->name === 'Leeds'
+        ));
     }
 
     public function test_ended_relationship_can_echo_its_start_and_end(): void
@@ -317,7 +390,7 @@ class EchoExploreTest extends TestCase
 
         $explore = $this->actingAs($user)
             ->withCookie('time_travel_date', '2026-12-29')
-            ->get(route('echoes.index'));
+            ->get(route('echoes.listen', ['listen' => 'family']));
         $explore->assertOk();
         $assembled = $this->assembledEchoPage($user, '2026-12-29');
         $this->assertStringContainsString($connectionUrl, $assembled);
@@ -367,7 +440,7 @@ class EchoExploreTest extends TestCase
             'start_day' => 1,
         ]);
 
-        $response = $this->actingAs($user)->get(route('echoes.index'));
+        $response = $this->actingAs($user)->get(route('echoes.listen', ['listen' => 'family']));
 
         $response->assertOk();
         $response->assertDontSee('Random Famous Person');
@@ -383,21 +456,26 @@ class EchoExploreTest extends TestCase
 
         $response = $this->actingAs($user)
             ->withCookie('time_travel_date', '2026-12-29')
-            ->get(route('echoes.index'));
+            ->get(route('echoes.listen', ['listen' => 'family']));
 
         $response->assertOk();
         $response->assertSee('explore-echo-page', false);
         $response->assertSee('data-tour="main-menu-echoes"', false);
-        $response->assertSee(route('echoes.index'), false);
+        $response->assertSee(route('echoes.listen', ['listen' => 'family']), false);
         $response->assertDontSee('<h1 class="display-4 mb-3">Echoes</h1>', false);
         $response->assertDontSee('Moments from one life coming round again in another');
-        $response->assertSee('col-md-6 col-lg-4', false);
-        $response->assertSee('Now');
-        $response->assertSee('Coming up');
-        $response->assertSee('Just gone');
-        $response->assertSee('Chronological');
-        $response->assertSee('By person');
-        $response->assertSee('data-echo-group="person"', false);
+        $response->assertSee('data-echo-person-board', false);
+        $response->assertSee('Family');
+        $response->assertSee('Personal');
+        $response->assertSee('Public');
+        $response->assertDontSee('By person');
+        $response->assertDontSee('By family');
+        $response->assertDontSee('Chronological');
+        $response->assertDontSee('Coming up');
+        $response->assertDontSee('Just gone');
+        $response->assertSee('data-echo-person-board', false);
+        $response->assertDontSee('data-echo-group="chronological"', false);
+        $response->assertDontSee('data-echo-group="family"', false);
         $response->assertSee('Maya');
         $response->assertSee('You');
         $assembled = $this->assembledEchoPage($user, '2026-12-29');
@@ -557,40 +635,30 @@ class EchoExploreTest extends TestCase
 
         $response = $this->actingAs($user)
             ->withCookie('time_travel_date', '2026-12-29')
-            ->get(route('echoes.index'));
+            ->get(route('echoes.listen', ['listen' => 'family']));
 
         $response->assertOk();
         $assembled = $this->assembledEchoPage($user, '2026-12-29');
         $this->assertStringContainsString('Casey is now the age you were when you moved to Bristol', strip_tags($assembled));
     }
 
-    public function test_echo_page_groups_echoes_by_person_and_includes_you(): void
+    public function test_echo_page_groups_echoes_by_person_and_omits_you(): void
     {
         [$user, $you, $maya] = $this->youAndMaya();
         $this->residence($user, $you, 'Bristol', 2001, 9, 12);
 
         $page = app(EchoService::class)->page($user, $you, Carbon::parse('2026-12-29'));
         $mayaGroup = $page['by_person']->first(fn (array $group) => $group['person']->id === $maya->id);
-        $youGroup = $page['by_person']->first(fn (array $group) => $group['is_you']);
 
         $this->assertNotNull($mayaGroup);
         $this->assertFalse($mayaGroup['is_you']);
         $this->assertTrue($mayaGroup['items']->contains(
             fn (array $echo) => $echo['relation'] === 'residence' && $echo['now']->id === $maya->id
         ));
-        $this->assertNotNull($youGroup);
-        $this->assertSame($you->id, $youGroup['person']->id);
-        $this->assertTrue($page['by_person']->first()['is_you']);
-        $this->assertTrue($youGroup['items']->contains(
-            fn (array $echo) => $echo['relation'] === 'residence' && $echo['then']->id === $you->id
+        $this->assertFalse($page['by_person']->contains(
+            fn (array $group) => $group['person']->id === $you->id || $group['is_you']
         ));
 
-        $familyPeople = $page['by_family']
-            ->flatMap(fn (array $group) => $group['items'])
-            ->flatMap(fn (array $echo) => [$echo['now']->id, $echo['then']->id])
-            ->unique()
-            ->sort()
-            ->values();
         $personPeople = $page['by_person']
             ->pluck('person.id')
             ->unique()
@@ -603,11 +671,30 @@ class EchoExploreTest extends TestCase
             ->concat($page['earlier'])
             ->flatMap(fn (array $echo) => [$echo['now']->id, $echo['then']->id])
             ->unique()
+            ->reject(fn (string $id) => $id === $you->id)
             ->sort()
             ->values();
 
-        $this->assertSame($familyPeople->all(), $personPeople->all());
         $this->assertSame($displayedPeople->all(), $personPeople->all());
+        $this->assertFalse($personPeople->contains($you->id));
+    }
+
+    public function test_echo_page_by_person_keeps_five_echoes_for_each_person(): void
+    {
+        Carbon::setTestNow('2026-12-29');
+        [$user, $you, $maya] = $this->youAndMaya();
+        foreach (['Bristol', 'Leeds', 'York', 'Hull', 'Ripon', 'Whitby'] as $index => $place) {
+            $this->residence($user, $you, $place, 2001, 8, 10 + $index);
+        }
+
+        $page = app(EchoService::class)->page($user, $you->fresh(), Carbon::parse('2026-12-29'));
+        $mayaGroup = $page['by_person']->first(fn (array $group) => $group['person']->id === $maya->id);
+        $mayaEchoes = app(EchoService::class)->listen($user, $you->fresh(), Carbon::parse('2026-12-29'))
+            ->filter(fn (array $echo) => $echo['now']->id === $maya->id || $echo['then']->id === $maya->id);
+
+        $this->assertNotNull($mayaGroup);
+        $this->assertGreaterThan(EchoService::PERSON_ECHO_LIMIT, $mayaEchoes->count());
+        $this->assertCount(EchoService::PERSON_ECHO_LIMIT, $mayaGroup['items']);
     }
 
     public function test_echo_page_people_sets_include_cultural_echoes(): void
@@ -657,8 +744,10 @@ class EchoExploreTest extends TestCase
             'connection_span_id' => $created->id,
         ]);
         $this->addToStarterCollection($created, $owner, 'same_age');
+        $this->addToEchoCollection($bowie, $owner);
+        $this->starSpan($user, $you->fresh(), $album);
 
-        $page = app(EchoService::class)->page($user, $you->fresh(), Carbon::parse('2026-12-31'));
+        $page = app(EchoService::class)->page($user, $you->fresh(), Carbon::parse('2026-12-31'), EchoService::LISTEN_PUBLIC);
         $others = $page['by_family']->first(fn (array $group) => $group['title'] === 'Others');
 
         $this->assertNotNull($others);
@@ -669,12 +758,6 @@ class EchoExploreTest extends TestCase
             fn (array $group) => $group['person']->id === $bowie->id
         ));
 
-        $familyPeople = $page['by_family']
-            ->flatMap(fn (array $group) => $group['items'])
-            ->flatMap(fn (array $echo) => [$echo['now']->id, $echo['then']->id])
-            ->unique()
-            ->sort()
-            ->values();
         $personPeople = $page['by_person']
             ->pluck('person.id')
             ->unique()
@@ -687,20 +770,415 @@ class EchoExploreTest extends TestCase
             ->concat($page['earlier'])
             ->flatMap(fn (array $echo) => [$echo['now']->id, $echo['then']->id])
             ->unique()
+            ->reject(fn (string $id) => $id === $you->id)
             ->sort()
             ->values();
 
-        $this->assertSame($familyPeople->all(), $personPeople->all());
         $this->assertSame($displayedPeople->all(), $personPeople->all());
         $this->assertTrue($personPeople->contains($bowie->id));
+        $this->assertFalse($personPeople->contains($you->id));
 
         $response = $this->actingAs($user)
             ->withCookie('time_travel_date', '2026-12-31')
-            ->get(route('echoes.index'));
+            ->get(route('echoes.listen', ['listen' => 'public']));
 
         $response->assertOk();
-        $response->assertSee('Others');
-        $response->assertSee('data-echo-family-group="Others"', false);
+        $response->assertSee('Public');
+        $response->assertDontSee('By family');
+        $response->assertDontSee('Chronological');
+        $response->assertDontSee('By person');
+        $assembled = $this->assembledEchoPage($user, '2026-12-31', 'public');
+        $this->assertStringContainsString('Hunky Dory', $assembled);
+        $this->assertStringContainsString('David Bowie', $assembled);
+    }
+
+    public function test_echo_questions_follow_the_family_personal_and_public_listen(): void
+    {
+        [$user, $you, $maya] = $this->youAndMaya();
+        $familyMissing = Span::create([
+            'name' => 'Undated Cousin',
+            'type_id' => 'person',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'access_level' => 'public',
+            'state' => 'placeholder',
+        ]);
+        $maya->addParent($familyMissing);
+
+        $friend = Span::create([
+            'name' => 'Undated Friend',
+            'type_id' => 'person',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'access_level' => 'public',
+            'state' => 'placeholder',
+        ]);
+        $this->connectPeople($user, $you, $friend, 'friend');
+
+        $owner = User::factory()->create();
+        $collected = Span::create([
+            'name' => 'Undated Public Figure',
+            'type_id' => 'person',
+            'owner_id' => $owner->id,
+            'updater_id' => $owner->id,
+            'access_level' => 'public',
+            'state' => 'placeholder',
+        ]);
+        $uncollected = Span::create([
+            'name' => 'Uncollected Public Figure',
+            'type_id' => 'person',
+            'owner_id' => $owner->id,
+            'updater_id' => $owner->id,
+            'access_level' => 'public',
+            'state' => 'placeholder',
+        ]);
+        $this->addToEchoCollection($collected, $owner);
+
+        $family = app(EchoService::class)->questions($user, $you->fresh(), EchoService::QUESTION_LIMIT, EchoService::LISTEN_FAMILY)
+            ->pluck('question');
+        $personal = app(EchoService::class)->questions($user, $you->fresh(), EchoService::QUESTION_LIMIT, EchoService::LISTEN_PERSONAL)
+            ->pluck('question');
+        $public = app(EchoService::class)->questions($user, $you->fresh(), EchoService::QUESTION_LIMIT, EchoService::LISTEN_PUBLIC)
+            ->pluck('question');
+
+        $this->assertTrue($family->contains('When was Undated Cousin born?'));
+        $this->assertFalse($family->contains('When was Undated Friend born?'));
+        $this->assertFalse($family->contains('When was Undated Public Figure born?'));
+
+        $this->assertTrue($personal->contains('When was Undated Friend born?'));
+        $this->assertFalse($personal->contains('When was Undated Cousin born?'));
+        $this->assertFalse($personal->contains('When was Undated Public Figure born?'));
+
+        $this->assertTrue($public->contains('When was Undated Public Figure born?'));
+        $this->assertFalse($public->contains('When was Undated Cousin born?'));
+        $this->assertFalse($public->contains('When was Undated Friend born?'));
+        $this->assertFalse($public->contains('When was Uncollected Public Figure born?'));
+
+        $this->actingAs($user)
+            ->get(route('echoes.questions', ['listen' => 'personal']))
+            ->assertOk()
+            ->assertSee('When was Undated Friend born?')
+            ->assertDontSee('When was Undated Cousin born?');
+        $this->actingAs($user)
+            ->get(route('echoes.questions', ['listen' => 'public']))
+            ->assertOk()
+            ->assertSee('When was Undated Public Figure born?')
+            ->assertDontSee('When was Undated Friend born?');
+    }
+
+    public function test_old_linked_listen_query_opens_public(): void
+    {
+        [$user] = $this->youAndMaya();
+
+        $response = $this->actingAs($user)->get(route('echoes.index', ['listen' => 'linked']));
+
+        $response->assertRedirect(route('echoes.listen', ['listen' => 'public']));
+
+        $public = $this->actingAs($user)->get(route('echoes.listen', ['listen' => 'public']));
+        $public->assertOk();
+        $public->assertSee('data-echo-listen="public"', false);
+        $public->assertSee(route('echoes.listen', ['listen' => 'public']), false);
+    }
+
+    public function test_friend_echoes_appear_on_personal_and_not_on_family(): void
+    {
+        Carbon::setTestNow('2026-12-29');
+        [$user, $you, $maya] = $this->youAndMaya();
+        $this->residence($user, $you, 'Bristol', 2001, 9, 12);
+        $friend = $this->person($user, 'Sam', 2005, 8, 20);
+        $this->connectPeople($user, $you, $friend, 'friend');
+
+        $family = app(EchoService::class)->listen($user, $you, Carbon::parse('2026-12-29'));
+        $this->assertTrue($family->contains(
+            fn (array $echo) => $echo['now']->id === $maya->id || $echo['then']->id === $maya->id
+        ));
+        $this->assertFalse($family->contains(
+            fn (array $echo) => $echo['now']->id === $friend->id || $echo['then']->id === $friend->id
+        ));
+
+        $personal = app(EchoService::class)->listen($user, $you, Carbon::parse('2026-12-29'), EchoService::LISTEN_PERSONAL);
+        $this->assertTrue($personal->contains(
+            fn (array $echo) => ($echo['now']->id === $friend->id || $echo['then']->id === $friend->id)
+                && ($echo['now']->id === $you->id || $echo['then']->id === $you->id)
+        ));
+        $this->assertFalse($personal->contains(
+            fn (array $echo) => $echo['now']->id === $maya->id || $echo['then']->id === $maya->id
+        ));
+
+        $familyPage = $this->actingAs($user)
+            ->withCookie('time_travel_date', '2026-12-29')
+            ->get(route('echoes.listen', ['listen' => 'family']));
+        $familyPage->assertOk();
+        $familyPage->assertSee('data-echo-person-name="Maya"', false);
+        $familyPage->assertDontSee('data-echo-person-name="Sam"', false);
+
+        $personalPage = $this->actingAs($user)
+            ->withCookie('time_travel_date', '2026-12-29')
+            ->get(route('echoes.listen', ['listen' => 'personal']));
+        $personalPage->assertOk();
+        $personalPage->assertSee('data-echo-person-name="Sam"', false);
+        $personalPage->assertDontSee('data-echo-person-name="Maya"', false);
+        $personalPage->assertDontSee('Chronological');
+        $personalPage->assertDontSee('By person');
+
+        $assembledPersonal = $this->assembledEchoPage($user, '2026-12-29', 'personal');
+        $this->assertStringContainsString('Sam', $assembledPersonal);
+    }
+
+    public function test_family_member_who_is_also_a_friend_stays_on_family(): void
+    {
+        Carbon::setTestNow('2026-12-29');
+        [$user, $you, $maya] = $this->youAndMaya();
+        $this->residence($user, $you, 'Bristol', 2001, 9, 12);
+        $this->connectPeople($user, $you, $maya, 'friend');
+
+        $family = app(EchoService::class)->listen($user, $you, Carbon::parse('2026-12-29'));
+        $this->assertTrue($family->contains(
+            fn (array $echo) => $echo['now']->id === $maya->id || $echo['then']->id === $maya->id
+        ));
+
+        $personal = app(EchoService::class)->listen($user, $you, Carbon::parse('2026-12-29'), EchoService::LISTEN_PERSONAL);
+        $this->assertFalse($personal->contains(
+            fn (array $echo) => $echo['now']->id === $maya->id || $echo['then']->id === $maya->id
+        ));
+    }
+
+    public function test_personal_listen_pairs_you_with_a_friend_only(): void
+    {
+        Carbon::setTestNow('2026-12-29');
+        $user = User::factory()->create();
+        $you = $this->person($user, 'You', 1980, 5, 4);
+        $this->attachPersonalSpan($user, $you);
+        $sam = $this->person($user, 'Sam', 2005, 8, 20);
+        $alex = $this->person($user, 'Alex', 2005, 8, 20);
+        $this->connectPeople($user, $you, $sam, 'friend');
+        $this->connectPeople($user, $you, $alex, 'friend');
+        $this->residence($user, $you, 'Bristol', 2001, 9, 12);
+        $this->residence($user, $sam, 'Leeds', 2026, 12, 20);
+
+        $personal = app(EchoService::class)->listen($user, $you->fresh(), Carbon::parse('2026-12-29'), EchoService::LISTEN_PERSONAL);
+        $this->assertTrue($personal->contains(
+            fn (array $echo) => ($echo['now']->id === $sam->id || $echo['then']->id === $sam->id)
+                && ($echo['now']->id === $you->id || $echo['then']->id === $you->id)
+        ));
+        $this->assertFalse($personal->contains(
+            fn (array $echo) => $echo['now']->id === $alex->id && $echo['then']->id === $sam->id
+        ));
+        $this->assertFalse($personal->contains(
+            fn (array $echo) => $echo['now']->id === $sam->id && $echo['then']->id === $alex->id
+        ));
+    }
+
+    public function test_unlinked_public_echoes_appear_on_public_and_stay_off_family_and_personal(): void
+    {
+        Carbon::setTestNow('2026-12-31');
+        [$user, $you, $maya] = $this->youAndMaya();
+        $this->residence($user, $you, 'Bristol', 2001, 9, 12);
+        $this->residence($user, $maya, 'Leeds', 2026, 12, 20);
+
+        $owner = User::factory()->create();
+        $ada = $this->person($owner, 'Ada', 1947, 5, 4);
+        $this->residence($owner, $ada, 'Reykjavik', 1993, 12, 20);
+        $this->addToEchoCollection($ada, $owner);
+        $uncollected = $this->person($owner, 'Uncollected', 1947, 5, 4);
+        $this->residence($owner, $uncollected, 'Oslo', 1993, 12, 20);
+
+        $family = app(EchoService::class)->listen($user, $you->fresh(), Carbon::parse('2026-12-31'));
+        $this->assertTrue($family->contains(
+            fn (array $echo) => $echo['now']->id === $maya->id || $echo['then']->id === $maya->id
+        ));
+        $this->assertFalse($family->contains(
+            fn (array $echo) => $echo['now']->id === $ada->id || $echo['then']->id === $ada->id
+        ));
+
+        $personal = app(EchoService::class)->listen($user, $you->fresh(), Carbon::parse('2026-12-31'), EchoService::LISTEN_PERSONAL);
+        $this->assertFalse($personal->contains(
+            fn (array $echo) => $echo['now']->id === $ada->id || $echo['then']->id === $ada->id
+        ));
+        $this->assertFalse($personal->contains(
+            fn (array $echo) => $echo['now']->id === $maya->id || $echo['then']->id === $maya->id
+        ));
+
+        $public = app(EchoService::class)->listen($user, $you->fresh(), Carbon::parse('2026-12-31'), EchoService::LISTEN_PUBLIC);
+        $this->assertTrue($public->contains(
+            fn (array $echo) => ($echo['then']->id === $ada->id || $echo['now']->id === $ada->id)
+                && ($echo['now']->id === $you->id || $echo['then']->id === $you->id)
+        ));
+        $this->assertFalse($public->contains(
+            fn (array $echo) => $echo['now']->id === $maya->id || $echo['then']->id === $maya->id
+        ));
+        $this->assertFalse($public->contains(
+            fn (array $echo) => $echo['now']->id === $uncollected->id || $echo['then']->id === $uncollected->id
+        ));
+
+        $assembledPublic = $this->assembledEchoPage($user, '2026-12-31', 'public');
+        $this->assertStringContainsString('Ada', $assembledPublic);
+        $this->assertStringContainsString('Reykjavik', $assembledPublic);
+        $this->assertStringNotContainsString('Maya', $assembledPublic);
+        $this->assertStringNotContainsString('Uncollected', $assembledPublic);
+        $this->assertStringNotContainsString('Oslo', $assembledPublic);
+    }
+
+    public function test_personal_listen_keeps_five_echoes_when_a_friend_only_has_earlier_echoes(): void
+    {
+        Carbon::setTestNow('2026-12-29');
+        [$user, $you] = $this->youAndMaya();
+        $friend = $this->person($user, 'Sam', 1980, 5, 4);
+        $this->connectPeople($user, $you, $friend, 'friend');
+        foreach (['Bristol', 'Leeds', 'York', 'Hull', 'Ripon', 'Whitby'] as $index => $place) {
+            $this->residence($user, $you, $place, 2001, 8, 10 + $index);
+        }
+
+        $listen = app(EchoService::class)->listen($user, $you->fresh(), Carbon::parse('2026-12-29'), EchoService::LISTEN_PERSONAL)
+            ->filter(fn (array $echo) => $echo['then']->id === $friend->id || $echo['now']->id === $friend->id);
+        $page = app(EchoService::class)->page($user, $you->fresh(), Carbon::parse('2026-12-29'), EchoService::LISTEN_PERSONAL);
+        $samGroup = $page['by_person']->first(fn (array $group) => $group['person']->id === $friend->id);
+        $slice = app(EchoService::class)->displaySlice($user, $you->fresh(), Carbon::parse('2026-12-29'), $friend->fresh(), EchoService::LISTEN_PERSONAL);
+
+        $this->assertGreaterThan(EchoService::PERSON_ECHO_LIMIT, $listen->count());
+        $this->assertTrue($listen->every(fn (array $echo) => $echo['group'] === 'earlier'));
+        $this->assertNotNull($samGroup);
+        $this->assertCount(EchoService::PERSON_ECHO_LIMIT, $samGroup['items']);
+        $this->assertCount(EchoService::PERSON_ECHO_LIMIT, $slice);
+        $this->assertTrue($samGroup['items']->every(
+            fn (array $echo) => $echo['group'] === 'earlier'
+        ));
+
+        $assembled = $this->assembledEchoPage($user, '2026-12-29', 'personal');
+        $this->assertStringContainsString('Sam', $assembled);
+        $this->assertGreaterThan(1, collect(['Bristol', 'Leeds', 'York', 'Hull', 'Ripon', 'Whitby'])
+            ->filter(fn (string $place) => str_contains($assembled, $place))
+            ->count());
+    }
+
+    public function test_public_listen_keeps_five_echoes_for_a_collected_person_including_further_dates(): void
+    {
+        Carbon::setTestNow('2026-12-31');
+        [$user, $you] = $this->youAndMaya();
+        $owner = User::factory()->create();
+        $ada = $this->person($owner, 'Ada', 1947, 5, 4);
+        foreach (['Reykjavik', 'Bergen', 'Tromso', 'Alesund', 'Stavanger', 'Trondheim'] as $index => $place) {
+            $this->residence($owner, $ada, $place, 1960, 1, 10 + $index);
+        }
+        $this->addToEchoCollection($ada, $owner);
+
+        $listen = app(EchoService::class)->listen($user, $you->fresh(), Carbon::parse('2026-12-31'), EchoService::LISTEN_PUBLIC)
+            ->filter(fn (array $echo) => $echo['then']->id === $ada->id || $echo['now']->id === $ada->id);
+        $page = app(EchoService::class)->page($user, $you->fresh(), Carbon::parse('2026-12-31'), EchoService::LISTEN_PUBLIC);
+        $adaGroup = $page['by_person']->first(fn (array $group) => $group['person']->id === $ada->id);
+
+        $this->assertGreaterThan(EchoService::PERSON_ECHO_LIMIT, $listen->count());
+        $this->assertNotNull($adaGroup);
+        $this->assertCount(EchoService::PERSON_ECHO_LIMIT, $adaGroup['items']);
+        $this->assertTrue($adaGroup['items']->contains(
+            fn (array $echo) => in_array($echo['group'], ['later', 'earlier'], true)
+        ));
+    }
+
+    public function test_collected_works_and_events_stay_off_public_without_a_collected_person(): void
+    {
+        Carbon::setTestNow('2026-12-31');
+        $user = User::factory()->create();
+        $you = $this->person($user, 'You', 2002, 1, 8);
+        $this->attachPersonalSpan($user, $you);
+        $owner = User::factory()->create();
+        $bowie = Span::create([
+            'name' => 'Collected Creator',
+            'type_id' => 'person',
+            'start_year' => 1947,
+            'start_month' => 1,
+            'start_day' => 8,
+            'owner_id' => $owner->id,
+            'updater_id' => $owner->id,
+            'access_level' => 'public',
+            'state' => 'complete',
+        ]);
+        $album = Span::create([
+            'name' => 'Collected Album',
+            'type_id' => 'thing',
+            'start_year' => 1971,
+            'start_month' => 12,
+            'start_day' => 17,
+            'owner_id' => $owner->id,
+            'updater_id' => $owner->id,
+            'access_level' => 'public',
+            'state' => 'complete',
+            'metadata' => ['subtype' => 'album'],
+        ]);
+        $created = Span::create([
+            'name' => 'Collected Creator created Collected Album',
+            'type_id' => 'connection',
+            'start_year' => 1971,
+            'start_month' => 12,
+            'start_day' => 17,
+            'owner_id' => $owner->id,
+            'updater_id' => $owner->id,
+            'access_level' => 'public',
+            'state' => 'complete',
+        ]);
+        Connection::create([
+            'type_id' => 'created',
+            'parent_id' => $bowie->id,
+            'child_id' => $album->id,
+            'connection_span_id' => $created->id,
+        ]);
+        $event = Span::create([
+            'name' => 'Collected Event',
+            'type_id' => 'event',
+            'start_year' => 1985,
+            'start_month' => 7,
+            'start_day' => 13,
+            'owner_id' => $owner->id,
+            'updater_id' => $owner->id,
+            'access_level' => 'public',
+            'state' => 'complete',
+        ]);
+        $this->addToEchoCollection($album, $owner);
+        $this->addToEchoCollection($event, $owner);
+
+        $publicWithoutPerson = app(EchoService::class)->listen($user, $you->fresh(), Carbon::parse('2026-12-31'), EchoService::LISTEN_PUBLIC);
+        $this->assertFalse($publicWithoutPerson->contains(
+            fn (array $echo) => $echo['event_span']->id === $album->id || $echo['event_span']->id === $event->id
+        ));
+
+        $this->addToEchoCollection($bowie, $owner);
+        $this->app->forgetInstance(EchoService::class);
+        $public = app(EchoService::class)->listen($user, $you->fresh(), Carbon::parse('2026-12-31'), EchoService::LISTEN_PUBLIC);
+        $relative = $public->first(fn (array $echo) => $echo['event_span']->id === $album->id);
+
+        $this->assertNotNull($relative);
+        $this->assertStringContainsString('You were the age Collected Creator was when', $relative['sentence']);
+        $this->assertStringContainsString('Collected Album', $relative['sentence']);
+        $this->assertFalse($public->contains(
+            fn (array $echo) => str_contains($echo['sentence'], "Collected Creator's Collected Album came out")
+        ));
+
+        $assembled = $this->assembledEchoPage($user, '2026-12-31', 'public');
+        $this->assertStringContainsString('Collected Album', $assembled);
+        $this->assertStringContainsString('Collected Creator', $assembled);
+        $this->assertStringNotContainsString('Collected Event', $assembled);
+        $this->assertStringNotContainsString("Collected Creator's Collected Album came out", $assembled);
+    }
+
+    public function test_band_member_echoes_appear_on_personal(): void
+    {
+        Carbon::setTestNow('2026-12-29');
+        $user = User::factory()->create();
+        $you = $this->person($user, 'You', 1980, 5, 4);
+        $this->attachPersonalSpan($user, $you);
+        $bandmate = $this->person($user, 'Riley', 2005, 8, 20);
+        $this->residence($user, $you, 'Bristol', 2001, 9, 12);
+        $this->joinBand($user, $you, $bandmate, 'The Echoes');
+
+        $personal = app(EchoService::class)->listen($user, $you->fresh(), Carbon::parse('2026-12-29'), EchoService::LISTEN_PERSONAL);
+        $this->assertTrue($personal->contains(
+            fn (array $echo) => $echo['now']->id === $bandmate->id || $echo['then']->id === $bandmate->id
+        ));
+
+        $family = app(EchoService::class)->listen($user, $you->fresh(), Carbon::parse('2026-12-29'));
+        $this->assertFalse($family->contains(
+            fn (array $echo) => $echo['now']->id === $bandmate->id || $echo['then']->id === $bandmate->id
+        ));
     }
 
     public function test_person_span_page_shows_echoes_for_that_person(): void
@@ -745,10 +1223,112 @@ class EchoExploreTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('id="span-echo-card-'.$parent->id.'"', false);
+        $response->assertSee(route('spans.echoes', $parent), false);
         $response->assertSeeText('you were the age Pat was when Alex was born');
         $response->assertDontSee('You were the age Pat was when Alex was born');
         $this->assertSpanNameLink($response->getContent(), $parent, 'Pat');
         $response->assertDontSee('>you</a>', false);
+    }
+
+    public function test_echo_urls_use_listen_paths_and_span_echoes_pages(): void
+    {
+        Carbon::setTestNow('2026-12-29');
+        [$user, $you, $maya] = $this->youAndMaya();
+        $friend = $this->person($user, 'Sam', 1980, 5, 4);
+        $this->connectPeople($user, $you, $friend, 'friend');
+        foreach (['Bristol', 'Leeds', 'York', 'Hull', 'Ripon', 'Whitby'] as $index => $place) {
+            $this->residence($user, $you, $place, 2001, 8, 10 + $index);
+        }
+
+        $this->actingAs($user)
+            ->get(route('echoes.index'))
+            ->assertRedirect(route('echoes.listen', ['listen' => 'family']));
+        $this->actingAs($user)
+            ->get(route('echoes.index', ['listen' => 'personal']))
+            ->assertRedirect(route('echoes.listen', ['listen' => 'personal']));
+        $this->actingAs($user)
+            ->get('/echoes/linked')
+            ->assertRedirect(route('echoes.listen', ['listen' => 'public']));
+
+        $page = $this->actingAs($user)
+            ->withCookie('time_travel_date', '2026-12-29')
+            ->get(route('spans.echoes', $friend));
+
+        $page->assertOk();
+        $page->assertSee('span-echoes-page', false);
+        $page->assertSee(route('spans.show', $friend), false);
+        $page->assertSee('Past');
+        $page->assertSee('Places');
+        $shown = collect(['Bristol', 'Leeds', 'York', 'Hull', 'Ripon', 'Whitby'])
+            ->filter(fn (string $place) => str_contains($page->getContent(), $place))
+            ->count();
+        $this->assertGreaterThan(3, $shown);
+
+        $familyPage = $this->actingAs($user)
+            ->withCookie('time_travel_date', '2026-12-29')
+            ->get(route('echoes.listen', ['listen' => 'family']));
+        $familyPage->assertOk();
+        $familyPage->assertSee('data-echo-person-url="'.route('spans.echoes', $maya).'"', false);
+        $familyPage->assertDontSee('data-echo-person-url="'.route('spans.show', $maya).'"', false);
+
+        $personalPage = $this->actingAs($user)
+            ->withCookie('time_travel_date', '2026-12-29')
+            ->get(route('echoes.listen', ['listen' => 'personal']));
+        $personalPage->assertOk();
+        $personalPage->assertSee('data-echo-person-url="'.route('spans.echoes', $friend).'"', false);
+
+        $slice = $this->actingAs($user)
+            ->withCookie('time_travel_date', '2026-12-29')
+            ->getJson(route('echoes.slice', ['person' => $friend->slug, 'listen' => 'personal']));
+        $slice->assertOk();
+        $this->assertSame(route('spans.echoes', $friend), $slice->json('person.url'));
+        $sliceDates = collect($slice->json('echoes'))->pluck('echo_timestamp');
+        $this->assertSame($sliceDates->sort()->values()->all(), $sliceDates->all());
+
+        $orderedPlaces = collect(['Bristol', 'Leeds', 'York', 'Hull', 'Ripon', 'Whitby'])
+            ->sortBy(fn (string $place) => strpos($page->getContent(), $place))
+            ->values();
+        $this->assertSame(['Bristol', 'Leeds', 'York', 'Hull', 'Ripon', 'Whitby'], $orderedPlaces->all());
+
+        $samGroup = app(EchoService::class)
+            ->page($user, $you->fresh(), Carbon::parse('2026-12-29'), EchoService::LISTEN_PERSONAL)['by_person']
+            ->first(fn (array $group) => $group['person']->id === $friend->id);
+        $this->assertNotNull($samGroup);
+        $groupDates = $samGroup['items']->map(fn (array $echo) => $echo['echo_date']->timestamp);
+        $this->assertSame($groupDates->sort()->values()->all(), $groupDates->all());
+
+        auth()->logout();
+        $this->get(route('spans.echoes', $friend))->assertRedirect(route('login'));
+    }
+
+    public function test_span_echoes_page_groups_by_past_future_and_moment_type(): void
+    {
+        Carbon::setTestNow('2026-12-29');
+        [$user, $you] = $this->youAndMaya();
+        $friend = $this->person($user, 'Sam', 1980, 5, 4);
+        $this->connectPeople($user, $you, $friend, 'friend');
+        $this->residence($user, $you, 'Bristol', 2001, 8, 10);
+        $this->residence($user, $you, 'Leeds', 2027, 6, 1);
+        $child = $this->person($user, 'Maya Two', 2005, 8, 20);
+        $child->addParent($you);
+
+        $page = $this->actingAs($user)
+            ->withCookie('time_travel_date', '2026-12-29')
+            ->get(route('spans.echoes', $friend));
+
+        $page->assertOk();
+        $page->assertSee('Past');
+        $page->assertSee('Future');
+        $page->assertSee('Places');
+        $page->assertSee('Births');
+        $page->assertSee('col-md-6 col-xl-4', false);
+        $this->assertTrue(strpos($page->getContent(), 'Past') < strpos($page->getContent(), 'Future'));
+        $this->assertTrue(strpos($page->getContent(), 'Bristol') < strpos($page->getContent(), 'Leeds'));
+
+        $sections = app(EchoService::class)->spanPage($user, $friend, Carbon::parse('2026-12-29'))['sections'];
+        $this->assertSame(['Past', 'Future'], $sections->pluck('title')->all());
+        $this->assertTrue($sections->firstWhere('title', 'Past')['cards']->contains(fn (array $card) => $card['title'] === 'Places'));
+        $this->assertTrue($sections->firstWhere('title', 'Future')['cards']->contains(fn (array $card) => $card['title'] === 'Places'));
     }
 
     public function test_span_page_prioritises_works_over_family_relationships(): void
@@ -1474,6 +2054,11 @@ class EchoExploreTest extends TestCase
         ]);
     }
 
+    private function addToEchoCollection(Span $item, User $owner): void
+    {
+        app(\App\Services\EchoCollectionService::class)->add($item, $owner);
+    }
+
     private function addToStarterCollection(Span $item, User $owner, string $kind): void
     {
         $collection = Span::query()
@@ -1514,13 +2099,88 @@ class EchoExploreTest extends TestCase
         ]);
     }
 
-    private function assembledEchoPage(User $user, ?string $date = null): string
+    private function starSpan(User $user, Span $you, Span $item): void
     {
+        $set = Span::create([
+            'name' => 'Starred',
+            'type_id' => 'set',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'access_level' => 'private',
+            'state' => 'complete',
+            'metadata' => ['subtype' => 'starred'],
+        ]);
+        $createdSpan = Span::create([
+            'name' => $you->name.' created Starred set',
+            'type_id' => 'connection',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'complete',
+            'metadata' => ['timeless' => true],
+        ]);
+        Connection::create([
+            'parent_id' => $you->id,
+            'child_id' => $set->id,
+            'type_id' => 'created',
+            'connection_span_id' => $createdSpan->id,
+        ]);
+        $containsSpan = Span::create([
+            'name' => 'Starred contains '.$item->name,
+            'type_id' => 'connection',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'complete',
+            'metadata' => ['timeless' => true],
+        ]);
+        Connection::create([
+            'parent_id' => $set->id,
+            'child_id' => $item->id,
+            'type_id' => 'contains',
+            'connection_span_id' => $containsSpan->id,
+        ]);
+    }
+
+    private function connectPeople(User $user, Span $parent, Span $child, string $type): void
+    {
+        $connectionSpan = Span::create([
+            'name' => $parent->name.' '.$type.' '.$child->name,
+            'type_id' => 'connection',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'complete',
+            'metadata' => ['timeless' => true],
+        ]);
+        Connection::create([
+            'parent_id' => $parent->id,
+            'child_id' => $child->id,
+            'type_id' => $type,
+            'connection_span_id' => $connectionSpan->id,
+        ]);
+    }
+
+    private function joinBand(User $user, Span $you, Span $member, string $bandName): void
+    {
+        $band = Span::create([
+            'name' => $bandName,
+            'type_id' => 'band',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'access_level' => 'public',
+            'state' => 'complete',
+            'start_year' => 2000,
+        ]);
+        $this->connectPeople($user, $you, $band, 'membership');
+        $this->connectPeople($user, $member, $band, 'membership');
+    }
+
+    private function assembledEchoPage(User $user, ?string $date = null, string $listen = 'family'): string
+    {
+        $listen = $listen === 'linked' ? 'public' : $listen;
         $shellRequest = $this->actingAs($user);
         if ($date) {
             $shellRequest = $shellRequest->withCookie('time_travel_date', $date);
         }
-        $html = $shellRequest->get(route('echoes.index'))->assertOk()->getContent();
+        $html = $shellRequest->get(route('echoes.listen', ['listen' => $listen]))->assertOk()->getContent();
 
         preg_match_all('/data-echo-person-slug="([^"]+)"/', $html, $matches);
         $heroShortId = null;
@@ -1530,7 +2190,11 @@ class EchoExploreTest extends TestCase
             if ($date) {
                 $sliceRequest = $sliceRequest->withCookie('time_travel_date', $date);
             }
-            $slice = $sliceRequest->withCredentials()->getJson(route('echoes.slice', ['person' => $slug]));
+            $sliceParams = ['person' => $slug];
+            if (in_array($listen, ['personal', 'public'], true)) {
+                $sliceParams['listen'] = $listen;
+            }
+            $slice = $sliceRequest->withCredentials()->getJson(route('echoes.slice', $sliceParams));
             $slice->assertOk();
             foreach ($slice->json('echoes') as $echo) {
                 $html .= $echo['html'];
@@ -1555,7 +2219,8 @@ class EchoExploreTest extends TestCase
         if ($date) {
             $questionsRequest = $questionsRequest->withCookie('time_travel_date', $date);
         }
-        $html .= $questionsRequest->withCredentials()->get(route('echoes.questions'))->assertOk()->getContent();
+        $questionsParams = in_array($listen, ['personal', 'public'], true) ? ['listen' => $listen] : [];
+        $html .= $questionsRequest->withCredentials()->get(route('echoes.questions', $questionsParams))->assertOk()->getContent();
 
         return $html;
     }

@@ -102,6 +102,7 @@ class RouteHealthTest extends \Tests\TestCase
             '/explore/echo' => 301,
             '/explore/echolocation' => 302,
             '/echoes' => 302,
+            '/echoes/family' => 302,
             '/echoes/abcd1234' => 302,
             '/friends' => 302,
             '/friends/data' => 302,

@@ -8,7 +8,7 @@
             'text' => 'Echoes',
             'icon' => 'soundwave',
             'icon_category' => 'bootstrap',
-            'url' => route('echoes.index')
+            'url' => route('echoes.listen', ['listen' => 'family'])
         ],
         [
             'text' => $echo['echo_date_label'],
