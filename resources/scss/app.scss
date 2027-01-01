@@ -3239,3 +3239,101 @@ $admin-tool-groups: (
   }
 }
 
+.admin-film-import-page {
+  .film-poster {
+    max-width: 100px;
+    height: auto;
+    border-radius: 4px;
+  }
+
+  .actor-profile {
+    max-width: 50px;
+    height: auto;
+    border-radius: 50%;
+  }
+
+  .director-profile {
+    max-width: 80px;
+    height: auto;
+    border-radius: 50%;
+  }
+
+  .film-details-grid {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    gap: 20px;
+  }
+
+  .film-item {
+    cursor: pointer;
+    transition: background-color 0.2s;
+  }
+
+  .film-item:hover {
+    background-color: #f8f9fa;
+  }
+
+  .film-item.active {
+    background-color: #e7f3ff;
+    border-left: 3px solid #0d6efd;
+  }
+
+  .film-import-sidebar-list {
+    max-height: 70vh;
+    overflow-y: auto;
+  }
+
+  .film-import-select-col {
+    width: 40px;
+  }
+
+  .film-import-icon-col {
+    width: 80px;
+  }
+
+  .film-result-icon {
+    font-size: 3rem;
+    color: #6c757d;
+  }
+
+  .film-preview-icon {
+    font-size: 8rem;
+    color: #6c757d;
+  }
+
+  .director-profile-placeholder {
+    width: 80px;
+    height: 80px;
+    border-radius: 50%;
+  }
+
+  .actor-profile-placeholder {
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+  }
+
+  .actor-card {
+    width: 140px;
+  }
+
+  .actor-character-name {
+    font-weight: 500;
+  }
+
+  .search-person-films-compact {
+    font-size: 0.7rem;
+    padding: 0.15rem 0.3rem;
+  }
+
+  .director-profile-icon {
+    font-size: 2rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .admin-film-import-page .film-details-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

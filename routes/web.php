@@ -1426,6 +1426,8 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                     Route::post('/search', [FilmImportController::class, 'search'])->name('search');
                     Route::post('/details', [FilmImportController::class, 'getDetails'])->name('details');
                     Route::post('/import', [FilmImportController::class, 'import'])->name('import');
+                    Route::post('/import-background', [FilmImportController::class, 'importBackground'])->name('import-background');
+                    Route::get('/status', [FilmImportController::class, 'status'])->name('status');
                 });
 
                 // Book Import

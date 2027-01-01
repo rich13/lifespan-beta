@@ -144,7 +144,7 @@ class WikidataFilmService
                     "  ?film wdt:P31 wd:Q11424 .  # instance of film\n" .
                     "  ?film wdt:P57 wd:{$personId} .  # directed by\n" .
                     "  OPTIONAL { ?film wdt:P577 ?releaseDate . }  # release date\n" .
-                    "  SERVICE wikibase:label { bd:serviceParam wikibase:language \"en\" . }\n" .
+                    "  SERVICE wikibase:label { bd:serviceParam wikibase:language \"en,mul\" . }\n" .
                     "}\n" .
                     "ORDER BY DESC(?releaseDate)\n" .
                     "LIMIT {$limit}\n" .
@@ -155,7 +155,7 @@ class WikidataFilmService
                     "  ?film wdt:P31 wd:Q11424 .  # instance of film\n" .
                     "  ?film wdt:P161 wd:{$personId} .  # cast member\n" .
                     "  OPTIONAL { ?film wdt:P577 ?releaseDate . }  # release date\n" .
-                    "  SERVICE wikibase:label { bd:serviceParam wikibase:language \"en\" . }\n" .
+                    "  SERVICE wikibase:label { bd:serviceParam wikibase:language \"en,mul\" . }\n" .
                     "}\n" .
                     "ORDER BY DESC(?releaseDate)\n" .
                     "LIMIT {$limit}\n" .
@@ -300,7 +300,9 @@ class WikidataFilmService
         }
 
         // Extract basic information
-        $title = $entity['labels']['en']['value'] ?? 'Unknown';
+        $title = $entity['labels']['en']['value']
+            ?? ($entity['sitelinks']['enwiki']['title'] ?? null)
+            ?? 'Unknown';
         $wikidataDescription = $entity['descriptions']['en']['value'] ?? null;
 
         // Extract release date (P577)
@@ -905,6 +907,9 @@ class WikidataFilmService
                     break;
                 }
             }
+        }
+        if (!$name) {
+            $name = $entity['sitelinks']['enwiki']['title'] ?? null;
         }
 
         // Extract birth date (P569)

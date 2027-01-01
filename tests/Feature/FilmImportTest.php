@@ -91,6 +91,11 @@ class FilmImportTest extends TestCase
         
         $this->assertTrue($response->json('success'));
         $this->assertCount(2, $response->json('films'));
+
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), 'query.wikidata.org/sparql')
+                && str_contains(urldecode($request->url().' '.json_encode($request->data())), 'en,mul');
+        });
     }
 
     /** @test */

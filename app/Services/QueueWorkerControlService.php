@@ -63,6 +63,7 @@ class QueueWorkerControlService
             'private_individual_connections' => 'Private individual connections',
             'unambiguous_place_geocode' => 'Place geocoding',
             'span_improvement' => 'Span improvement',
+            'film' => 'Film',
             default => str_replace('_', ' ', $importType),
         };
     }
