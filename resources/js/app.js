@@ -108,6 +108,8 @@ import './collections/show';
 import './echoes/show';
 import './spans/improve-connection';
 import './spans/improve';
+import './research/notes-template';
+import './research/magic-spanner';
 import './spans/index';
 import './spans/edit';
 import './types-explorer-infinite';

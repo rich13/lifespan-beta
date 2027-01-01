@@ -543,4 +543,30 @@ JSON);
             $this->assertStringContainsString('Do not list films or series they only acted in', $prompt);
         }
     }
+
+    public function test_notes_magic_spanner_prompt_uses_the_notes_and_not_public_research(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        $service = new AiYamlCreatorService();
+
+        $system = $service->notesMagicSpannerSystemPrompt('person');
+        $prompt = $service->buildNotesMagicSpannerPrompt(
+            'Robert Holden',
+            "name: Robert Holden\ntype: person\n",
+            "Robert went to Alleyn's School.",
+            'person'
+        );
+
+        $this->assertStringContainsString('The notes are the only source.', $system);
+        $this->assertStringContainsString('Do not look the person up on Wikipedia', $system);
+        $this->assertStringContainsString('LIVE SCHEMA', $system);
+        $this->assertStringContainsString('private_individual', $system);
+        $this->assertStringNotContainsString('publicly verifiable information', $system);
+        $this->assertStringContainsString("Robert went to Alleyn's School.", $prompt);
+        $this->assertStringContainsString('Use only facts stated in the notes.', $prompt);
+        $this->assertStringContainsString('Ignore HTML comments and any sentence or list item that still contains a square-bracket placeholder', $system);
+        $this->assertStringContainsString('convert those ages to years', $system);
+        $this->assertStringContainsString('Ignore HTML comments and any sentence that still contains a square-bracket placeholder.', $prompt);
+        $this->assertStringContainsString('convert those ages to years', $prompt);
+    }
 } 

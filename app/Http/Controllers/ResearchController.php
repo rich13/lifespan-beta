@@ -6,7 +6,12 @@ use App\Models\Span;
 use App\Models\SpanType;
 use App\Models\ConnectionType;
 use App\Models\Connection;
+use App\Services\AiYamlCreatorService;
+use App\Services\ConfigurableStoryGeneratorService;
+use App\Services\ResearchNotesTemplateService;
 use App\Services\WikimediaService;
+use App\Services\YamlSpanService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -425,6 +430,23 @@ class ResearchController extends Controller
             ];
         });
 
+        $notesDraftFromStory = '';
+        if (trim((string) ($span->notes ?? '')) === '') {
+            try {
+                $storyGenerator = app(ConfigurableStoryGeneratorService::class);
+                $notesDraftFromStory = $storyGenerator->plainTextFromStory(
+                    $storyGenerator->generateStory($span)
+                );
+            } catch (\Throwable $e) {
+                Log::warning('ResearchController: could not draft notes from the span story', [
+                    'span_id' => $span->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $notesTemplateService = app(ResearchNotesTemplateService::class);
+
         return view('research.show', [
             'span' => $span,
             'article' => $article,
@@ -433,8 +455,83 @@ class ResearchController extends Controller
             'firstLevelConnections' => $allFirstLevel,
             'secondLevelConnections' => $secondLevelConnections,
             'spanTypes' => $spanTypes,
-            'connectionTypes' => $connectionTypes
+            'connectionTypes' => $connectionTypes,
+            'notesDraftFromStory' => $notesDraftFromStory,
+            'notesTemplate' => $notesTemplateService->templateFor($span),
+            'notesHaveFilledContent' => $notesTemplateService->hasFilledNotes((string) ($span->notes ?? ''), $span),
         ]);
+    }
+
+    /**
+     * Read a private individual's notes and return YAML for the Improve preview.
+     * Nothing is saved.
+     */
+    public function magicSpanner(Span $span): JsonResponse
+    {
+        $this->authorize('update', $span);
+
+        if (!$span->offersNotesMagicSpanner()) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Magic spanner is available for private individuals.',
+            ], 422);
+        }
+
+        $notes = trim((string) ($span->notes ?? ''));
+        if ($notes === '') {
+            return response()->json([
+                'success' => false,
+                'error' => 'Add notes before using Magic spanner.',
+            ], 422);
+        }
+
+        if (strlen($notes) > 50000) {
+            return response()->json([
+                'success' => false,
+                'error' => 'These notes are too long for Magic spanner.',
+            ], 422);
+        }
+
+        $filledNotes = app(ResearchNotesTemplateService::class)->filledNotes($notes, $span);
+        if ($filledNotes === '') {
+            return response()->json([
+                'success' => false,
+                'error' => 'Fill in the template before using Magic spanner.',
+            ], 422);
+        }
+
+        try {
+            $yaml = app(YamlSpanService::class)->spanToYamlForAiImprove($span);
+            $result = app(AiYamlCreatorService::class)->improveYamlFromNotes(
+                $span->name,
+                $yaml,
+                $filledNotes,
+                $span->type_id
+            );
+
+            if (!($result['success'] ?? false)) {
+                return response()->json([
+                    'success' => false,
+                    'error' => $result['error'] ?? 'Magic spanner could not read these notes.',
+                ], 500);
+            }
+
+            return response()->json([
+                'success' => true,
+                'yaml' => $result['yaml'],
+                'usage' => $result['usage'] ?? null,
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Magic spanner failed', [
+                'span_id' => $span->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => 'Magic spanner could not read these notes.',
+            ], 500);
+        }
     }
 
     /**

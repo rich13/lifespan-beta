@@ -310,6 +310,9 @@ Route::middleware('web')->group(function () {
         // Research routes
         Route::get('/research', [App\Http\Controllers\ResearchController::class, 'index'])->name('research.index');
         Route::get('/research/{span}', [App\Http\Controllers\ResearchController::class, 'show'])->name('research.show');
+        Route::post('/research/{span}/magic-spanner', [App\Http\Controllers\ResearchController::class, 'magicSpanner'])
+            ->name('research.magic-spanner')
+            ->middleware('timeout.prevention');
         
         Route::prefix('new')->group(function () {
             Route::get('/span', [NewSpanController::class, 'showSpan'])->name('new.span');

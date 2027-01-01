@@ -2874,6 +2874,15 @@ $admin-tool-groups: (
   margin-bottom: 0;
 }
 
+
+.magic-spanner-preview .btn-group {
+  flex-wrap: wrap;
+}
+
+.magic-spanner-preview .interactive-card-base {
+  padding-top: 1.75rem;
+}
+
 .improve-candidate {
   cursor: pointer;
   border: 2px solid #dee2e6;

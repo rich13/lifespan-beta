@@ -1,5 +1,7 @@
 @extends('layouts.app')
 
+<x-shared.interactive-card-styles />
+
 @section('title', 'Research: ' . $span->name)
 
 @section('page_title')
@@ -12,10 +14,11 @@
                 'icon_category' => 'bootstrap'
             ],
             [
-                'text' => $span->name,
+                'text' => $span->getDisplayTitle(),
                 'url' => route('spans.show', $span),
                 'icon' => $span->type_id,
-                'icon_category' => 'span'
+                'icon_category' => 'span',
+                'link' => true,
             ]
         ];
     @endphp
@@ -26,7 +29,7 @@
 <div class="container-fluid p-0">
     <div class="row g-0" style="height: calc(100vh - 56px);">
         <!-- Left Column - Tabbed Interface (Notes and Wikipedia) -->
-        <div class="col-lg-5 col-md-12 p-3" style="height: calc(100vh - 56px);">
+        <div class="col-lg-4 col-md-12 p-3" style="height: calc(100vh - 56px);">
             <div class="card h-100">
                 <!-- Tab Navigation -->
                 @php
@@ -87,47 +90,50 @@
                         $canEditNotes = auth()->check() && $span->isEditableBy(auth()->user());
                     @endphp
                     <div class="tab-pane fade {{ $defaultActiveTab === 'notes' ? 'show active' : '' }} h-100" id="notes-pane" role="tabpanel" aria-labelledby="notes-tab">
-                        <div class="d-flex justify-content-between align-items-center p-3 border-bottom">
+                        @php
+                            $savedNotes = preg_replace('/\s+$/', '', preg_replace('/^\s+/', '', (string) ($span->notes ?? '')));
+                            $notesDraftFromStory = trim((string) ($notesDraftFromStory ?? ''));
+                            $notesAreDraft = $savedNotes === '' && $notesDraftFromStory !== '';
+                            $notes = $notesAreDraft ? $notesDraftFromStory : $savedNotes;
+                        @endphp
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 p-3 border-bottom">
                             <h6 class="mb-0">Notes about {{ $span->name }}</h6>
-                            <div class="d-flex gap-2 align-items-center">
+                            <div class="d-flex gap-2 align-items-center flex-wrap">
+                                @if($canEditNotes && !empty($notesTemplate))
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="add-notes-template-btn" title="Add a fill-in template to the notes">
+                                    <i class="bi bi-ui-checks me-1"></i>
+                                    Add template
+                                </button>
+                                @endif
                                 @if($canEditNotes)
                                 <button type="button" class="btn btn-sm btn-outline-secondary" id="toggle-notes-mode-btn" title="Toggle between view and edit mode">
-                                    <i class="bi bi-pencil" id="toggle-notes-mode-icon"></i>
-                                    <span id="toggle-notes-mode-text">Edit</span>
+                                    <i class="bi {{ $notesAreDraft ? 'bi-eye' : 'bi-pencil' }}" id="toggle-notes-mode-icon"></i>
+                                    <span id="toggle-notes-mode-text">{{ $notesAreDraft ? 'View' : 'Edit' }}</span>
                                 </button>
-                                <button type="button" class="btn btn-sm btn-primary" id="save-notes-btn" style="display: none;">
+                                <button type="button" class="btn btn-sm btn-primary" id="save-notes-btn" @if(!$notesAreDraft) style="display: none;" @endif>
                                     <i class="bi bi-save me-1"></i>
                                     Save
                                 </button>
                                 @endif
                             </div>
                         </div>
+                        @if($notesAreDraft)
+                            <p class="text-muted small px-3 pt-2 mb-0" id="notes-story-draft-hint">Started from the span story. Save to keep these notes.</p>
+                        @endif
                         <div style="height: calc(100vh - 180px);">
                             <!-- View Mode -->
-                            <div id="notes-view-mode" class="overflow-auto h-100 p-3 notes-content">
+                            <div id="notes-view-mode" class="overflow-auto h-100 p-3 notes-content" @if($notesAreDraft) style="display: none;" @endif>
                                 <div id="notes-content-display" style="white-space: pre-wrap; line-height: 1.6; font-family: inherit;">
-                                    @php
-                                        // Strip leading and trailing whitespace but preserve markdown formatting
-                                        $notes = $span->notes ?? '';
-                                        // Trim only the outer whitespace (leading/trailing newlines and spaces)
-                                        $notes = preg_replace('/^\s+/', '', $notes);
-                                        $notes = preg_replace('/\s+$/', '', $notes);
-                                    @endphp
                                     {{ $notes }}
                                 </div>
                             </div>
                             <!-- Edit Mode -->
-                            <div id="notes-edit-mode" style="display: none; height: 100%;">
+                            <div id="notes-edit-mode" @if($notesAreDraft) style="height: 100%;" @else style="display: none; height: 100%;" @endif>
                                 <textarea 
                                     id="span-notes" 
                                     class="form-control border-0 h-100 p-3 notes-content" 
                                     style="resize: none; font-family: inherit;"
-                                    placeholder="Add notes about {{ $span->name }}...">@php
-                                        // Use the same trimmed version for textarea
-                                        $notes = $span->notes ?? '';
-                                        $notes = preg_replace('/^\s+/', '', $notes);
-                                        $notes = preg_replace('/\s+$/', '', $notes);
-                                    @endphp{{ $notes }}</textarea>
+                                    placeholder="Add notes about {{ $span->name }}...">{{ $notes }}</textarea>
                             </div>
                         </div>
                     </div>
@@ -365,33 +371,102 @@
                         {!! json_encode($firstLevelConnections->pluck('span.name')->merge($secondLevelConnections->pluck('span.name'))->filter()->values()->toArray()) !!}
                     </script>
                 @endif
+                @if(!empty($notesTemplate))
+                    <script type="application/json" id="notes-template-data">
+                        {!! json_encode([
+                            'template' => $notesTemplate,
+                            'storyDraft' => $notesDraftFromStory ?? '',
+                        ]) !!}
+                    </script>
+                @endif
             </div>
         </div>
         
-        <!-- Middle Column - Candidate Spans -->
-        <div class="col-lg-3 col-md-12 p-3" style="height: calc(100vh - 56px);">
+        <!-- Middle Column - Candidate Spans and Magic spanner -->
+        @php
+            $canUseMagicSpanner = auth()->check()
+                && $span->offersNotesMagicSpanner()
+                && $span->isEditableBy(auth()->user());
+            $hasMagicSpannerNotes = !empty($notesHaveFilledContent);
+        @endphp
+        <div class="col-lg-5 col-md-12 p-3" style="height: calc(100vh - 56px);">
             <div class="card h-100">
-                <div class="card-header">
-                    <h5 class="mb-0">
-                        <i class="bi bi-plus-circle me-2"></i>
-                        Candidate Spans
-                    </h5>
-                    <small class="text-muted">Extracted from text</small>
+                <div class="card-header p-0">
+                    <ul class="nav nav-tabs card-header-tabs px-3" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active" id="candidate-spans-tab" data-bs-toggle="tab" data-bs-target="#candidate-spans-pane" type="button" role="tab" aria-controls="candidate-spans-pane" aria-selected="true">
+                                <i class="bi bi-plus-circle me-2"></i>
+                                Candidates
+                            </button>
+                        </li>
+                        @if($canUseMagicSpanner)
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="magic-spanner-tab" data-bs-toggle="tab" data-bs-target="#magic-spanner-pane" type="button" role="tab" aria-controls="magic-spanner-pane" aria-selected="false">
+                                <i class="bi bi-magic me-2"></i>
+                                Magic spanner
+                            </button>
+                        </li>
+                        @endif
+                    </ul>
                 </div>
-                <div class="card-body overflow-auto" style="max-height: calc(100vh - 180px);" id="candidate-spans-container">
-                    <p class="text-muted text-center py-3" id="candidate-spans-empty">
-                        <i class="bi bi-info-circle me-2"></i>
-                        Candidate spans extracted from the {{ $isPrivateIndividual ? 'notes' : 'Wikipedia article' }} will appear here.
-                    </p>
-                    <p class="text-muted small text-center" id="candidate-spans-hint">
-                        Select text in the {{ $isPrivateIndividual ? 'notes' : 'article' }} to extract new spans.
-                    </p>
+                <div class="tab-content h-100">
+                    <div class="tab-pane fade show active h-100" id="candidate-spans-pane" role="tabpanel" aria-labelledby="candidate-spans-tab">
+                        <div class="px-3 pt-3">
+                            <small class="text-muted">Extracted from text</small>
+                        </div>
+                        <div class="card-body overflow-auto" style="max-height: calc(100vh - 180px);" id="candidate-spans-container">
+                            <p class="text-muted text-center py-3" id="candidate-spans-empty">
+                                <i class="bi bi-info-circle me-2"></i>
+                                Candidate spans extracted from the {{ $isPrivateIndividual ? 'notes' : 'Wikipedia article' }} will appear here.
+                            </p>
+                            <p class="text-muted small text-center" id="candidate-spans-hint">
+                                Select text in the {{ $isPrivateIndividual ? 'notes' : 'article' }} to extract new spans.
+                            </p>
+                        </div>
+                    </div>
+                    @if($canUseMagicSpanner)
+                    <div class="tab-pane fade h-100" id="magic-spanner-pane" role="tabpanel" aria-labelledby="magic-spanner-tab"
+                         data-magic-url="{{ route('research.magic-spanner', $span) }}"
+                         data-preview-url="{{ route('spans.improve.preview', $span) }}"
+                         data-apply-url="{{ route('spans.improve.apply', $span) }}"
+                         data-show-url="{{ route('spans.show', $span) }}"
+                         data-date-explore-base="{{ url('/date') }}"
+                         data-has-notes="{{ $hasMagicSpannerNotes ? '1' : '0' }}">
+                        <div class="card-body overflow-auto magic-spanner-preview" style="max-height: calc(100vh - 180px);">
+                            <p class="text-muted small">Read the notes and suggest spans and connections. Nothing is saved until you apply.</p>
+                            @if($hasMagicSpannerNotes)
+                                <button type="button" class="btn btn-primary btn-sm mb-3" id="magic-spanner-run-btn">
+                                    <i class="bi bi-magic me-1"></i>Read notes
+                                </button>
+                            @else
+                                <p class="text-muted" id="magic-spanner-needs-notes">
+                                    @if(!empty($notesTemplate))
+                                        Fill in the template, or add notes about {{ $span->name }}, first.
+                                    @else
+                                        Add notes about {{ $span->name }} first.
+                                    @endif
+                                </p>
+                                <button type="button" class="btn btn-primary btn-sm mb-3" id="magic-spanner-run-btn" disabled>
+                                    <i class="bi bi-magic me-1"></i>Read notes
+                                </button>
+                            @endif
+                            <div id="magic-spanner-status" class="d-none"></div>
+                            <div id="magic-spanner-error" class="alert alert-danger d-none"></div>
+                            <div id="magic-spanner-preview"></div>
+                            <div id="magic-spanner-apply-status" class="alert alert-success d-none"></div>
+                            <div id="magic-spanner-apply-error" class="alert alert-danger d-none"></div>
+                            <button type="button" class="btn btn-success btn-sm d-none" id="magic-spanner-apply-btn">
+                                <i class="bi bi-check-circle me-1"></i>Apply
+                            </button>
+                        </div>
+                    </div>
+                    @endif
                 </div>
             </div>
         </div>
         
         <!-- Right Column - Disambiguation Options or Connected Spans -->
-        <div class="col-lg-4 col-md-12 p-3" style="height: calc(100vh - 56px);">
+        <div class="col-lg-3 col-md-12 p-3" style="height: calc(100vh - 56px);">
             @if(!$isPrivateIndividual && $article && isset($article['is_disambiguation']) && $article['is_disambiguation'])
                 <!-- Disambiguation Options -->
                 <div class="card h-100">
@@ -911,7 +986,7 @@ $(document).ready(function() {
     const $toggleModeIcon = $('#toggle-notes-mode-icon');
     const $toggleModeText = $('#toggle-notes-mode-text');
     let notesSaving = false;
-    let isEditMode = false;
+    let isEditMode = {{ !empty($notesAreDraft) ? 'true' : 'false' }};
     let originalPlainText = ''; // Store original plain text to avoid whitespace issues
     
     // Helper function to trim leading/trailing whitespace while preserving markdown
@@ -1136,6 +1211,8 @@ $(document).ready(function() {
                         originalPlainText = notes;
                         highlightSpanNamesInNotes();
                     }
+                    $('#notes-story-draft-hint').remove();
+                    $(document).trigger('research:notes-saved', [notes]);
                     
                     setTimeout(function() {
                         $saveNotesBtn.html(originalText).removeClass('btn-success').addClass('btn-primary');

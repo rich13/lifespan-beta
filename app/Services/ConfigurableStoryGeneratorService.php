@@ -664,6 +664,24 @@ class ConfigurableStoryGeneratorService
     }
 
     /**
+     * Convert a generated story into plain text for notes.
+     */
+    public function plainTextFromStory(array $story): string
+    {
+        $parts = [];
+
+        foreach ($story['paragraphs'] ?? [] as $paragraph) {
+            $text = trim(html_entity_decode(strip_tags((string) $paragraph), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $text = preg_replace('/[ \t]+/', ' ', $text) ?? $text;
+            if ($text !== '') {
+                $parts[] = $text;
+            }
+        }
+
+        return implode("\n\n", $parts);
+    }
+
+    /**
      * Generate a story for a span at a specific date
      */
     public function generateStoryAtDate(Span $span, string $date): array

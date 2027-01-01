@@ -415,6 +415,84 @@ PROMPT;
     }
 
     /**
+     * Improve a private individual's YAML from the notes on the span.
+     * The notes are the only source. Public reference sites are not used.
+     */
+    public function improveYamlFromNotes(string $name, string $existingYaml, string $notes, string $spanType): array
+    {
+        if (!SchemaGuidedImproveBrief::supports($spanType)) {
+            return [
+                'success' => false,
+                'error' => "Notes-based improvement is not available for span type '{$spanType}'.",
+            ];
+        }
+
+        $existingYaml = $this->yamlWithoutPlacesForPrompt($existingYaml);
+        $cacheKey = $this->getCacheKey($name, null, $spanType) . '_notes_improve_' . md5($existingYaml . "\n" . $notes);
+        $system = $this->notesMagicSpannerSystemPrompt($spanType);
+
+        return $this->improveUntilStructurallyValid(
+            $cacheKey,
+            $name,
+            $spanType,
+            function (?string $validationError) use ($system, $name, $existingYaml, $notes, $spanType) {
+                return $this->requestWithSystem(
+                    $system,
+                    $this->buildNotesMagicSpannerPrompt($name, $existingYaml, $notes, $spanType, $validationError),
+                    $name,
+                    $spanType,
+                    null,
+                    $validationError,
+                    'notes'
+                );
+            }
+        );
+    }
+
+    public function notesMagicSpannerSystemPrompt(string $spanType): string
+    {
+        return <<<'TEXT'
+You turn a private individual's notes into a Lifespan YAML record. The notes are the only source. Do not look the person up on Wikipedia or any other public site. Do not add facts that are not in the notes. If a date, place, or relationship is not stated, omit it. Accuracy comes first.
+
+Ignore HTML comments and any sentence or list item that still contains a square-bracket placeholder such as [birth date] or [mother's name]. Those lines are not facts. Use only the filled-in sentences and any other notes the person wrote.
+
+If the notes give an age, such as "from age 5 to 11", and the existing YAML has the person's birth date in start, convert those ages to years. Use YYYY unless the notes give a more precise date. If there is no birth date, keep the school or other connection and omit the dates.
+
+Keep the span's name and type. Keep metadata.subtype as private_individual. Copy the notes field through unchanged. Preserve every existing id and connection_id. Do not change state.
+
+Return only the YAML. No markdown fences and no commentary.
+
+- Top-level fields are: name, type, state, start, end, description, notes, metadata, sources, access_level.
+- Quote dates as 'YYYY-MM-DD', else 'YYYY-MM', else 'YYYY'. Use end: null only when the notes say something is ongoing.
+- start and end on the span itself are that span's own lifespan. start and end on a connection are the period of association, not the other span's own lifespan.
+- Each connection group is a YAML list. Each item needs name and type.
+- Put a connected span's subtype under that item's metadata.subtype. Never put subtype next to the connection itself.
+- A group named {connection_type}_incoming means the span you are writing is the object. Family is the exception: outgoing family is the children group, and incoming family is the parents group.
+- If the notes name a person, organisation, place, school, society, or other span as related, write that as a connection. Do not leave a documented relationship only in the description.
+- When the notes give a role, put it in metadata.role.
+- Do not invent span types, connection types, subtypes, or metadata fields.
+
+TEXT
+            . "\n"
+            . app(SchemaGuidedImproveBrief::class)->schemaFor($spanType);
+    }
+
+    public function buildNotesMagicSpannerPrompt(string $name, string $existingYaml, string $notes, string $spanType, ?string $validationError = null): string
+    {
+        $prompt = "Read the notes for this {$spanType} and update the YAML from those notes only: {$name}";
+        $prompt .= "\n\nNotes:\n{$notes}\n";
+        $prompt .= "\nExisting YAML:\n```yaml\n{$existingYaml}\n```\n\n";
+        $prompt .= "Use only facts stated in the notes. Ignore HTML comments and any sentence that still contains a square-bracket placeholder. If the notes give ages and the existing YAML has the person's birth date, convert those ages to years. Include every relationship the notes support that matches the live schema, including incoming groups. Preserve existing ids and connection_ids. Return the full YAML.";
+
+        if ($validationError !== null && $validationError !== '') {
+            $prompt .= "\n\nThe previous YAML was rejected by Lifespan validation:\n" . $validationError . "\n";
+            $prompt .= "Fix that error and return the full YAML again. Use only the span types, connection groups, and metadata fields in the system prompt.\n";
+        }
+
+        return $prompt;
+    }
+
+    /**
      * @param callable(?string): array{success: bool, yaml?: string, usage?: array<string, int>, error?: string} $request
      * @return array{success: bool, yaml?: string, usage?: array<string, int>, error?: string, retried_after_validation_error?: string}
      */

@@ -3981,6 +3981,15 @@ class Span extends Model
     }
 
     /**
+     * Magic spanner reads this person's notes. Public figures use Wikipedia instead.
+     * A person with no subtype is treated as a private individual, which is the schema default.
+     */
+    public function offersNotesMagicSpanner(): bool
+    {
+        return $this->type_id === 'person' && !$this->isPublicFigure();
+    }
+
+    /**
      * Private individuals, and connections that include one, are not looked up on Wikipedia.
      */
     public function offersWikipediaDescriptionImport(?Connection $connection = null): bool
