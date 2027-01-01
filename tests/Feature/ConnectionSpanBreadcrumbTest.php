@@ -31,9 +31,11 @@ class ConnectionSpanBreadcrumbTest extends TestCase
             '/breadcrumb-item[^>]*>\s*' . preg_quote($connectionSpan->getDisplayTitleWithDates(), '/') . '\s*</',
             $response->getContent()
         );
+        $response->assertSee('data-span-status-bar', false);
+        $response->assertSee($connectionSpan->getDisplayDateRange());
     }
 
-    public function test_regular_span_page_breadcrumb_still_shows_name_with_dates(): void
+    public function test_regular_span_page_breadcrumb_shows_the_name_without_dates(): void
     {
         $user = User::factory()->create();
         $span = Span::factory()->create([
@@ -51,9 +53,15 @@ class ConnectionSpanBreadcrumbTest extends TestCase
 
         $response->assertOk();
         $this->assertMatchesRegularExpression(
+            '/breadcrumb-item active[^>]*>\s*' . preg_quote($span->fresh()->getDisplayTitle(), '/') . '\s*</',
+            $response->getContent()
+        );
+        $this->assertDoesNotMatchRegularExpression(
             '/breadcrumb-item active[^>]*>\s*' . preg_quote($span->fresh()->getDisplayTitleWithDates(), '/') . '\s*</',
             $response->getContent()
         );
+        $response->assertSee('data-span-status-dates', false);
+        $response->assertSee($span->fresh()->getDisplayDateRange());
     }
 
     /**

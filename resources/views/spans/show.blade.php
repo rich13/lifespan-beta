@@ -103,14 +103,14 @@
         }
         // Current page (last breadcrumb item).
         // Connection pages already read as a sentence (subject / predicate / object),
-        // so the last crumb stays as the object name. Other spans show name with dates.
+        // so the last crumb stays as the object name. Other spans show the display name.
         $hasConnectionSentenceBreadcrumb = count($breadcrumbItems) === 3
             && (
                 (isset($connectionType) && isset($subject) && isset($object))
                 || $span->type_id === 'connection'
             );
         if (! $hasConnectionSentenceBreadcrumb) {
-            $breadcrumbItems[count($breadcrumbItems) - 1]['text'] = $span->getDisplayTitleWithDates();
+            $breadcrumbItems[count($breadcrumbItems) - 1]['text'] = $span->getDisplayTitle();
         }
     @endphp
     
@@ -409,7 +409,6 @@
                     @endif
                 @endif
                 <x-spans.partials.sources :span="$span" :connectionForSpan="$connectionForSpan ?? null" />
-                <x-spans.partials.status :span="$span" />
                 {{-- <x-spans.partials.notes :span="$span" /> --}}
 
             </div>

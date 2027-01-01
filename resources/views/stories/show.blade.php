@@ -44,11 +44,6 @@
     <div class="mb-4">
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
             <h1 class="h3 mb-0">{{ $story->name }}</h1>
-            <x-spans.partials.status
-                :span="$story"
-                :access-url="route('stories.access-level.update', $story)"
-                :groups-url="route('stories.group-permissions.get', $story)"
-            />
         </div>
         @if($story->description)
             <p class="text-muted mb-0">{{ $story->description }}</p>

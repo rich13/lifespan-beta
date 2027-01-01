@@ -23,6 +23,11 @@ if ($isPlaquesInterface) {
     $guestAppContentClass .= ' places-app-content--guest';
 }
 $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
+$spanPageStatus = \App\Support\SpanPageStatus::fromViewData([
+    'span' => $span ?? null,
+    'photo' => $photo ?? null,
+    'story' => $story ?? null,
+]);
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['sidebar-collapsed' => $sidebarCollapsed])>
@@ -504,7 +509,7 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
         })();
         </script>
     </head>
-    <body class="bg-light" data-tour-audience="{{ auth()->check() ? 'user' : 'guest' }}">
+    <body class="bg-light{{ $spanPageStatus ? ' has-span-status-bar' : '' }}" data-tour-audience="{{ auth()->check() ? 'user' : 'guest' }}">
         <div class="row">
             @auth
                 @if(request()->routeIs('profile.complete') || request()->routeIs('profile.complete.store'))
@@ -539,6 +544,7 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
 
                     <!-- Main Content Area with Top Navigation -->
                     <div id="main-content" class="bg-light main-content{{ $sidebarCollapsed ? ' collapsed' : '' }}">
+                        <div class="app-topnav-stack">
                         <!-- Top Navigation Bar -->
                         <x-topnav-container>
                             <!-- Mobile Menu Button -->
@@ -566,6 +572,15 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
                                 <i class="bi bi-three-dots-vertical fs-4"></i>
                             </button>
                         </x-topnav-container>
+
+                        @if($spanPageStatus)
+                            <x-topnav.span-status-bar
+                                :span="$spanPageStatus['span']"
+                                :access-url="$spanPageStatus['accessUrl']"
+                                :groups-url="$spanPageStatus['groupsUrl']"
+                            />
+                        @endif
+                        </div>
                         
                         <!-- Page Content -->
                         <div class="{{ $appContentClass }}">
@@ -587,7 +602,16 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
                 @endif
             @else
                 <!-- Guest Top Navigation Bar -->
+                <div class="app-topnav-stack">
                 <x-topnav.guest-topnav />
+                @if($spanPageStatus)
+                    <x-topnav.span-status-bar
+                        :span="$spanPageStatus['span']"
+                        :access-url="$spanPageStatus['accessUrl']"
+                        :groups-url="$spanPageStatus['groupsUrl']"
+                    />
+                @endif
+                </div>
                 
                 <!-- Guest Content Area -->
                 <div class="row">

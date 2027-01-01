@@ -142,10 +142,6 @@
                     </div>
                 </div>
 
-                <div class="mb-3">
-                    <x-spans.partials.status :span="$span" />
-                </div>
-
                 <x-spans.partials.sources :span="$span" />
             </div>
         </div>

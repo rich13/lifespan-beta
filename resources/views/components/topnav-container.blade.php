@@ -7,8 +7,8 @@ $isTimeTravel = !empty($timeTravelDate);
 
 // Define variants for different contexts
 $variants = [
-    'default' => 'bg-light border-bottom shadow-sm',
-    'guest' => 'bg-light border-bottom shadow-sm',
+    'default' => 'app-topnav border-bottom shadow-sm',
+    'guest' => 'app-topnav border-bottom shadow-sm',
     'sidebar' => 'bg-secondary border-end'
 ];
 
@@ -16,7 +16,7 @@ $containerClass = $variants[$variant] ?? $variants['default'];
 
 // Add time travel styling if in time travel mode
 if ($isTimeTravel) {
-    $containerClass = str_replace('bg-light', 'bg-warning', $containerClass);
+    $containerClass = str_replace('app-topnav', 'bg-warning', $containerClass);
     $containerClass = str_replace('bg-secondary', 'bg-warning', $containerClass);
 }
 // Allow date dropdown menus to overflow on date explore page

@@ -1010,17 +1010,50 @@ class Span extends Model
     public function getDisplayTitleWithDates(): string
     {
         $name = $this->getDisplayTitle();
-        $start = $this->human_readable_start_date;
-        $end = $this->human_readable_end_date;
-        if ($start || $end) {
-            if ($start && $end && $this->hasIdenticalStartAndEndDates()) {
-                $range = (string) $start;
-            } else {
-                $range = trim(($start ?? '…').' – '.($end ?? 'now'));
-            }
-            return $name.' ('.$range.')';
+        $range = $this->getDisplayDateRange();
+
+        return $range ? $name.' ('.$range.')' : $name;
+    }
+
+    /**
+     * Human-readable date range for chrome such as the span status bar.
+     * e.g. "3 January, 1978 – now" or "1874 – 1965"
+     */
+    public function getDisplayDateRange(): ?string
+    {
+        $start = $this->formatDayMonthYearDate($this->start_year, $this->start_month, $this->start_day);
+        $end = $this->formatDayMonthYearDate($this->end_year, $this->end_month, $this->end_day);
+
+        if (! $start && ! $end) {
+            return null;
         }
-        return $name;
+
+        if ($start && $end && $this->hasIdenticalStartAndEndDates()) {
+            return $start;
+        }
+
+        return trim(($start ?? '…').' – '.($end ?? 'now'));
+    }
+
+    /**
+     * Format a date as day month, year when the day is known.
+     * e.g. "3 January, 1978", "January 1978", or "1978"
+     */
+    public function formatDayMonthYearDate($year, $month = null, $day = null): ?string
+    {
+        if (! $year) {
+            return null;
+        }
+
+        if ($day && $month) {
+            return date('j F, Y', mktime(0, 0, 0, (int) $month, (int) $day, (int) $year));
+        }
+
+        if ($month) {
+            return date('F Y', mktime(0, 0, 0, (int) $month, 1, (int) $year));
+        }
+
+        return (string) $year;
     }
     
     /**

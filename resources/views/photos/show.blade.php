@@ -101,18 +101,6 @@
 
             <!-- Annotations/Notes Card -->
             <x-spans.cards.note-spans-card :span="$photo" />
-
-            <!-- Photo Status -->
-            <div class="card">
-                <div class="card-header">
-                    <h5 class="card-title mb-0">
-                        <i class="bi bi-info-circle me-2"></i>Status
-                    </h5>
-                </div>
-                <div class="card-body">
-                    <x-spans.partials.status :span="$photo" />
-                </div>
-            </div>
         </div>
     </div>
 </div>

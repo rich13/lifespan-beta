@@ -5,14 +5,12 @@ namespace Tests\Feature;
 use App\Models\Connection;
 use App\Models\Span;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class ExperimentalSpanPageTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_guest_can_view_public_span_basics(): void
     {
@@ -312,6 +310,11 @@ class ExperimentalSpanPageTest extends TestCase
             'access_level' => 'public',
             'name' => 'Ada Lovelace',
             'start_year' => 1980,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
             'metadata' => ['subtype' => 'public_figure'],
         ]);
         $school = Span::factory()->create([
@@ -412,6 +415,11 @@ class ExperimentalSpanPageTest extends TestCase
             'access_level' => 'public',
             'name' => 'Jane Doe',
             'start_year' => 1970,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
         ]);
 
         $hasRoleSpanIds = [];

@@ -560,13 +560,6 @@
                             </div>
                         </div>
                         
-                        <!-- Status -->
-                        @if($span)
-                            <div class="mb-3">
-                                <x-spans.partials.status :span="$span" />
-                            </div>
-                        @endif
-                        
                         <!-- Notes -->
                         @if($span)
                             <x-spans.cards.note-spans-card :span="$span" />

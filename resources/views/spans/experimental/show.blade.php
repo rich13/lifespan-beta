@@ -3,7 +3,7 @@
 @section('page_title')
     @php
         $breadcrumbItems = [[
-            'text' => $displayTitleWithDates,
+            'text' => $span->getDisplayTitle(),
             'url' => route('spans.show', $span),
             'icon' => $span->type_id,
             'icon_category' => 'span',

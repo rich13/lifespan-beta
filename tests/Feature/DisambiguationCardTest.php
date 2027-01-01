@@ -18,6 +18,11 @@ class DisambiguationCardTest extends TestCase
             'owner_id' => $owner->id,
             'updater_id' => $owner->id,
             'start_year' => 1941,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
             'metadata' => ['subtype' => 'public_figure'],
         ]);
         $track = Span::factory()->public()->create([
@@ -27,6 +32,11 @@ class DisambiguationCardTest extends TestCase
             'owner_id' => $owner->id,
             'updater_id' => $owner->id,
             'start_year' => 1971,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
             'metadata' => ['subtype' => 'track'],
         ]);
         Span::factory()->public()->create([
@@ -36,6 +46,11 @@ class DisambiguationCardTest extends TestCase
             'owner_id' => $owner->id,
             'updater_id' => $owner->id,
             'start_year' => 1975,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+            'end_month' => null,
+            'end_day' => null,
             'metadata' => ['subtype' => 'album'],
         ]);
 
