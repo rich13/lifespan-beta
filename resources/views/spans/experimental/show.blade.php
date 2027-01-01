@@ -74,6 +74,7 @@
         @endif
 
         <x-spans.cards.aka-card :span="$span" :precomputedConnections="$spanShowContext->connections" />
+        <x-spans.cards.disambiguation-card :span="$span" />
         <x-spans.partials.image-gallery :span="$span" :precomputedConnections="$spanShowContext->connections" />
         <x-spans.cards.collections-card :span="$span" :precomputedConnections="$spanShowContext->connections" />
 

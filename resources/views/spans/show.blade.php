@@ -232,6 +232,8 @@
                 
                 <!-- AKA Card - Show alternative names if they exist -->
                 <x-spans.cards.aka-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+
+                <x-spans.cards.disambiguation-card :span="$span" />
                 
                 <!-- Plaque card when this span is featured on a blue plaque -->
                 <x-spans.cards.blue-plaque-card :span="$span" :bluePlaqueCardData="$bluePlaqueCardData ?? null" />

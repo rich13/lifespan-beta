@@ -87,6 +87,15 @@ final class SpanShowCardCatalogue
                 'notes' => 'has_name slice from dump; stored name keeps the span dates except for a person',
             ],
             [
+                'id' => 'disambiguation',
+                'name' => 'Disambiguation',
+                'status' => 'shared',
+                'span_types' => ['*'],
+                'except_types' => ['connection'],
+                'in_lab' => true,
+                'notes' => 'Other accessible spans with the same slugified name; connections excluded',
+            ],
+            [
                 'id' => 'works',
                 'name' => 'Works',
                 'status' => 'shared',

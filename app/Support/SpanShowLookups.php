@@ -6,6 +6,7 @@ use App\Models\Connection;
 use App\Models\Span;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 
 /**
  * Batched lookups that are not in a span’s connections dump.
@@ -207,5 +208,52 @@ final class SpanShowLookups
             ->get();
 
         return $asSubject->merge($asObject);
+    }
+
+    /**
+     * Other accessible spans whose names slugify to the same value.
+     * Connection spans are left out: their names are relationship sentences.
+     *
+     * @return Collection<int, Span>
+     */
+    public static function spansWithSameName(Span $span): Collection
+    {
+        if ($span->type_id === 'connection') {
+            return collect();
+        }
+
+        $nameSlug = Str::slug($span->name);
+        $escapedSlug = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $nameSlug);
+
+        $candidates = Span::query()
+            ->where('id', '!=', $span->id)
+            ->where('type_id', '!=', 'connection')
+            ->where(function ($query) use ($span, $nameSlug, $escapedSlug) {
+                $query->whereRaw('LOWER(name) = ?', [mb_strtolower($span->name)]);
+                if ($nameSlug !== '') {
+                    $query->orWhere('slug', $nameSlug)
+                        ->orWhere('slug', 'like', $escapedSlug.'-%');
+                }
+            })
+            ->orderBy('type_id')
+            ->orderBy('name')
+            ->orderBy('slug')
+            ->get();
+
+        $user = Auth::user();
+
+        return $candidates
+            ->filter(function (Span $other) use ($span, $nameSlug, $user) {
+                if (! $other->isAccessibleBy($user)) {
+                    return false;
+                }
+
+                if ($nameSlug === '') {
+                    return mb_strtolower($other->name) === mb_strtolower($span->name);
+                }
+
+                return Str::slug($other->name) === $nameSlug;
+            })
+            ->values();
     }
 }
