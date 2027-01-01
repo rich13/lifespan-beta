@@ -2466,6 +2466,7 @@ class YamlSpanService
         if ($existing) {
             $updated[] = $subjectItem;
         } else {
+            $subjectItem['near_misses'] = $this->nearMissesFor($name, $type);
             $created[] = $subjectItem;
         }
         $seenKeys[$name . '|' . $type] = true;
@@ -2683,7 +2684,118 @@ class YamlSpanService
             'connection_type' => $storageType,
             'changes' => $changes,
             'card' => $card,
+            'near_misses' => $this->nearMissesFor($name, $type),
         ];
+    }
+
+    /**
+     * @return array<int, array{id: string, name: string, type: string, url: string, state: string|null}>
+     */
+    private function nearMissesFor(string $name, string $type): array
+    {
+        return app(NearMissSpanMatcher::class)->find($name, $type, auth()->user());
+    }
+
+    /**
+     * Rewrite YAML so accepted near-miss names point at the existing spans.
+     *
+     * @param array<int, array{name?: string, type?: string, span_id?: string}> $acceptances
+     */
+    public function applyNearMissAcceptances(string $yamlContent, array $acceptances, ?\App\Models\User $viewer = null): string
+    {
+        if ($acceptances === []) {
+            return $yamlContent;
+        }
+
+        $data = Yaml::parse($yamlContent);
+        if (!is_array($data)) {
+            throw new \InvalidArgumentException('YAML must parse to an array');
+        }
+
+        $matcher = app(NearMissSpanMatcher::class);
+        $resolved = [];
+        foreach ($acceptances as $acceptance) {
+            if (!is_array($acceptance)) {
+                throw new \InvalidArgumentException('Each near-miss choice must name a span.');
+            }
+
+            $proposedName = trim((string) ($acceptance['name'] ?? ''));
+            $type = trim((string) ($acceptance['type'] ?? ''));
+            $spanId = trim((string) ($acceptance['span_id'] ?? ''));
+            if ($proposedName === '' || $type === '' || $spanId === '') {
+                throw new \InvalidArgumentException('Each near-miss choice must name a span.');
+            }
+
+            $span = Span::query()->viewableBy($viewer)->find($spanId);
+            if (!$span || $span->type_id !== $type || !$matcher->isNearMiss($proposedName, $span->name)) {
+                throw new \InvalidArgumentException('That near-miss span cannot be used for ' . $proposedName . '.');
+            }
+
+            $resolved[$this->nearMissKey($proposedName, $type)] = $span;
+        }
+
+        $subjectName = trim((string) ($data['name'] ?? ''));
+        $subjectType = trim((string) ($data['type'] ?? ''));
+        $subjectKey = $this->nearMissKey($subjectName, $subjectType);
+        if (isset($resolved[$subjectKey])) {
+            $data['name'] = $resolved[$subjectKey]->name;
+            $data['id'] = $resolved[$subjectKey]->id;
+        }
+
+        $connections = $data['connections'] ?? [];
+        if (is_array($connections)) {
+            foreach ($connections as $connectionType => $connectionList) {
+                if (!is_array($connectionList)) {
+                    continue;
+                }
+
+                foreach ($connectionList as $index => $connection) {
+                    if (!is_array($connection)) {
+                        continue;
+                    }
+
+                    $connectionName = trim((string) ($connection['name'] ?? ''));
+                    $connectionTargetType = trim((string) ($connection['type'] ?? ''));
+                    $connectionKey = $this->nearMissKey($connectionName, $connectionTargetType);
+                    if (isset($resolved[$connectionKey])) {
+                        $connection['name'] = $resolved[$connectionKey]->name;
+                        $connection['id'] = $resolved[$connectionKey]->id;
+                    }
+
+                    $nestedConnections = $connection['nested_connections'] ?? [];
+                    if (is_array($nestedConnections)) {
+                        foreach ($nestedConnections as $nestedIndex => $nested) {
+                            if (!is_array($nested)) {
+                                continue;
+                            }
+
+                            $nestedName = trim((string) ($nested['target_name'] ?? ''));
+                            $nestedType = trim((string) ($nested['target_type'] ?? ''));
+                            $nestedKey = $this->nearMissKey($nestedName, $nestedType);
+                            if (isset($resolved[$nestedKey])) {
+                                $nested['target_name'] = $resolved[$nestedKey]->name;
+                                $nested['target_id'] = $resolved[$nestedKey]->id;
+                                $nestedConnections[$nestedIndex] = $nested;
+                            }
+                        }
+                        $connection['nested_connections'] = $nestedConnections;
+                    }
+
+                    $connectionList[$index] = $connection;
+                }
+
+                $connections[$connectionType] = $connectionList;
+            }
+
+            $data['connections'] = $connections;
+        }
+
+        return Yaml::dump($data, 8, 2);
+    }
+
+    private function nearMissKey(string $name, string $type): string
+    {
+        return mb_strtolower(trim($name)) . '|' . trim($type);
     }
 
     /**

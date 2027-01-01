@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Helpers\DateHelper;
 use App\Models\Span;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -335,9 +336,25 @@ class SpanController extends Controller
 
         $validated = $request->validate([
             'ai_yaml' => 'required|string',
+            'near_miss_acceptances' => 'sometimes|array',
+            'near_miss_acceptances.*.name' => 'required|string',
+            'near_miss_acceptances.*.type' => 'required|string',
+            'near_miss_acceptances.*.span_id' => 'required|uuid',
         ]);
 
         $yamlService = app(YamlSpanService::class);
+        try {
+            $validated['ai_yaml'] = $yamlService->applyNearMissAcceptances(
+                $validated['ai_yaml'],
+                $validated['near_miss_acceptances'] ?? [],
+                $request->user()
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ], 422);
+        }
         $validationResult = $yamlService->yamlToSpanDataForPreview($validated['ai_yaml']);
 
         if (!$validationResult['success']) {
@@ -381,6 +398,7 @@ class SpanController extends Controller
             ],
             'existing_span' => $existing,
             'import_discography' => app(MusicBrainzImportService::class)->researchIndicatesMusicArtist($data),
+            'yaml' => $validated['ai_yaml'],
         ]);
     }
 
@@ -888,11 +906,22 @@ class SpanController extends Controller
             'type_id' => 'required|string|exists:span_types,type_id',
             'state' => 'required|in:draft,placeholder,complete',
             'ai_yaml' => 'required|string',
+            'near_miss_acceptances' => 'sometimes|array',
+            'near_miss_acceptances.*.name' => 'required|string',
+            'near_miss_acceptances.*.type' => 'required|string',
+            'near_miss_acceptances.*.span_id' => 'required|uuid',
         ]);
 
         $confirmMerge = $request->boolean('confirm_merge', false);
 
         try {
+            $yamlService = app(YamlSpanService::class);
+            $validated['ai_yaml'] = $yamlService->applyNearMissAcceptances(
+                $validated['ai_yaml'],
+                $validated['near_miss_acceptances'] ?? [],
+                $request->user()
+            );
+
             // Get the system user for AI-generated spans
             $systemUser = User::where('email', 'system@lifespan.app')->first();
             if (!$systemUser) {
@@ -3819,6 +3848,93 @@ class SpanController extends Controller
     }
 
     /**
+     * Fill in a missing start date from an Echoes question.
+     */
+    public function updateStartDate(Request $request, Span $span): JsonResponse
+    {
+        $this->authorize('update', $span);
+
+        if ($span->start_year && $span->start_month && $span->start_day) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This span already has a start date.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'start_year' => 'required|integer|min:1|max:2100',
+            'start_month' => 'nullable|integer|between:1,12',
+            'start_day' => 'nullable|integer|between:1,31',
+        ]);
+
+        $year = (int) $validated['start_year'];
+        $month = isset($validated['start_month']) ? (int) $validated['start_month'] : null;
+        $day = isset($validated['start_day']) ? (int) $validated['start_day'] : null;
+
+        if ($span->start_year && (int) $span->start_year !== $year) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The year is already known. Please add a month.',
+                'errors' => ['start_year' => ['The year is already known. Please add a month.']],
+            ], 422);
+        }
+
+        if ($span->start_year && ! $month) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please add a month.',
+                'errors' => ['start_month' => ['Please add a month.']],
+            ], 422);
+        }
+
+        if ($span->start_year && $span->start_month && (int) $span->start_month !== $month) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The month is already known. Please add a day.',
+                'errors' => ['start_month' => ['The month is already known. Please add a day.']],
+            ], 422);
+        }
+
+        if ($span->start_year && $span->start_month && ! $day) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please add a day.',
+                'errors' => ['start_day' => ['Please add a day.']],
+            ], 422);
+        }
+
+        if ($day && ! $month) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Month is required when providing a day.',
+                'errors' => ['start_month' => ['Month is required when providing a day.']],
+            ], 422);
+        }
+
+        if (! DateHelper::isValidDate($year, $month, $day)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please enter a valid date.',
+                'errors' => ['start_year' => ['Please enter a valid date.']],
+            ], 422);
+        }
+
+        $span->start_year = $year;
+        $span->start_month = $month;
+        $span->start_day = $day;
+        $span->updater_id = Auth::id();
+        $span->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Date saved.',
+            'start_year' => $span->start_year,
+            'start_month' => $span->start_month,
+            'start_day' => $span->start_day,
+        ]);
+    }
+
+    /**
      * Get YAML content for a span
      */
     public function getYaml(Span $span)
@@ -6512,10 +6628,19 @@ class SpanController extends Controller
         
         $validated = $request->validate([
             'ai_yaml' => 'required|string',
+            'near_miss_acceptances' => 'sometimes|array',
+            'near_miss_acceptances.*.name' => 'required|string',
+            'near_miss_acceptances.*.type' => 'required|string',
+            'near_miss_acceptances.*.span_id' => 'required|uuid',
         ]);
 
         try {
             $yamlService = app(YamlSpanService::class);
+            $validated['ai_yaml'] = $yamlService->applyNearMissAcceptances(
+                $validated['ai_yaml'],
+                $validated['near_miss_acceptances'] ?? [],
+                $request->user()
+            );
 
             // Parse and validate the AI YAML data
             Log::info('AI YAML improvement content for validation', [
@@ -6622,6 +6747,11 @@ class SpanController extends Controller
                 return response()->json($errorResponse, 500);
             }
 
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ], 422);
         } catch (\Exception $e) {
             Log::error('AI span improvement error', [
                 'error' => $e->getMessage(),
@@ -6666,6 +6796,10 @@ class SpanController extends Controller
         
         $validated = $request->validate([
             'ai_yaml' => 'required|string',
+            'near_miss_acceptances' => 'sometimes|array',
+            'near_miss_acceptances.*.name' => 'required|string',
+            'near_miss_acceptances.*.type' => 'required|string',
+            'near_miss_acceptances.*.span_id' => 'required|uuid',
         ]);
 
         Log::info('Preview improvement request', [
@@ -6678,6 +6812,11 @@ class SpanController extends Controller
 
         try {
             $yamlService = app(YamlSpanService::class);
+            $validated['ai_yaml'] = $yamlService->applyNearMissAcceptances(
+                $validated['ai_yaml'],
+                $validated['near_miss_acceptances'] ?? [],
+                $request->user()
+            );
 
             // Parse and validate the AI YAML data (skip slug validation for preview)
             $validationResult = $yamlService->yamlToSpanDataForPreview($validated['ai_yaml'], $span);
@@ -6747,9 +6886,15 @@ class SpanController extends Controller
                 'span_effects' => $spanEffects,
                 'current_data' => $currentData,
                 'merged_data' => $mergedData,
+                'yaml' => $validated['ai_yaml'],
                 'message' => 'Preview generated successfully'
             ]);
 
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ], 422);
         } catch (\Exception $e) {
             Log::error('AI span improvement preview error', [
                 'error' => $e->getMessage(),

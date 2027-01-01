@@ -517,6 +517,7 @@ $(function () {
         wikipedia: [],
         existingMatches: [],
         existingSpan: null,
+        nearMissAcceptances: [],
         musicbrainzId: '',
         previousStage: 'prompt'
     };
@@ -1071,6 +1072,7 @@ $(function () {
         }
         html += '</div></div>';
         html += renderNotes(item.changes || []);
+        html += renderNearMissPrompt(item);
         return html;
     }
 
@@ -1120,6 +1122,7 @@ $(function () {
         html += renderDateButtons(card);
         html += '</div></div>';
         html += renderNotes(card.notes || item.changes || []);
+        html += renderNearMissPrompt(item);
         return html;
     }
 
@@ -1135,7 +1138,34 @@ $(function () {
         html += '<span class="badge ' + badgeClass + '">' + badgeLabel + '</span>';
         html += '</div>';
         html += renderNotes(item.changes || []);
+        html += renderNearMissPrompt(item);
         html += '</div>';
+        return html;
+    }
+
+    function renderNearMissPrompt(item) {
+        const misses = item && item.near_misses ? item.near_misses : [];
+        if (!misses.length || (item.action && item.action !== 'create')) {
+            return '';
+        }
+
+        const question = misses.length === 1
+            ? ('Do you mean ' + misses[0].name + '?')
+            : 'Do you mean one of these?';
+
+        let html = '<div class="improve-near-miss alert alert-warning py-2 px-3 mb-2">';
+        html += '<p class="mb-2">' + escapeHtml(question) + '</p>';
+        html += '<div class="d-flex flex-wrap gap-2">';
+        misses.forEach(function (miss) {
+            html += '<button type="button" class="btn btn-sm btn-outline-primary improve-near-miss-use"';
+            html += ' data-proposed-name="' + escapeHtml(item.name || '') + '"';
+            html += ' data-proposed-type="' + escapeHtml(item.type || '') + '"';
+            html += ' data-span-id="' + escapeHtml(miss.id || '') + '">';
+            html += 'Use ' + escapeHtml(miss.name || '') + '</button>';
+        });
+        html += '<button type="button" class="btn btn-sm btn-outline-secondary improve-near-miss-keep">Keep ' + escapeHtml(item.name || '') + '</button>';
+        html += '</div></div>';
+
         return html;
     }
 
@@ -1282,6 +1312,7 @@ $(function () {
             method: 'POST',
             data: {
                 ai_yaml: yaml,
+                near_miss_acceptances: draft.nearMissAcceptances,
                 _token: csrfToken
             },
             success: function (response) {
@@ -1292,6 +1323,10 @@ $(function () {
                     return;
                 }
                 draft.existingSpan = response.existing_span || null;
+                if (response.yaml) {
+                    draft.yaml = response.yaml;
+                    $('#create-yaml').val(response.yaml);
+                }
                 if (response.parsed) {
                     if (response.parsed.name) {
                         draft.name = response.parsed.name;
@@ -1420,6 +1455,7 @@ $(function () {
                     return;
                 }
                 draft.yaml = response.yaml;
+                draft.nearMissAcceptances = [];
                 $('#create-yaml').val(response.yaml);
                 loadPreview();
             },
@@ -1643,6 +1679,19 @@ $(function () {
     });
     $('#prompt-manual-btn, #confirm-manual-btn, #error-manual-btn').on('click', openManual);
     $('#refresh-preview-btn').on('click', loadPreview);
+
+    $('#preview-content').on('click', '.improve-near-miss-use', function () {
+        const $btn = $(this);
+        draft.nearMissAcceptances.push({
+            name: $btn.attr('data-proposed-name') || '',
+            type: $btn.attr('data-proposed-type') || '',
+            span_id: $btn.attr('data-span-id') || ''
+        });
+        loadPreview();
+    });
+    $('#preview-content').on('click', '.improve-near-miss-keep', function () {
+        $(this).closest('.improve-near-miss').addClass('d-none');
+    });
     $('#create-span-btn').on('click', function () {
         storeSpan(false);
     });
