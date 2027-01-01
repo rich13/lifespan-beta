@@ -5,6 +5,7 @@ namespace App\Observers;
 use App\Jobs\WarmPublicSpanPagesJob;
 use App\Models\Connection;
 use App\Models\Span;
+use App\Services\CreatedConnectionDateService;
 use App\Services\Lifespan\EpistemicRevisionRecorder;
 use App\Services\PublicSpanCache;
 use App\Services\RelationshipConnectionEndDateService;
@@ -45,6 +46,8 @@ class ConnectionObserver
             app(RelationshipConnectionEndDateService::class)->endConnectionIfNeeded($connection);
         }
 
+        app(CreatedConnectionDateService::class)->closeConnectionIfNeeded($connection);
+
         $this->invalidateAndRewarmAffectedSpans($connection);
     }
 
@@ -55,6 +58,8 @@ class ConnectionObserver
     public function updated(Connection $connection): void
     {
         $this->epistemicRevisionRecorder->recordConnectionIfChanged($connection);
+
+        app(CreatedConnectionDateService::class)->closeConnectionIfNeeded($connection);
 
         if (Connection::$skipCacheClearingDuringImport) {
             return;

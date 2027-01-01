@@ -172,7 +172,7 @@
                 }
             @endphp
             
-            @if($connection->connectionSpan->end_year)
+            @if($connection->connectionSpan->end_year && ! $connection->connectionSpan->hasIdenticalStartAndEndDates())
                 <button type="button" class="btn inactive">
                     {{ $datePreposition }}
                 </button>

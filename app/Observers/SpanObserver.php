@@ -4,6 +4,7 @@ namespace App\Observers;
 
 use App\Jobs\WarmPublicSpanPagesJob;
 use App\Models\Span;
+use App\Services\CreatedConnectionDateService;
 use App\Services\Lifespan\EpistemicRevisionRecorder;
 use App\Services\PublicSpanCache;
 use App\Services\RelationshipConnectionEndDateService;
@@ -60,6 +61,8 @@ class SpanObserver
             }
         }
         
+        app(CreatedConnectionDateService::class)->closeSpanIfCreatedConnection($span);
+
         // Handle public figure access level
         if ($span->type_id === 'person') {
             $metadata = $span->metadata ?? [];

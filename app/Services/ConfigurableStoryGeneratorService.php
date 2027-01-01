@@ -148,9 +148,17 @@ class ConfigurableStoryGeneratorService
             if ($connectionSpan->start_year) {
                 $startHtml = $this->formatDateLink($connectionSpan->start_year, $connectionSpan->start_month, $connectionSpan->start_day);
                 if ($connectionSpan->end_year) {
-                    // Has an end date - show "from X until Y"
-                    $endHtml = $this->formatDateLink($connectionSpan->end_year, $connectionSpan->end_month, $connectionSpan->end_day);
-                    $sentence .= " from $startHtml until $endHtml";
+                    if ($connectionSpan->hasIdenticalStartAndEndDates()) {
+                        $preposition = $this->getGenericDatePreposition(
+                            $connectionSpan->start_year,
+                            $connectionSpan->start_month,
+                            $connectionSpan->start_day
+                        );
+                        $sentence .= " $preposition $startHtml";
+                    } else {
+                        $endHtml = $this->formatDateLink($connectionSpan->end_year, $connectionSpan->end_month, $connectionSpan->end_day);
+                        $sentence .= " from $startHtml until $endHtml";
+                    }
                 } else {
                     // No end date - ongoing, show "since X"
                     $sentence .= " since $startHtml";
