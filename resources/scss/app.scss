@@ -3155,3 +3155,87 @@ $admin-tool-groups: (
   }
 }
 
+.admin-book-import-page {
+  .book-cover {
+    max-width: 100px;
+    height: auto;
+    border-radius: 4px;
+  }
+
+  .author-profile {
+    max-width: 80px;
+    height: auto;
+    border-radius: 50%;
+  }
+
+  .book-details-grid {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    gap: 20px;
+  }
+
+  .book-item {
+    cursor: pointer;
+    transition: background-color 0.2s;
+  }
+
+  .book-item:hover {
+    background-color: #f8f9fa;
+  }
+
+  .book-item.active {
+    background-color: #e7f3ff;
+    border-left: 3px solid #0d6efd;
+  }
+
+  .book-import-sidebar-list {
+    max-height: 70vh;
+    overflow-y: auto;
+  }
+
+  .book-import-icon-col {
+    width: 80px;
+  }
+
+  .book-result-icon {
+    font-size: 3rem;
+    color: #6c757d;
+  }
+
+  .book-preview-icon {
+    font-size: 8rem;
+    color: #6c757d;
+  }
+
+  .author-profile-placeholder {
+    width: 80px;
+    height: 80px;
+    border-radius: 50%;
+  }
+
+  .author-profile-icon {
+    font-size: 2rem;
+  }
+
+  .author-card {
+    width: 200px;
+  }
+
+  .author-card-placeholder {
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+  }
+
+  .search-author-books-compact {
+    font-size: 0.7rem;
+    padding: 0.15rem 0.3rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .admin-book-import-page .book-details-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

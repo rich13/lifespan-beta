@@ -8,15 +8,19 @@ use Illuminate\Support\Facades\Log;
 use App\Services\WikidataBookService;
 use App\Models\Span;
 use App\Models\Connection;
+use App\Support\BookImportLookup;
 
 class BookImportController extends Controller
 {
     protected $wikidataBookService;
 
+    protected BookImportLookup $bookImportLookup;
+
     public function __construct()
     {
         $this->middleware(['auth', 'admin']);
         $this->wikidataBookService = new WikidataBookService();
+        $this->bookImportLookup = new BookImportLookup();
     }
 
     public function index()
@@ -26,6 +30,12 @@ class BookImportController extends Controller
             ->whereJsonContains('metadata->subtype', 'book')
             ->orderBy('name')
             ->get();
+
+        foreach ($books as $book) {
+            $terms = $this->bookImportLookup->searchTerms($book);
+            $book->setAttribute('search_title', $terms['title']);
+            $book->setAttribute('search_author', $terms['author']);
+        }
         
         return view('admin.import.book.index', compact('books'));
     }
@@ -37,6 +47,7 @@ class BookImportController extends Controller
     {
         $request->validate([
             'query' => 'nullable|string|min:1',
+            'author' => 'nullable|string',
             'author_id' => 'nullable|string',
             'page' => 'nullable|integer|min:1',
             'per_page' => 'nullable|integer|min:1|max:500',
@@ -94,15 +105,21 @@ class BookImportController extends Controller
             ]);
 
             $books = $this->wikidataBookService->searchBook($query);
+            $author = $request->input('author');
+            $books = $this->bookImportLookup->filterByAuthor($books, is_string($author) ? $author : null);
+            $clearMatch = $this->bookImportLookup->clearMatchId($books);
             
             Log::info('Book search results', [
                 'query' => $query,
+                'author' => $author,
                 'results_count' => count($books),
+                'clear_match' => $clearMatch,
             ]);
 
             return response()->json([
                 'success' => true,
                 'books' => $books,
+                'clear_match' => $clearMatch,
             ])->header('Cache-Control', 'no-cache, no-store, must-revalidate')
               ->header('Pragma', 'no-cache')
               ->header('Expires', '0');
@@ -159,6 +176,7 @@ class BookImportController extends Controller
                     $authorExists = $this->checkPersonExists($author['id'], $author['name']);
                     $author['exists'] = $authorExists['exists'];
                     $author['span_id'] = $authorExists['span_id'];
+                    $author['state'] = $authorExists['state'] ?? null;
                     
                     // Check if connection exists (if both book and author exist)
                     $author['connection_exists'] = false;
@@ -179,6 +197,7 @@ class BookImportController extends Controller
                 $authorExists = $this->checkPersonExists($bookDetails['author']['id'], $bookDetails['author']['name']);
                 $bookDetails['author']['exists'] = $authorExists['exists'];
                 $bookDetails['author']['span_id'] = $authorExists['span_id'];
+                $bookDetails['author']['state'] = $authorExists['state'] ?? null;
                 
                 // Check if connection exists (if both book and author exist)
                 $bookDetails['author']['connection_exists'] = false;
@@ -714,20 +733,20 @@ class BookImportController extends Controller
                 ->first();
             
             if ($existing) {
-                return ['exists' => true, 'span_id' => $existing->id];
+                return ['exists' => true, 'span_id' => $existing->id, 'state' => $existing->state];
             }
         }
-        
+
         // Fallback to name match
         $existing = Span::where('type_id', 'person')
             ->where('name', $name)
             ->first();
-        
+
         if ($existing) {
-            return ['exists' => true, 'span_id' => $existing->id];
+            return ['exists' => true, 'span_id' => $existing->id, 'state' => $existing->state];
         }
         
-        return ['exists' => false, 'span_id' => null];
+        return ['exists' => false, 'span_id' => null, 'state' => null];
     }
 
     /**

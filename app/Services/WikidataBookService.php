@@ -40,17 +40,21 @@ class WikidataBookService
     }
 
     /**
-     * Search for books on Wikidata
+     * Wikidata sometimes answers HTTP 200 with an error object and no search
+     * list. Retry those responses instead of treating them as "no books".
+     *
+     * @return array<string, mixed>
      */
-    public function searchBook(string $bookTitle): array
+    protected function searchEntities(string $bookTitle): array
     {
-        Log::info('Searching Wikidata for book', [
-            'book_title' => $bookTitle,
-        ]);
+        $lastError = 'Failed to search Wikidata';
 
-        $this->respectRateLimit();
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            if ($attempt > 1) {
+                usleep(500000);
+                $this->respectRateLimit();
+            }
 
-        try {
             $response = Http::withHeaders([
                 'User-Agent' => config('app.user_agent')
             ])->timeout(10)->get($this->wikidataUrl, [
@@ -62,15 +66,40 @@ class WikidataBookService
                 'limit' => 20,
             ]);
 
-            if (!$response->successful()) {
-                Log::error('Wikidata search API error', [
-                    'status' => $response->status(),
-                    'body' => $response->body(),
-                ]);
-                throw new \Exception('Failed to search Wikidata');
+            $data = $response->json();
+
+            if ($response->successful() && is_array($data) && isset($data['search']) && !isset($data['error'])) {
+                return $data;
             }
 
-            $data = $response->json();
+            $lastError = is_array($data) && isset($data['error'])
+                ? (string) ($data['error']['info'] ?? $data['error']['code'] ?? 'Wikidata search error')
+                : 'Wikidata search returned HTTP '.$response->status();
+
+            Log::warning('Wikidata search API error', [
+                'book_title' => $bookTitle,
+                'attempt' => $attempt,
+                'status' => $response->status(),
+                'error' => $lastError,
+            ]);
+        }
+
+        throw new \Exception($lastError);
+    }
+
+    /**
+     * Search for books on Wikidata
+     */
+    public function searchBook(string $bookTitle): array
+    {
+        Log::info('Searching Wikidata for book', [
+            'book_title' => $bookTitle,
+        ]);
+
+        $this->respectRateLimit();
+
+        try {
+            $data = $this->searchEntities($bookTitle);
             $searchResults = $data['search'] ?? [];
 
             // Filter for books only (instance of book Q571)

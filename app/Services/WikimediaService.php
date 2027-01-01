@@ -71,45 +71,58 @@ class WikimediaService
     public function getWikidataEntity(string $entityId): ?array
     {
         $cacheKey = "wikidata_entity:" . $entityId;
-        
-        return Cache::remember($cacheKey, self::CACHE_TTL_WIKIDATA_ENTITY, function () use ($entityId) {
-            try {
-                $response = Http::withHeaders([
-                    'User-Agent' => config('app.user_agent')
-                ])->timeout(10)->get($this->wikidataUrl, [
-                    'action' => 'wbgetentities',
-                    'format' => 'json',
-                    'ids' => $entityId,
-                    'languages' => 'en',
-                    'props' => 'descriptions|labels|claims|sitelinks',
-                ]);
+        $cached = Cache::get($cacheKey);
 
-                if ($response->successful()) {
-                    $data = $response->json();
-                    $entities = $data['entities'] ?? [];
-                    
-                    if (isset($entities[$entityId])) {
-                        $entity = $entities[$entityId];
-                        // Add the entity ID to the entity array for easier access
-                        $entity['id'] = $entityId;
-                        return $entity;
+        if (is_array($cached) && !empty($cached['labels'])) {
+            return $cached;
+        }
+
+        if ($cached !== null) {
+            Cache::forget($cacheKey);
+        }
+
+        try {
+            $response = Http::withHeaders([
+                'User-Agent' => config('app.user_agent')
+            ])->timeout(10)->get($this->wikidataUrl, [
+                'action' => 'wbgetentities',
+                'format' => 'json',
+                'ids' => $entityId,
+                'languages' => 'en',
+                'languagefallback' => 1,
+                'props' => 'descriptions|labels|claims|sitelinks',
+            ]);
+
+            if ($response->successful()) {
+                $data = $response->json();
+                $entities = $data['entities'] ?? [];
+
+                if (isset($entities[$entityId]) && is_array($entities[$entityId])) {
+                    $entity = $entities[$entityId];
+                    // Add the entity ID to the entity array for easier access
+                    $entity['id'] = $entityId;
+
+                    if (!empty($entity['labels'])) {
+                        Cache::put($cacheKey, $entity, self::CACHE_TTL_WIKIDATA_ENTITY);
                     }
-                } else {
-                    Log::warning('Wikidata entity fetch failed with status', [
-                        'entity_id' => $entityId,
-                        'status' => $response->status(),
-                        'body' => $response->body()
-                    ]);
+
+                    return $entity;
                 }
-            } catch (\Exception $e) {
-                Log::error('Wikidata entity fetch failed', [
+            } else {
+                Log::warning('Wikidata entity fetch failed with status', [
                     'entity_id' => $entityId,
-                    'error' => $e->getMessage()
+                    'status' => $response->status(),
+                    'body' => $response->body()
                 ]);
             }
+        } catch (\Exception $e) {
+            Log::error('Wikidata entity fetch failed', [
+                'entity_id' => $entityId,
+                'error' => $e->getMessage()
+            ]);
+        }
 
-            return null;
-        });
+        return null;
     }
 
     /**
@@ -1490,6 +1503,7 @@ class WikimediaService
                     'format' => 'json',
                     'ids' => $ids,
                     'languages' => 'en',
+                    'languagefallback' => 1,
                     'props' => 'labels',
                 ]);
 
