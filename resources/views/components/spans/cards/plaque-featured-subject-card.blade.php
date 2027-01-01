@@ -44,9 +44,7 @@
     <div class="card-header">
         <h6 class="card-title mb-0 d-flex align-items-center">
             <x-icon type="{{ $featuredSubject->type_id }}" category="span" class="me-2" />
-            <a href="{{ route('spans.show', $featuredSubject) }}" class="link-primary">
-                {{ $featuredSubject->name }}
-            </a>
+            <x-span-link :span="$featuredSubject" />
         </h6>
     </div>
     <div class="card-body">

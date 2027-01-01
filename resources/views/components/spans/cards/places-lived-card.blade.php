@@ -17,6 +17,7 @@
             'coordinates' => $row['coordinates'],
             'dates' => $row['dates'],
             'url' => $row['url'],
+            'state' => ($row['connection']->connectionSpan ?? $row['place'])->state,
         ])->values();
     } else {
         $residenceConnections = $span->connectionsAsSubject()
@@ -45,7 +46,8 @@
                 'name' => $place->name,
                 'coordinates' => $place->getCoordinates(),
                 'dates' => $dateText,
-                'url' => route('spans.show', $dates ?: $place)
+                'url' => route('spans.show', $dates ?: $place),
+                'state' => ($dates ?: $place)->state,
             ];
         })->filter()->values();
     }
@@ -91,7 +93,7 @@
                     <div class="d-flex align-items-center">
                         <!-- Place name and dates -->
                         <div class="flex-grow-1">
-                            <x-span-link :span="$dates ?: $place" class="text-decoration-none fw-semibold" />
+                            <x-span-link :span="$dates ?: $place" :label="$place->name" class="text-decoration-none fw-semibold" />
                             @if($dateText)
                                 <div class="text-muted small">
                                     <i class="bi bi-calendar me-1"></i>{{ $dateText }}
@@ -230,7 +232,7 @@ $(function(){
         place.coordinates.longitude
       ]).addTo(map);
       
-      let popupContent = `<div><strong><a href="${place.url}" class="text-decoration-none">${place.name}</a></strong>`;
+      let popupContent = `<div><strong><a href="${place.url}" class="${window.lifespanSpanLinkClass(place.state, 'text-decoration-none')}">${place.name}</a></strong>`;
       if (place.dates) {
         popupContent += `<br><small class="text-muted"><i class="bi bi-calendar me-1"></i>${place.dates}</small>`;
       }

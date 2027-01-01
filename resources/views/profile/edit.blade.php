@@ -162,7 +162,7 @@
                                     <div class="activity-item">
                                         <div class="d-flex justify-content-between align-items-start">
                                             <div>
-                                                <a href="{{ route('spans.show', $span) }}" class="text-decoration-none">
+                                                <a href="{{ route('spans.show', $span) }}" class="{{ \App\Support\SpanLink::classes($span, 'text-decoration-none') }}">
                                                     <strong>{{ $span->name }}</strong>
                                                 </a>
                                                 <div class="small text-muted">
@@ -198,9 +198,7 @@
                                             <div>
                                                 <strong>{{ $connection->type->forward_predicate }}</strong>
                                                 <div class="small text-muted">
-                                                    <a href="{{ route('spans.show', $connection->child) }}" class="text-decoration-none">
-                                                        {{ $connection->child->name }}
-                                                    </a>
+                                                    <x-span-link :span="$connection->child" class="text-decoration-none" />
                                                     • {{ $connection->created_at->diffForHumans() }}
                                                 </div>
                                             </div>

@@ -113,7 +113,7 @@
                 <div class="mb-3 @if(!empty($uniqueDirectSources)) mt-3 pt-3 border-top @endif">
                     <h6 class="text-muted small mb-2">
                         <i class="bi bi-arrow-down-circle me-1"></i>
-                        Inherited from <a href="{{ route('spans.show', $data['span']) }}" class="text-decoration-none">{{ $data['span']->name }}</a>
+                        Inherited from <x-span-link :span="$data['span']" class="text-decoration-none" />
                     </h6>
                     <div class="d-flex flex-wrap gap-3">
                         @foreach($data['sources'] as $source)

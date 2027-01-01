@@ -267,8 +267,7 @@
                         <span class="text-body">JSON</span>
                         @if(isset($selectedExplorerSpan) && $selectedExplorerSpan)
                             <span class="fw-normal text-body-secondary"> · </span>
-                            <a href="{{ route('spans.show', ['subject' => $selectedExplorerSpan]) }}"
-                               class="link-primary fw-normal">{{ $selectedExplorerSpan->name }}</a>
+                            <x-span-link :span="$selectedExplorerSpan" class="fw-normal" />
                         @endif
                     </div>
                     <div class="card-body types-explorer__column-body p-0">

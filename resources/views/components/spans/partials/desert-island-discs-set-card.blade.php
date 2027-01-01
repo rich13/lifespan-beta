@@ -2,7 +2,7 @@
     <div class="card h-100 desert-island-discs-tracks-card">
         <div class="card-body">
             <h5 class="card-title">
-                <a href="{{ route('spans.show', $set) }}" class="text-decoration-none">
+                <a href="{{ route('spans.show', $set) }}" class="{{ \App\Support\SpanLink::classes($set, 'text-decoration-none') }}">
                     <i class="bi bi-disc-fill text-primary me-2"></i>
                     {{ $set->name }}
                 </a>

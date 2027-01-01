@@ -219,9 +219,7 @@
                                         @endphp
                                         <tr class="{{ $scoreClass }}">
                                             <td>
-                                                <a href="{{ route('spans.show', $span) }}" class="text-decoration-none">
-                                                    {{ $span->name }}
-                                                </a>
+                                                <x-span-link :span="$span" class="text-decoration-none" />
                                             </td>
                                             <td>
                                                 <span class="badge bg-secondary">{{ ucfirst($span->type_id) }}</span>

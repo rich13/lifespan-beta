@@ -348,7 +348,13 @@
                                 </p>
                             </div>
                             <div class="card-content-bottom">
-                                <p class="card-text"><a href="/spans/nick-drake">Nick Drake</a></p>
+                                <p class="card-text">
+                                    @if(($guestCarouselSpans ?? collect())->get('nick-drake'))
+                                        <x-span-link :span="$guestCarouselSpans->get('nick-drake')" />
+                                    @else
+                                        <a href="/spans/nick-drake" class="span-link">Nick Drake</a>
+                                    @endif
+                                </p>
                                 <!--<p class="card-text">Nick Drake</p> -->
                                 <p class="card-text mb-0">1948 - 1974</p>
                             </div>
@@ -369,7 +375,13 @@
                                 </p>
                             </div>
                             <div class="card-content-bottom">
-                                <p class="card-text"><a href="/spans/douglas-adams">Douglas Adams</a></p>
+                                <p class="card-text">
+                                    @if(($guestCarouselSpans ?? collect())->get('douglas-adams'))
+                                        <x-span-link :span="$guestCarouselSpans->get('douglas-adams')" />
+                                    @else
+                                        <a href="/spans/douglas-adams" class="span-link">Douglas Adams</a>
+                                    @endif
+                                </p>
                                 <!--<p class="card-text">Nick Drake</p> -->
                                 <p class="card-text mb-0">1952 - 2001</p>
                             </div>
@@ -415,7 +427,13 @@
                                 </p>
                             </div>
                             <div class="card-content-bottom">
-                                <p class="card-text"><a href="/spans/kurt-vonnegut">Kurt Vonnegut</a></p>
+                                <p class="card-text">
+                                    @if(($guestCarouselSpans ?? collect())->get('kurt-vonnegut'))
+                                        <x-span-link :span="$guestCarouselSpans->get('kurt-vonnegut')" />
+                                    @else
+                                        <a href="/spans/kurt-vonnegut" class="span-link">Kurt Vonnegut</a>
+                                    @endif
+                                </p>
                                 <!-- <p class="card-text">Kurt Vonnegut</p> -->
                                 <p class="card-text mb-0">1922 - 2007</p>
                             </div>
@@ -437,7 +455,13 @@
                                 </p>
                             </div>
                             <div class="card-content-bottom">
-                                <p class="card-text"><a href="/spans/laurie-anderson">Laurie Anderson</a></p>
+                                <p class="card-text">
+                                    @if(($guestCarouselSpans ?? collect())->get('laurie-anderson'))
+                                        <x-span-link :span="$guestCarouselSpans->get('laurie-anderson')" />
+                                    @else
+                                        <a href="/spans/laurie-anderson" class="span-link">Laurie Anderson</a>
+                                    @endif
+                                </p>
                                 <!-- <p class="card-text">Laurie Anderson</p> -->
                                 <p class="card-text mb-0">1947 - present</p>
                             </div>

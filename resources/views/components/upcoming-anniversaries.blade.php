@@ -57,8 +57,7 @@
     };
 
     $nameLink = function ($span) {
-        return '<a href="' . e(route('spans.show', $span)) . '" class="text-decoration-none fw-bold">'
-            . e($span->name) . '</a>';
+        return \App\Support\SpanLink::html($span, $span->name, 'text-decoration-none');
     };
 
     $dateLink = function (\Carbon\Carbon $d) {

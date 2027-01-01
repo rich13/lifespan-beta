@@ -200,7 +200,7 @@
                                                         </td>
                                                         <td>
                                                             <div>
-                                                                <strong><a href="{{ route('spans.show', $span) }}">{{ $span->name }}</a></strong>
+                                                                <strong><x-span-link :span="$span" /></strong>
                                                                 @if($span->description)
                                                                     <br><small class="text-muted">{{ Str::limit($span->description, 50) }}</small>
                                                                 @endif
@@ -317,7 +317,7 @@
                                                         </td>
                                                         <td>
                                                             <div>
-                                                                <strong><a href="{{ route('spans.show', $span) }}">{{ $span->name }}</a></strong>
+                                                                <strong><x-span-link :span="$span" /></strong>
                                                                 @if($span->description)
                                                                     <br><small class="text-muted">{{ Str::limit($span->description, 50) }}</small>
                                                                 @endif
@@ -415,7 +415,7 @@
                                                         </td>
                                                         <td>
                                                             <div>
-                                                                <strong><a href="{{ route('spans.show', $span) }}">{{ $span->name }}</a></strong>
+                                                                <strong><x-span-link :span="$span" /></strong>
                                                                 @if($span->description)
                                                                     <br><small class="text-muted">{{ Str::limit($span->description, 50) }}</small>
                                                                 @endif
@@ -528,7 +528,7 @@
                                                         </td>
                                                         <td>
                                                             <div>
-                                                                <strong><a href="{{ route('spans.show', $span) }}">{{ $span->name }}</a></strong>
+                                                                <strong><x-span-link :span="$span" /></strong>
                                                                 @if($span->description)
                                                                     <br><small class="text-muted">{{ Str::limit($span->description, 50) }}</small>
                                                                 @endif

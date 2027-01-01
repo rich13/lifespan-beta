@@ -84,7 +84,7 @@
                             <div class="text-end text-nowrap">
                                 <small class="text-muted">
                                     @if($note->owner)
-                                        <a href="{{ route('spans.show', $note->owner->personalSpan) }}" class="text-decoration-none text-muted">
+                                        <a href="{{ route('spans.show', $note->owner->personalSpan) }}" class="{{ \App\Support\SpanLink::classes($note->owner->personalSpan, 'text-decoration-none') }}">
                                             {{ $note->owner->personalSpan->name ?? $note->owner->name }} •
                                         </a>
                                     @else

@@ -181,10 +181,7 @@
                                             @foreach($group->spanPermissions as $permission)
                                                 <tr>
                                                     <td>
-                                                        <a href="{{ route('spans.show', $permission->span) }}" 
-                                                           class="text-decoration-none">
-                                                            {{ $permission->span->name }}
-                                                        </a>
+                                                        <x-span-link :span="$permission->span" class="text-decoration-none" />
                                                     </td>
                                                     <td>
                                                         <span class="badge bg-{{ $permission->permission_type === 'edit' ? 'warning' : 'info' }}">

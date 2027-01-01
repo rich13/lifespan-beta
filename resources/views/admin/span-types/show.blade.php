@@ -136,7 +136,7 @@
                     @if($spanType->spans->isNotEmpty())
                         <div class="list-group list-group-flush">
                             @foreach($spanType->spans as $span)
-                                <a href="{{ route('admin.spans.show', $span) }}" class="list-group-item list-group-item-action">
+                                <a href="{{ route('admin.spans.show', $span) }}" class="{{ \App\Support\SpanLink::classes($span, 'list-group-item list-group-item-action') }}">
                                     <div class="d-flex w-100 justify-content-between">
                                         <h6 class="mb-1">{{ $span->name }}</h6>
                                         <small class="text-muted">{{ $span->created_at->diffForHumans() }}</small>

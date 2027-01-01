@@ -129,7 +129,7 @@
                                 @if($organisation)
                                     <div class="text-muted small{{ $role ? '' : ' fw-semibold' }}">
                                         <i class="bi bi-building me-1"></i>
-                                        <x-span-link :span="$organisationConnectionSpan ?: $organisation" :label="$organisation->name" class="text-decoration-none text-muted" />
+                                        <x-span-link :span="$organisationConnectionSpan ?: $organisation" :label="$organisation->name" class="text-decoration-none" />
                                     </div>
                                 @endif
                             </div>

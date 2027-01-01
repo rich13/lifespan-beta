@@ -4,7 +4,7 @@
 <div class="card mb-4 desert-island-discs-tracks-card" data-desert-island-discs-card>
     <div class="card-header">
         <h6 class="card-title mb-0">
-            <a href="{{ route('spans.show', $desertIslandDiscsSet) }}" class="text-decoration-none">
+            <a href="{{ route('spans.show', $desertIslandDiscsSet) }}" class="{{ \App\Support\SpanLink::classes($desertIslandDiscsSet, 'text-decoration-none') }}">
                 <i class="bi bi-vinyl-fill text-primary me-2"></i>
                 Desert Island Discs
             </a>

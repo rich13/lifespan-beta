@@ -9,7 +9,7 @@
                 <img src="{{ $physicalPlaquePhotoUrl }}" alt="{{ $physicalPlaqueSpan->getDisplayTitle() }}" loading="lazy">
             </a>
         @endif
-        <a href="{{ route('spans.show', $physicalPlaqueSpan) }}" class="plaque-physical-name">
+        <a href="{{ route('spans.show', $physicalPlaqueSpan) }}" class="{{ \App\Support\SpanLink::classes($physicalPlaqueSpan, 'plaque-physical-name') }}">
             {{ $physicalPlaqueSpan->getDisplayTitle() }}
         </a>
     </div>

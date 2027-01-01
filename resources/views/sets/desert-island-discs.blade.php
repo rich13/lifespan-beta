@@ -160,23 +160,17 @@
                                         </div>
                                         <div class="min-w-0">
                                             <h6 class="card-title mb-1 text-truncate" style="font-size: 0.9rem; line-height: 1.2;">
-                                                <a href="{{ route('spans.show', $track) }}" class="text-decoration-none">
-                                                    {{ $track->name }}
-                                                </a>
+                                                <x-span-link :span="$track" class="text-decoration-none" />
                                             </h6>
                                             @if($artist)
                                                 <p class="text-muted mb-1 text-truncate" style="font-size: 0.8rem;">
-                                                    <a href="{{ route('spans.show', $artist) }}" class="text-decoration-none">
-                                                        {{ $artist->name }}
-                                                    </a>
+                                                    <x-span-link :span="$artist" class="text-decoration-none" />
                                                 </p>
                                             @endif
                                             
                                             @if($album)
                                                 <p class="text-muted small mb-0 text-truncate" style="font-size: 0.75rem;">
-                                                    <a href="{{ route('spans.show', $album) }}" class="text-decoration-none">
-                                                        {{ $album->name }}
-                                                    </a>
+                                                    <x-span-link :span="$album" class="text-decoration-none" />
                                                     @if($album->start_year)
                                                         <span class="text-muted" style="font-size: 0.7rem;">
                                                             <i class="bi bi-calendar3 me-1"></i>{{ $album->human_readable_start_date ?? $album->formatted_start_date }}
@@ -264,16 +258,12 @@
                             {{-- Book Info --}}
                             <div class="text-center">
                                 <h6 class="card-title mb-1" style="font-size: 0.9rem; line-height: 1.2;">
-                                    <a href="{{ route('spans.show', $book) }}" class="text-decoration-none">
-                                        {{ $book->name }}
-                                    </a>
+                                    <x-span-link :span="$book" class="text-decoration-none" />
                                 </h6>
                                 
                                 @if($creator)
                                     <p class="text-muted mb-1" style="font-size: 0.8rem;">
-                                        <a href="{{ route('spans.show', $creator) }}" class="text-decoration-none">
-                                            {{ $creator->name }}
-                                        </a>
+                                        <x-span-link :span="$creator" class="text-decoration-none" />
                                     </p>
                                 @endif
                                 

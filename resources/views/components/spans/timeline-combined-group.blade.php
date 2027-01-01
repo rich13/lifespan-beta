@@ -1066,7 +1066,9 @@ function renderCombinedTimeline_{{ str_replace('-', '_', $span->id) }}(timelineD
                                 isCurrentSpan: timeline.isCurrentSpan,
                                 nested_connections: otherConnection.nested_connections || [],
                                 span_id: timeline.id, // Add span_id
-                                target_id: otherConnection.target_id // Add target_id
+                                span_state: timeline.timeline && timeline.timeline.span ? timeline.timeline.span.state : null,
+                                target_id: otherConnection.target_id, // Add target_id
+                                target_state: otherConnection.target_state
                             });
                         }
                     });
@@ -1098,6 +1100,7 @@ function renderCombinedTimeline_{{ str_replace('-', '_', $span->id) }}(timelineD
                         isLifeSpan: true,
                         alive: alive,
                         span_id: timeline.id, // Add span_id
+                        span_state: timelineSpan && timelineSpan.state,
                         target_id: null // Add target_id
                     });
                     lifeSpanIncluded = true;
@@ -1138,6 +1141,7 @@ function renderCombinedTimeline_{{ str_replace('-', '_', $span->id) }}(timelineD
                         notAlive: true,
                         isCurrentSpan: timeline.isCurrentSpan,
                         span_id: timeline.id, // Add span_id
+                        span_state: timeline.timeline && timeline.timeline.span ? timeline.timeline.span.state : null,
                         target_id: null // Add target_id
                     });
                 } else if (!alive) {
@@ -1147,6 +1151,7 @@ function renderCombinedTimeline_{{ str_replace('-', '_', $span->id) }}(timelineD
                         notAlive: true,
                         isCurrentSpan: timeline.isCurrentSpan,
                         span_id: timeline.id, // Add span_id
+                        span_state: timeline.timeline && timeline.timeline.span ? timeline.timeline.span.state : null,
                         target_id: null // Add target_id
                     });
                 } else if (!found) {
@@ -1156,6 +1161,7 @@ function renderCombinedTimeline_{{ str_replace('-', '_', $span->id) }}(timelineD
                         noActivity: true,
                         isCurrentSpan: timeline.isCurrentSpan,
                         span_id: timeline.id, // Add span_id
+                        span_state: timeline.timeline && timeline.timeline.span ? timeline.timeline.span.state : null,
                         target_id: null // Add target_id
                     });
                 }
@@ -1188,7 +1194,7 @@ function renderCombinedTimeline_{{ str_replace('-', '_', $span->id) }}(timelineD
             let nameHtml = timelineName;
             if (tooltipLocked_{{ str_replace('-', '_', $span->id) }} && firstActivity && firstActivity.span_id) {
                 // Use Laravel route: /spans/{spanId}
-                nameHtml = `<a href="/spans/${firstActivity.span_id}" style="color: #fff; text-decoration: underline;">${timelineName}</a>`;
+                nameHtml = `<a href="/spans/${firstActivity.span_id}" class="${window.lifespanSpanLinkClass(firstActivity.span_state, 'text-decoration-underline')}">${timelineName}</a>`;
             }
             formattedContent += `<div><strong>${nameHtml}</strong></div>`;
             acts.forEach(activity => {
@@ -1211,7 +1217,7 @@ function renderCombinedTimeline_{{ str_replace('-', '_', $span->id) }}(timelineD
                     }
                     let targetHtml = activity.target_name;
                     if (tooltipLocked_{{ str_replace('-', '_', $span->id) }} && activity.target_id) {
-                        targetHtml = `<a href="/spans/${activity.target_id}" style="color: #fff; text-decoration: underline;">${activity.target_name}</a>`;
+                        targetHtml = `<a href="/spans/${activity.target_id}" class="${window.lifespanSpanLinkClass(activity.target_state, 'text-decoration-underline')}">${activity.target_name}</a>`;
                     }
                     formattedContent += `<div style='margin-left: 1.5em;'>- ${activity.type_name} ${targetHtml}${timeInfo}</div>`;
                 }

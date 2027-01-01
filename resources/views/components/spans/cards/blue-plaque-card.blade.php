@@ -62,9 +62,7 @@
     <div class="card-header d-flex justify-content-between align-items-center">
         <h6 class="card-title mb-0">
             <i class="bi bi-geo-alt-fill me-2 text-primary"></i>
-            <a href="{{ route('spans.show', $plaque) }}" class="text-decoration-none">
-                Blue Plaque
-            </a>
+            <x-span-link :span="$plaque" label="Blue Plaque" class="text-decoration-none" />
         </h6>
     </div>
     <div class="card-body">

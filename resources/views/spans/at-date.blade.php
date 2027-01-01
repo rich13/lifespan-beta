@@ -54,7 +54,7 @@
         <div class="row mb-4">
             <div class="col-md-4">
                 <x-spans.cards.echo-card :span="$span" />
-            </div>
+</div>
         </div>
 
         <!-- Timeline Card -->
@@ -94,9 +94,7 @@
                                                     </div>
                                                     <div class="flex-grow-1 ms-2">
                                                         <h6 class="card-title mb-1">
-                                                            <a href="{{ route('spans.show', $otherSpan) }}" class="text-decoration-none">
-                                                                {{ $otherSpan->getDisplayTitle() }}
-                                                            </a>
+                                                            <x-span-link :span="$otherSpan" :label="$otherSpan->getDisplayTitle()" class="text-decoration-none" />
                                                         </h6>
                                                         <small class="text-muted">
                                                             @if($direction === 'outgoing')

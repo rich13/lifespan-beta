@@ -573,8 +573,7 @@
                             foreach($span->connectionsAsObject as $connection) {
                                 $sourceSpan = $connection->parent;
                                 $connectionType = $connection->type->type;
-                                $incomingLinks[] = '<a href="' . route('spans.show', $sourceSpan) . '" class="text-decoration-none">' . 
-                                    e($sourceSpan->name) . '</a> <span class="text-muted">(' . e($connectionType) . ')</span>';
+                                $incomingLinks[] = \App\Support\SpanLink::html($sourceSpan) . ' <span class="text-muted">(' . e($connectionType) . ')</span>';
                             }
                         @endphp
                         {!! implode(', ', $incomingLinks) !!}

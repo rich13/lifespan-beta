@@ -43,6 +43,8 @@ class SpanTimelineSeedServiceTest extends TestCase
             'type_id' => 'during',
         ]);
 
+        $person->refresh();
+        $school->refresh();
         $education->load(['child', 'parent', 'connectionSpan', 'type']);
         $connections = new PrecomputedSpanConnections(collect([$education]), collect());
         $service = app(SpanTimelineSeedService::class);
@@ -53,6 +55,8 @@ class SpanTimelineSeedServiceTest extends TestCase
         $this->assertSame('person', $seed['span']['span']['type_id']);
         $this->assertCount(1, $seed['span']['connections']);
         $this->assertSame($school->name, $seed['span']['connections'][0]['target_name']);
+        $this->assertSame($school->state, $seed['span']['connections'][0]['target_state']);
+        $this->assertSame($person->state, $seed['span']['span']['state']);
         $this->assertArrayNotHasKey('connection_span_id', $seed['span']['connections'][0]);
         $this->assertCount(1, $seed['span']['connections'][0]['nested_connections']);
         $this->assertSame('First Year', $seed['span']['connections'][0]['nested_connections'][0]['target_name']);

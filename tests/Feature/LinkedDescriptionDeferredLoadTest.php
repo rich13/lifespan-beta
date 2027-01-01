@@ -76,6 +76,38 @@ class LinkedDescriptionDeferredLoadTest extends TestCase
         $this->assertStringContainsString('>Christopher Nolan</a>', $html);
         $this->assertStringContainsString('href="'.route('date.explore', ['date' => '2005']).'"', $html);
         $this->assertStringContainsString('/spans/christopher-nolan', $html);
+        $this->assertMatchesRegularExpression(
+            '/<a href="[^"]*\/spans\/christopher-nolan"[^>]*class="[^"]*span-link--complete[^"]*"/',
+            $html
+        );
+    }
+
+    public function test_linked_description_placeholder_span_links_use_the_placeholder_class(): void
+    {
+        $film = $this->makePublicThing([
+            'description' => 'Directed by the Wachowskis in 1999.',
+        ]);
+        Span::create([
+            'name' => 'the Wachowskis',
+            'type_id' => 'person',
+            'owner_id' => $film->owner_id,
+            'updater_id' => $film->updater_id,
+            'access_level' => 'public',
+            'state' => 'placeholder',
+            'start_year' => null,
+            'start_month' => null,
+            'start_day' => null,
+            'end_year' => null,
+        ]);
+
+        $response = $this->getJson(route('api.spans.linked-description', $film));
+
+        $response->assertOk();
+        $html = (string) $response->json('html');
+        $this->assertMatchesRegularExpression(
+            '/<a href="[^"]*\/spans\/[^"]+"[^>]*class="[^"]*span-link--placeholder[^"]*"[^>]*>the Wachowskis<\/a>/',
+            $html
+        );
     }
 
     public function test_linked_description_api_hides_private_spans_from_guests(): void

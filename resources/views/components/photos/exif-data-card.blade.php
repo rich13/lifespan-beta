@@ -138,7 +138,7 @@
                                 </button>
                             @else
                                 <a href="{{ route('spans.show', $place) }}"
-                                   class="badge bg-info text-decoration-none"
+                                   class="{{ \App\Support\SpanLink::classes($place, 'badge text-decoration-none') }}"
                                    title="{{ $place->name }}{{ $levelLabel ? ' (' . $levelLabel . ')' : '' }}">
                                     <i class="bi bi-geo-alt me-1"></i>{{ Str::limit($place->name, 20) }}
                                 </a>

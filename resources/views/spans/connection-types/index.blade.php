@@ -9,7 +9,7 @@
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb">
                     <li class="breadcrumb-item"><a href="{{ route('spans.index') }}">Spans</a></li>
-                    <li class="breadcrumb-item"><a href="{{ route('spans.show', $span) }}">{{ $span->name }}</a></li>
+                    <li class="breadcrumb-item"><x-span-link :span="$span" /></li
                     <li class="breadcrumb-item active" aria-current="page">Connection Types</li>
                 </ol>
             </nav>

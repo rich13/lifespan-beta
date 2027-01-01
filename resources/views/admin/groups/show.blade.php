@@ -172,10 +172,7 @@
                                                                 <i class="bi bi-diagram-3 me-2 text-warning"></i>
                                                                 <div>
                                                                     <div>
-                                                                        <a href="{{ route('spans.show', $item['permission']->span) }}" 
-                                                                           class="text-decoration-none">
-                                                                            {{ $item['permission']->span->name }}
-                                                                        </a>
+                                                                        <x-span-link :span="$item['permission']->span" class="text-decoration-none" />
                                                                     </div>
                                                                     <small class="text-muted">
                                                                         {{ ucfirst($item['permission']->permission_type) }} permission

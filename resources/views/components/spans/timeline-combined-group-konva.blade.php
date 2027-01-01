@@ -735,7 +735,7 @@
                 var lead = items[0];
                 var kind = pointWorkKind(lead) || 'created';
                 var works = items.map(function(connection) {
-                    return { id: connection.target_id, name: connection.target_name };
+                    return { id: connection.target_id, name: connection.target_name, state: connection.target_state };
                 });
                 var caption = lead.target_name || (kind === 'appeared' ? 'Film' : 'Created');
                 var verb = kind === 'appeared' ? 'appeared in' : 'created';
@@ -744,6 +744,7 @@
                     kind: kind,
                     sourceSpanId: String(timeline.id),
                     creatorName: creatorName,
+                    creatorState: span && span.state,
                     absolute: fractionalYear(lead.start_year, lead.start_month, lead.start_day),
                     relative: span && span.start_year ? (lead.start_year - span.start_year) : null,
                     absoluteYear: lead.start_year,
@@ -953,7 +954,9 @@
                                     isCurrentSpan: timeline.isCurrentSpan,
                                     nested_connections: oc.nested_connections || [],
                                     span_id: timeline.id,
+                                    span_state: timeline.timeline && timeline.timeline.span ? timeline.timeline.span.state : null,
                                     target_id: oc.target_id,
+                                    target_state: oc.target_state,
                                     connection_id: oc.id || null
                                 });
                             }
@@ -974,7 +977,8 @@
                             isCurrentSpan: false,
                             nested_connections: [],
                             span_id: null,
-                            target_id: leaderActivity.target_id
+                            target_id: leaderActivity.target_id,
+                            target_state: leaderActivity.target_state
                         });
                     }
                 });
@@ -998,6 +1002,7 @@
                             isLifeSpan: true,
                             alive: alive,
                             span_id: timeline.id,
+                            span_state: timelineSpan && timelineSpan.state,
                             target_id: null
                         });
                     }
@@ -1018,18 +1023,20 @@
                                     isCurrentSpan: timeline.isCurrentSpan,
                                     nested_connections: oc.nested_connections || [],
                                     span_id: timeline.id,
+                                    span_state: timelineSpan && timelineSpan.state,
                                     target_id: oc.target_id,
+                                    target_state: oc.target_state,
                                     connection_id: oc.id || null
                                 });
                             }
                         });
                     }
                     if (lifeEndAge === null) {
-                        activities.push({ timelineName: timeline.name, notAlive: true, isCurrentSpan: timeline.isCurrentSpan, span_id: timeline.id, target_id: null });
+                        activities.push({ timelineName: timeline.name, notAlive: true, isCurrentSpan: timeline.isCurrentSpan, span_id: timeline.id, span_state: timelineSpan && timelineSpan.state, target_id: null });
                     } else if (!alive) {
-                        activities.push({ timelineName: timeline.name, notAlive: true, isCurrentSpan: timeline.isCurrentSpan, span_id: timeline.id, target_id: null });
+                        activities.push({ timelineName: timeline.name, notAlive: true, isCurrentSpan: timeline.isCurrentSpan, span_id: timeline.id, span_state: timelineSpan && timelineSpan.state, target_id: null });
                     } else if (!activities.some(function(a) { return a.timelineName === timeline.name && !a.isLifeSpan && !a.notAlive; })) {
-                        activities.push({ timelineName: timeline.name, noActivity: true, isCurrentSpan: timeline.isCurrentSpan, span_id: timeline.id, target_id: null });
+                        activities.push({ timelineName: timeline.name, noActivity: true, isCurrentSpan: timeline.isCurrentSpan, span_id: timeline.id, span_state: timelineSpan && timelineSpan.state, target_id: null });
                     }
                 });
             }
@@ -1111,9 +1118,12 @@
             });
         }
 
-        function spanLink(spanId, label) {
+        function spanLink(spanId, label, state) {
             if (!tooltipLocked || !spanId || !label) return label || '';
-            return '<a href="/spans/' + spanId + '" style="color: #4da3ff; text-decoration: underline;">' + label + '</a>';
+            var linkClass = window.lifespanSpanLinkClass
+                ? window.lifespanSpanLinkClass(state, 'text-decoration-underline')
+                : 'text-decoration-underline';
+            return '<a href="/spans/' + spanId + '" class="' + linkClass + '">' + label + '</a>';
         }
 
         function formatActivitiesWithDividers(activities, mode, hoverYear, highlight) {
@@ -1130,7 +1140,7 @@
                 var groupHasHover = !!(highlight && groupContainsHighlight(acts, highlight));
                 var groupStyle = (highlight && !groupHasHover) ? ' style="opacity: 0.5;"' : '';
                 var firstAct = acts.find(function(a) { return a.span_id; });
-                var nameHtml = (firstAct && firstAct.span_id) ? spanLink(firstAct.span_id, timelineName) : timelineName;
+                var nameHtml = (firstAct && firstAct.span_id) ? spanLink(firstAct.span_id, timelineName, firstAct.span_state) : timelineName;
                 html += '<div' + groupStyle + '><strong>' + nameHtml + '</strong>';
                 acts.forEach(function(activity) {
                     function rowStyle(isMatch, extra) {
@@ -1156,7 +1166,7 @@
                             var endD = (activity.end_age == null) ? 'now' : activity.end_age;
                             timeInfo = ' (Age ' + activity.start_age + ' - ' + endD + ')';
                         }
-                        var targetHtml = spanLink(activity.target_id, activity.target_name);
+                        var targetHtml = spanLink(activity.target_id, activity.target_name, activity.target_state);
                         var isContextLane = activity.timelineName === 'Events' || activity.timelineName === 'Prime Ministers' || activity.timelineName === 'US Presidents';
                         var line = isContextLane
                             ? ('- ' + targetHtml + timeInfo)
@@ -1169,7 +1179,7 @@
                             if (nc.start_year <= hoverYear && nEnd >= hoverYear) {
                                 var ncColor = getConnectionColor(nc.type_id);
                                 var nestedMatch = nestedIsHighlighted(nc, highlight);
-                                var nestedTarget = spanLink(nc.target_id, nc.target_name);
+                                var nestedTarget = spanLink(nc.target_id, nc.target_name, nc.target_state);
                                 html += '<div style="' + rowStyle(nestedMatch, 'margin-left: 3em; color: ' + ncColor + ';') + '">└─ ' + nc.type_name + ' ' + nestedTarget + '</div>';
                             }
                         });
@@ -1981,7 +1991,8 @@
                         target_name: bar.person_name || 'Unknown',
                         start_year: bar.start_year,
                         end_year: bar.end_year,
-                        target_id: bar.person_id || null
+                        target_id: bar.person_id || null,
+                        target_state: bar.person_state || null
                     });
                 });
             }
@@ -1994,7 +2005,8 @@
                         target_name: bar.person_name || 'Unknown',
                         start_year: bar.start_year,
                         end_year: bar.end_year,
-                        target_id: bar.person_id || null
+                        target_id: bar.person_id || null,
+                        target_state: bar.person_state || null
                     });
                 });
             }
@@ -3426,6 +3438,7 @@
                         workDate: matched.workDate || null,
                         works: matched.works || [],
                         creatorName: matched.creatorName || null,
+                        creatorState: matched.creatorState || null,
                         sourceSpanId: matched.sourceSpanId || null,
                         caption: mode === 'relative' ? matched.captionRelative : matched.captionAbsolute
                     } : null

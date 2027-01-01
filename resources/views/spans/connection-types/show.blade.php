@@ -9,7 +9,7 @@
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb">
                     <li class="breadcrumb-item"><a href="{{ route('spans.index') }}">Spans</a></li>
-                    <li class="breadcrumb-item"><a href="{{ route('spans.show', $span) }}">{{ $span->name }}</a></li>
+                    <li class="breadcrumb-item"><x-span-link :span="$span" /></li
                     <li class="breadcrumb-item"><a href="{{ route('spans.connection-types.index', $span) }}">Connection Types</a></li>
                     <li class="breadcrumb-item active" aria-current="page">{{ $connectionType->forward_predicate }}</li>
                 </ol>
@@ -70,10 +70,7 @@
                                             </div>
                                             <div>
                                                 <h6 class="mb-1">
-                                                    <a href="{{ route('spans.show', $connection->other_span) }}" 
-                                                       class="text-decoration-none">
-                                                        {{ $connection->other_span->name }}
-                                                    </a>
+                                                    <x-span-link :span="$connection->other_span" class="text-decoration-none" />
                                                 </h6>
                                                 @if($connection->other_span->description)
                                                     <p class="text-muted mb-0 small">

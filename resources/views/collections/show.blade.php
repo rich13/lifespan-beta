@@ -234,9 +234,7 @@
                                         @endif
                                     </div>
                                     <h6 class="card-title mb-1 collection-item-title">
-                                        <a href="{{ route('spans.show', $span) }}" class="text-decoration-none text-dark">
-                                            {{ Str::limit($span->name, 50) }}
-                                        </a>
+                                        <x-span-link :span="$span" :label="Str::limit($span->name, 50)" class="text-decoration-none" />
                                     </h6>
                                     @if($span->description)
                                         <p class="card-text text-muted mb-1 collection-item-description">{{ Str::limit($span->description, 60) }}</p>

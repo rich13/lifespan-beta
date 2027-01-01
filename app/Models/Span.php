@@ -597,7 +597,7 @@ class Span extends Model
                     ViewerCache::forget("connections_all_v3_{$connectedSpanId}");
                     ViewerCache::forget("connections_all_v4_{$connectedSpanId}");
                     ViewerCache::forget("connections_all_v5_{$connectedSpanId}");
-                    ViewerCache::forget("connections_all_v8_{$connectedSpanId}");
+                    ViewerCache::forget("connections_all_v9_{$connectedSpanId}");
                     ViewerCache::forget("connections_all_{$connectedSpanId}");
                 }
             });

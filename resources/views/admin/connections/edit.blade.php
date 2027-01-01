@@ -147,10 +147,7 @@
                                 <h6 class="alert-heading">Connection Span</h6>
                                 <p class="mb-0">
                                     This connection is part of the connection span:
-                                    <a href="{{ route('spans.show', $connection->connectionSpan) }}" 
-                                       class="alert-link">
-                                        {{ $connection->connectionSpan->name }}
-                                    </a>
+                                    <x-span-link :span="$connection->connectionSpan" class="alert-link" />
                                 </p>
                             </div>
                         @endif

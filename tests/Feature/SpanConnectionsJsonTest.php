@@ -102,6 +102,10 @@ class SpanConnectionsJsonTest extends TestCase
         $this->assertArrayHasKey('other', $first);
         $this->assertArrayHasKey('explorer_url', $first['other']);
         $this->assertNotEmpty($first['other']['explorer_url']);
+        $this->assertArrayHasKey('state', $first['other']);
+        $this->assertSame($other->fresh()->state, $first['other']['state']);
+        $this->assertArrayHasKey('connection_span', $first);
+        $this->assertArrayHasKey('state', $first['connection_span']);
     }
 
     public function test_connections_json_includes_features_connection_for_photo_thing(): void

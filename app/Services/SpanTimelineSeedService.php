@@ -34,6 +34,7 @@ class SpanTimelineSeedService
             'end_year' => $span->end_year,
             'end_month' => $span->end_month,
             'end_day' => $span->end_day,
+            'state' => $span->state,
         ];
 
         $subjectConnections = $connections->parentByType
@@ -400,6 +401,7 @@ class SpanTimelineSeedService
             'target_name' => $target->name,
             'target_id' => $target->id,
             'target_type' => $target->type_id,
+            'target_state' => $target->state,
             'target_metadata' => $target->metadata ?? [],
             'target_accessible' => true,
             'start_year' => $dates['start_year'],
@@ -433,6 +435,7 @@ class SpanTimelineSeedService
             'target_name' => $target->name,
             'target_id' => $target->id,
             'target_type' => $target->type_id,
+            'target_state' => $target->state,
             'target_metadata' => $target->metadata ?? [],
             'start_year' => $dates['start_year'],
             'start_month' => $dates['start_month'],
@@ -631,6 +634,7 @@ class SpanTimelineSeedService
             'target_name' => $film->name,
             'target_id' => $film->id,
             'target_type' => $film->type_id,
+            'target_state' => $film->state,
             'target_metadata' => $film->metadata ?? [],
             'target_accessible' => true,
             'start_year' => $year,

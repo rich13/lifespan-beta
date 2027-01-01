@@ -832,7 +832,7 @@ class GeospatialCapability implements SpanCapability
             $radiusKm
         )
         ->where('id', '!=', $this->span->id) // Exclude the current place
-        ->select('id', 'name', 'slug', 'metadata'); // Only select what we need
+        ->select('id', 'name', 'slug', 'metadata', 'state'); // Only select what we need
         
         $query->chunk($chunkSize, function ($places) use (&$nearbyPlaces, &$processed, $coords, $radiusKm, $maxCandidates, $limit, $currentPlaceLevel) {
             foreach ($places as $place) {

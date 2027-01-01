@@ -36,7 +36,7 @@
     <div class="row mb-4">
         <div class="col-md-4">
             <x-spans.cards.echo-card :span="$set" />
-        </div>
+</div>
     </div>
     <div class="card">
         <div class="card-header d-flex align-items-center gap-2">
@@ -67,9 +67,7 @@
                                 <span class="badge {{ $item->type_id === 'connection' ? 'bg-purple' : 'bg-primary' }} rounded-pill">
                                     {{ ucfirst($item->type_id) }}
                                 </span>
-                                <a href="{{ route('spans.show', $item) }}" class="text-decoration-none fw-bold">
-                                    {{ $item->name }}
-                                </a>
+                                <x-span-link :span="$item" class="text-decoration-none fw-bold" />
                             </div>
                             @if($item->description)
                                 <p class="text-muted small mb-1">{{ Str::limit($item->description, 100) }}</p>

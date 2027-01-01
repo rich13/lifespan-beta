@@ -67,24 +67,15 @@
                         @forelse($connections as $connection)
                             <tr>
                                 <td>
-                                    <a href="{{ route('spans.show', $connection->parent) }}" 
-                                       class="text-decoration-none">
-                                        {{ $connection->parent->name }}
-                                    </a>
+                                    <x-span-link :span="$connection->parent" class="text-decoration-none" />
                                     <span class="text-muted">
                                         {{ $connection->type->forward_predicate }}
                                     </span>
-                                    <a href="{{ route('spans.show', $connection->child) }}" 
-                                       class="text-decoration-none">
-                                        {{ $connection->child->name }}
-                                    </a>
+                                    <x-span-link :span="$connection->child" class="text-decoration-none" />
                                 </td>
                                 <td>
                                     @if($connection->connectionSpan)
-                                        <a href="{{ route('spans.show', $connection->connectionSpan) }}" 
-                                           class="text-decoration-none">
-                                            {{ $connection->connectionSpan->name }}
-                                        </a>
+                                        <x-span-link :span="$connection->connectionSpan" class="text-decoration-none" />
                                     @else
                                         <span class="text-muted">Direct Connection</span>
                                     @endif

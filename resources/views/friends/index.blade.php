@@ -411,7 +411,7 @@ function showPersonInfo(personData) {
                     <ul class="list-unstyled mb-0">
                         ${friends.map(friend => `
                             <li class="mb-2">
-                                <a href="/spans/${friend.id}" class="text-decoration-none d-inline-flex align-items-center gap-1">
+                                <a href="/spans/${friend.id}" class="${window.lifespanSpanLinkClass(friend.span && friend.span.state, 'text-decoration-none d-inline-flex align-items-center gap-1')}">
                                     <i class="bi bi-person-fill"></i>
                                     <strong>${friend.name}</strong>
                                 </a>
@@ -434,7 +434,7 @@ function showPersonInfo(personData) {
                     <ul class="list-unstyled mb-0">
                         ${relationships.map(relationship => `
                             <li class="mb-2">
-                                <a href="/spans/${relationship.id}" class="text-decoration-none d-inline-flex align-items-center gap-1">
+                                <a href="/spans/${relationship.id}" class="${window.lifespanSpanLinkClass(relationship.span && relationship.span.state, 'text-decoration-none d-inline-flex align-items-center gap-1')}">
                                     <i class="bi bi-heart"></i>
                                     <strong>${relationship.name}</strong>
                                 </a>

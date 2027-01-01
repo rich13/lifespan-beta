@@ -3,7 +3,8 @@
     'subtype' => null,
     'title' => 'Items',
     'icon' => 'building',
-    'limit' => 3
+    'limit' => 3,
+    'tour' => null,
 ])
 
 @php
@@ -394,7 +395,7 @@
     }
 @endphp
 
-<div class="card mb-3">
+<div class="card mb-3" @if($tour) @endif>
     <div class="card-header">
         <h3 class="h6 mb-0">
             <i class="bi bi-{{ $icon }} text-info me-2"></i>
@@ -501,11 +502,9 @@
                                     </a>
                                 @endif
                                 <p class="mb-0 small">
-                                    <a href="{{ route('spans.show', $item) }}" class="text-decoration-none fw-bold">
-                                        {{ $item->name }}
-                                    </a>
+                                    <x-span-link :span="$item" class="text-decoration-none" />
                                     @if($isBook && $author)
-                                        by <a href="{{ route('spans.show', $author) }}" class="text-decoration-none">{{ $author->name }}</a>
+                                        by <x-span-link :span="$author" class="text-decoration-none" />
                                     @endif
                                     @if($item->start_year)
                                         @if($userAgeAtStart !== null)
@@ -524,31 +523,31 @@
                                             @endif
                                         @elseif($parentAgeAtStart !== null && $parentName)
                                             @if($isBook)
-                                                was published in {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<a href="{{ route('spans.show', $parentPerson) }}" class="text-decoration-none">{{ $parentPerson->name }}</a>)@endif was {{ $parentAgeAtStart }}.
+                                                was published in {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<x-span-link :span="$parentPerson" class="text-decoration-none" />)@endif was {{ $parentAgeAtStart }}.
                                             @elseif($isFilm)
-                                                was released in {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<a href="{{ route('spans.show', $parentPerson) }}" class="text-decoration-none">{{ $parentPerson->name }}</a>)@endif was {{ $parentAgeAtStart }}.
+                                                was released in {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<x-span-link :span="$parentPerson" class="text-decoration-none" />)@endif was {{ $parentAgeAtStart }}.
                                             @elseif($isBand)
-                                                formed in {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<a href="{{ route('spans.show', $parentPerson) }}" class="text-decoration-none">{{ $parentPerson->name }}</a>)@endif was {{ $parentAgeAtStart }}.
+                                                formed in {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<x-span-link :span="$parentPerson" class="text-decoration-none" />)@endif was {{ $parentAgeAtStart }}.
                                             @elseif($isEvent && $isSameDayEvent)
-                                                happened on {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<a href="{{ route('spans.show', $parentPerson) }}" class="text-decoration-none">{{ $parentPerson->name }}</a>)@endif was {{ $parentAgeAtStart }}.
+                                                happened on {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<x-span-link :span="$parentPerson" class="text-decoration-none" />)@endif was {{ $parentAgeAtStart }}.
                                             @elseif($isEvent)
-                                                started in {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<a href="{{ route('spans.show', $parentPerson) }}" class="text-decoration-none">{{ $parentPerson->name }}</a>)@endif was {{ $parentAgeAtStart }}.
+                                                started in {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<x-span-link :span="$parentPerson" class="text-decoration-none" />)@endif was {{ $parentAgeAtStart }}.
                                             @else
-                                                started in {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<a href="{{ route('spans.show', $parentPerson) }}" class="text-decoration-none">{{ $parentPerson->name }}</a>)@endif was {{ $parentAgeAtStart }}.
+                                                started in {!! $itemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<x-span-link :span="$parentPerson" class="text-decoration-none" />)@endif was {{ $parentAgeAtStart }}.
                                             @endif
                                         @elseif($grandparentAgeAtStart !== null && $grandparentName)
                                             @if($isBook)
-                                                was published in {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<a href="{{ route('spans.show', $grandparentPerson) }}" class="text-decoration-none">{{ $grandparentPerson->name }}</a>)@endif was {{ $grandparentAgeAtStart }}.
+                                                was published in {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<x-span-link :span="$grandparentPerson" class="text-decoration-none" />)@endif was {{ $grandparentAgeAtStart }}.
                                             @elseif($isFilm)
-                                                was released in {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<a href="{{ route('spans.show', $grandparentPerson) }}" class="text-decoration-none">{{ $grandparentPerson->name }}</a>)@endif was {{ $grandparentAgeAtStart }}.
+                                                was released in {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<x-span-link :span="$grandparentPerson" class="text-decoration-none" />)@endif was {{ $grandparentAgeAtStart }}.
                                             @elseif($isBand)
-                                                formed in {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<a href="{{ route('spans.show', $grandparentPerson) }}" class="text-decoration-none">{{ $grandparentPerson->name }}</a>)@endif was {{ $grandparentAgeAtStart }}.
+                                                formed in {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<x-span-link :span="$grandparentPerson" class="text-decoration-none" />)@endif was {{ $grandparentAgeAtStart }}.
                                             @elseif($isEvent && $isSameDayEvent)
-                                                happened on {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<a href="{{ route('spans.show', $grandparentPerson) }}" class="text-decoration-none">{{ $grandparentPerson->name }}</a>)@endif was {{ $grandparentAgeAtStart }}.
+                                                happened on {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<x-span-link :span="$grandparentPerson" class="text-decoration-none" />)@endif was {{ $grandparentAgeAtStart }}.
                                             @elseif($isEvent)
-                                                started in {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<a href="{{ route('spans.show', $grandparentPerson) }}" class="text-decoration-none">{{ $grandparentPerson->name }}</a>)@endif was {{ $grandparentAgeAtStart }}.
+                                                started in {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<x-span-link :span="$grandparentPerson" class="text-decoration-none" />)@endif was {{ $grandparentAgeAtStart }}.
                                             @else
-                                                started in {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<a href="{{ route('spans.show', $grandparentPerson) }}" class="text-decoration-none">{{ $grandparentPerson->name }}</a>)@endif was {{ $grandparentAgeAtStart }}.
+                                                started in {!! $itemDateHtml !!}, when your {{ $grandparentName }}@if($grandparentPerson) (<x-span-link :span="$grandparentPerson" class="text-decoration-none" />)@endif was {{ $grandparentAgeAtStart }}.
                                             @endif
                                         @elseif($yearsBeforeParent !== null && $parentForFallback)
                                             @if($isBook)
@@ -602,9 +601,7 @@
                                             @else
                                                 Released 
                                             @endif
-                                            <a href="{{ route('spans.show', $relatedItem) }}" class="text-decoration-none">
-                                                {{ $relatedItem->name }}
-                                            </a>
+                                            <x-span-link :span="$relatedItem" class="text-decoration-none" />
                                             in {!! $relatedItemDateHtml !!}, when you were {{ $userAgeAtRelatedItem }}.
                                         @elseif($parentAgeAtRelatedItem !== null && $parentName)
                                             @if($item->start_year && ($userAgeAtStart !== null || $parentAgeAtStart !== null))
@@ -612,20 +609,16 @@
                                             @else
                                                 Released 
                                             @endif
-                                            <a href="{{ route('spans.show', $relatedItem) }}" class="text-decoration-none">
-                                                {{ $relatedItem->name }}
-                                            </a>
-                                            in {!! $relatedItemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<a href="{{ route('spans.show', $parentPerson) }}" class="text-decoration-none">{{ $parentPerson->name }}</a>)@endif was {{ $parentAgeAtRelatedItem }}.
+                                            <x-span-link :span="$relatedItem" class="text-decoration-none" />
+                                            in {!! $relatedItemDateHtml !!}, when your {{ $parentName }}@if($parentPerson) (<x-span-link :span="$parentPerson" class="text-decoration-none" />)@endif was {{ $parentAgeAtRelatedItem }}.
                                         @elseif($grandparentAgeAtRelatedItem !== null && $grandparentNameForRelatedItem)
                                             @if($item->start_year && ($userAgeAtStart !== null || $parentAgeAtStart !== null || $grandparentAgeAtStart !== null))
                                                 They released 
                                             @else
                                                 Released 
                                             @endif
-                                            <a href="{{ route('spans.show', $relatedItem) }}" class="text-decoration-none">
-                                                {{ $relatedItem->name }}
-                                            </a>
-                                            in {!! $relatedItemDateHtml !!}, when your {{ $grandparentNameForRelatedItem }}@if($grandparentPersonForRelatedItem) (<a href="{{ route('spans.show', $grandparentPersonForRelatedItem) }}" class="text-decoration-none">{{ $grandparentPersonForRelatedItem->name }}</a>)@endif was {{ $grandparentAgeAtRelatedItem }}.
+                                            <x-span-link :span="$relatedItem" class="text-decoration-none" />
+                                            in {!! $relatedItemDateHtml !!}, when your {{ $grandparentNameForRelatedItem }}@if($grandparentPersonForRelatedItem) (<x-span-link :span="$grandparentPersonForRelatedItem" class="text-decoration-none" />)@endif was {{ $grandparentAgeAtRelatedItem }}.
                                         @endif
                                     @endif
                                 </p>

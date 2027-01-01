@@ -2058,6 +2058,7 @@ class SpanController extends Controller
                     'short_id' => $other->short_id,
                     'type_id' => $other->type_id,
                     'subtype_key' => $subtypeKey,
+                    'state' => $other->state,
                     'url' => route('spans.show', ['subject' => $other]),
                     'explorer_url' => !empty($other->type_id)
                         ? route('spans.types.explorer.span', [
@@ -2071,6 +2072,7 @@ class SpanController extends Controller
                     'id' => $connectionSpan->id,
                     'slug' => $connectionSpan->slug,
                     'short_id' => $connectionSpan->short_id,
+                    'state' => $connectionSpan->state,
                     'url' => route('spans.show', ['subject' => $connectionSpan]),
                     'explorer_url' => !empty($connectionSpan->type_id)
                         ? route('spans.types.explorer.span', [
@@ -2092,7 +2094,7 @@ class SpanController extends Controller
         $participants = [];
         if ($span->type_id === 'connection') {
             $edge = Connection::query()
-                ->with(['subject:id,name,slug,short_id,type_id,metadata,access_level,owner_id', 'object:id,name,slug,short_id,type_id,metadata,access_level,owner_id'])
+                ->with(['subject:id,name,slug,short_id,type_id,state,metadata,access_level,owner_id', 'object:id,name,slug,short_id,type_id,state,metadata,access_level,owner_id'])
                 ->where('connection_span_id', $span->id)
                 ->first();
 
@@ -2109,6 +2111,7 @@ class SpanController extends Controller
                         'short_id' => $participant->short_id,
                         'type_id' => $participant->type_id,
                         'subtype_key' => $participantSubtypeKey,
+                        'state' => $participant->state,
                         'url' => route('spans.show', ['subject' => $participant]),
                         'explorer_url' => !empty($participant->type_id)
                             ? route('spans.types.explorer.span', [
@@ -6188,8 +6191,8 @@ class SpanController extends Controller
         $userId = $user?->id ?? 'guest';
 
         // Cache key includes user ID for proper access control
-        // Version 8: endpoint visibility uses Span::viewableBy (hasPermission view + effective admin)
-        $cacheKey = "connections_all_v8_{$subject->id}_{$userId}";
+        // Version 9: connection endpoints include state for shared span-link colour
+        $cacheKey = "connections_all_v9_{$subject->id}_{$userId}";
 
         return Cache::remember($cacheKey, 300, function () use ($subject, $user) {
             $query = Connection::query()
@@ -6202,8 +6205,8 @@ class SpanController extends Controller
 
             $connections = $query->with([
                 'type',
-                'subject:id,name,type_id,metadata,access_level,owner_id',
-                'object:id,name,type_id,metadata,access_level,owner_id',
+                'subject:id,name,slug,short_id,type_id,state,metadata,access_level,owner_id',
+                'object:id,name,slug,short_id,type_id,state,metadata,access_level,owner_id',
                 'connectionSpan:id,slug,short_id,type_id,start_year,start_month,start_day,end_year,end_month,end_day,state',
             ])->get();
 

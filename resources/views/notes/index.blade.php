@@ -99,7 +99,7 @@
                                                         <div class="d-flex flex-wrap gap-2">
                                                             @foreach($annotatedSpans as $span)
                                                                 <a href="{{ route('spans.show', ['subject' => $span]) }}" 
-                                                                   class="badge bg-light text-dark text-decoration-none d-inline-flex align-items-center gap-1"
+                                                                   class="{{ \App\Support\SpanLink::classes($span, 'badge bg-light text-decoration-none d-inline-flex align-items-center gap-1') }}"
                                                                    title="{{ $span->name }}">
                                                                     <span>{{ Str::limit($span->name, 200) }}</span>
                                                                     @if($span->start_year || $span->end_year)
@@ -158,10 +158,7 @@
                                                             <small class="text-muted">
                                                                 <i class="bi bi-person me-1"></i>
                                                                 by 
-                                                                <a href="{{ route('spans.show', ['subject' => $note->owner->personalSpan]) }}" 
-                                                                   class="text-decoration-none text-muted">
-                                                                    {{ $note->owner->personalSpan->name ?? 'Unknown' }}
-                                                                </a>
+                                                                <x-span-link :span="$note->owner->personalSpan" :label="$note->owner->personalSpan->name ?? 'Unknown'" class="text-decoration-none" />
                                                             </small>
                                                         @endif
                                                     </div>
@@ -194,7 +191,7 @@
                                                         <div class="d-flex flex-wrap gap-2">
                                                             @foreach($annotatedSpans as $span)
                                                                 <a href="{{ route('spans.show', ['subject' => $span]) }}" 
-                                                                   class="badge bg-light text-dark text-decoration-none d-inline-flex align-items-center gap-1"
+                                                                   class="{{ \App\Support\SpanLink::classes($span, 'badge bg-light text-decoration-none d-inline-flex align-items-center gap-1') }}"
                                                                    title="{{ $span->name }}">
                                                                     <span>{{ Str::limit($span->name, 25) }}</span>
                                                                     @if($span->start_year || $span->end_year)

@@ -257,7 +257,7 @@ class Connection extends Model
         ViewerCache::forget("connections_all_v3_{$spanId}");
         ViewerCache::forget("connections_all_v4_{$spanId}");
         ViewerCache::forget("connections_all_v5_{$spanId}");
-        ViewerCache::forget("connections_all_v8_{$spanId}");
+        ViewerCache::forget("connections_all_v9_{$spanId}");
 
         foreach ($connectionTypes as $type) {
             ViewerCache::forget("connections_list_{$spanId}_{$type}");

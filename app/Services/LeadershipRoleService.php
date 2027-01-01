@@ -247,6 +247,7 @@ class LeadershipRoleService
             $terms->push([
                 'person_id' => $person->id,
                 'person_name' => $person->name,
+                'person_state' => $person->state,
                 'start_year' => (int) $clippedStart->year,
                 'end_year' => (int) $clippedEnd->year,
                 'source_type' => $sourceType,

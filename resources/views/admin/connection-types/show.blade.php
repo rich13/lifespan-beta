@@ -67,14 +67,10 @@
                                     @foreach($connectionType->connections as $connection)
                                         <tr>
                                             <td>
-                                                <a href="{{ route('spans.show', $connection->parent) }}" class="text-decoration-none">
-                                                    {{ $connection->parent->name }}
-                                                </a>
+                                                <x-span-link :span="$connection->parent" class="text-decoration-none" />
                                             </td>
                                             <td>
-                                                <a href="{{ route('spans.show', $connection->child) }}" class="text-decoration-none">
-                                                    {{ $connection->child->name }}
-                                                </a>
+                                                <x-span-link :span="$connection->child" class="text-decoration-none" />
                                             </td>
                                             <td>{{ $connection->created_at->format('F j, Y') }}</td>
                                         </tr>

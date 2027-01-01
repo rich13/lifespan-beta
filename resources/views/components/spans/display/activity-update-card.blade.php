@@ -73,7 +73,7 @@
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-start">
             <div>
-                <a href="{{ route('spans.show', $resolvedSpan) }}" class="text-decoration-none">
+                <a href="{{ route('spans.show', $resolvedSpan) }}" class="{{ \App\Support\SpanLink::classes($resolvedSpan, 'text-decoration-none') }}">
                     <h5 class="h6 mb-1">{{ $resolvedSpan->name }}</h5>
                 </a>
                 <p class="text-muted small mb-2">

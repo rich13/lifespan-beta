@@ -269,7 +269,7 @@ $(document).ready(function() {
             const row = `
                 <tr>
                     <td>
-                        <a href="/spans/${span.id}" target="_blank">${span.name}</a>
+                        <a href="/spans/${span.id}" target="_blank" class="${window.lifespanSpanLinkClass(span.state)}">${span.name}</a>
                     </td>
                     <td>${span.type_id}</td>
                     <td>${span.subtype || '-'}</td>
@@ -354,12 +354,12 @@ $(document).ready(function() {
             const row = `
                 <tr>
                     <td>
-                        <a href="/spans/${connection.parent_id}" target="_blank">${connection.parent_name}</a>
+                        <a href="/spans/${connection.parent_id}" target="_blank" class="${window.lifespanSpanLinkClass(connection.parent_state)}">${connection.parent_name}</a>
                     </td>
                     <td>${parentBirth}</td>
                     <td class="text-danger">${parentDeath}</td>
                     <td>
-                        <a href="/spans/${connection.child_id}" target="_blank">${connection.child_name}</a>
+                        <a href="/spans/${connection.child_id}" target="_blank" class="${window.lifespanSpanLinkClass(connection.child_state)}">${connection.child_name}</a>
                     </td>
                     <td class="text-success">${childBirth}</td>
                     <td>${childDeath}</td>

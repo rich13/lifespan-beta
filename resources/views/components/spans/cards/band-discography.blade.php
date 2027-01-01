@@ -39,7 +39,7 @@
                         {{-- Album name badge at bottom (like photo dates) --}}
                         @if($album->name)
                             <div class="position-absolute bottom-0 start-50 translate-middle-x mb-2 cover-art-caption">
-                                <a href="{{ route('spans.show', $album) }}" class="badge bg-dark bg-opacity-75 text-white text-decoration-none cover-art-caption-badge"
+                                <a href="{{ route('spans.show', $album) }}" class="{{ \App\Support\SpanLink::classes($album, 'badge bg-dark bg-opacity-75 text-decoration-none cover-art-caption-badge') }}"
                                    title="{{ $album->name }}">
                                     {{ $album->name }}
                                 </a>

@@ -76,6 +76,7 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
         <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 
         <script>window.LifespanBootstrapIcons = @json(\App\Support\BootstrapIconMap::forClient());</script>
+        <script>window.LifespanSpanLinkStates = @json(\App\Support\SpanLink::forClient());</script>
         <!-- Scripts and Styles (no React in this app, so @viteReactRefresh removed to avoid 404) -->
         @vite(['resources/scss/app.scss', 'resources/js/app.js', 'resources/js/routes.js'])
         

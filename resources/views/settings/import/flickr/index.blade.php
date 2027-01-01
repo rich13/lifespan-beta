@@ -340,11 +340,11 @@
                                             ${thumbnail ? `<img src="${thumbnail}" class="me-2" style="width: 50px; height: 50px; object-fit: cover;" alt="${photo.name}">` : ''}
                                             <div class="flex-grow-1">
                                                 <h6 class="mb-1" style="font-size: 0.9rem;">
-                                                    <a href="/spans/${photo.id}" class="text-decoration-none">${photo.name}</a>
+                                                    <a href="/spans/${photo.id}" class="${window.lifespanSpanLinkClass(photo.state, 'text-decoration-none')}">${photo.name}</a>
                                                 </h6>
                                                 <small class="text-muted">${date}</small>
                                                 <div class="mt-1">
-                                                    <a href="/spans/${photo.id}" class="text-decoration-none me-2"><small><i class="bi bi-eye"></i> View in Lifespan</small></a>
+                                                    <a href="/spans/${photo.id}" class="${window.lifespanSpanLinkClass(photo.state, 'text-decoration-none me-2')}"><small><i class="bi bi-eye"></i> View in Lifespan</small></a>
                                                     ${photo.metadata.flickr_url ? `<a href="${photo.metadata.flickr_url}" target="_blank" class="text-decoration-none"><small><i class="bi bi-external-link"></i> View on Flickr</small></a>` : ''}
                                                 </div>
                                             </div>

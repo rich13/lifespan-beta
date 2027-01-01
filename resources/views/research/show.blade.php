@@ -599,7 +599,7 @@
                                                                                 </a>
                                                                             @else
                                                                                 <a href="{{ route('spans.show', $connectedSpan) }}" 
-                                                                                   class="text-decoration-none"
+                                                                                   class="{{ \App\Support\SpanLink::classes($connectedSpan, 'text-decoration-none') }}"
                                                                                    onclick="event.stopPropagation();">
                                                                                     <span class="small">{{ $connectedSpan->name }}</span>
                                                                                 </a>
@@ -639,7 +639,7 @@
                                                                                     }
                                                                                 @endphp
                                                                                 <a href="{{ route('spans.show', $secondSpan) }}" 
-                                                                                   class="list-group-item list-group-item-action px-2 py-1 ps-4" 
+                                                                                   class="{{ \App\Support\SpanLink::classes($secondSpan, 'list-group-item list-group-item-action px-2 py-1 ps-4') }}" 
                                                                                    style="background-color: #f8f9fa;">
                                                                                     <div class="d-flex align-items-center flex-wrap">
                                                                                         <x-icon :span="$secondSpan" class="me-2" />

@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Edit <a href="{{ route('spans.show', $span) }}" class="link-primary">{{ $span->name }}</a>
+    Edit <x-span-link :span="$span" />
 @endsection
 
 @section('page_tools')

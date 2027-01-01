@@ -413,7 +413,9 @@
                                     isCurrentSpan: timeline.isCurrentSpan,
                                     nested_connections: oc.nested_connections || [],
                                     span_id: timeline.id,
-                                    target_id: oc.target_id
+                                    span_state: timeline.timeline && timeline.timeline.span ? timeline.timeline.span.state : null,
+                                    target_id: oc.target_id,
+                                    target_state: oc.target_state
                                 });
                             }
                         });
@@ -467,7 +469,9 @@
                                     isCurrentSpan: timeline.isCurrentSpan,
                                     nested_connections: oc.nested_connections || [],
                                     span_id: timeline.id,
-                                    target_id: oc.target_id
+                                    span_state: timeline.timeline && timeline.timeline.span ? timeline.timeline.span.state : null,
+                                    target_id: oc.target_id,
+                                    target_state: oc.target_state
                                 });
                             }
                         });
@@ -509,7 +513,7 @@
                 var firstAct = acts.find(function(a) { return a.span_id; });
                 var nameHtml = timelineName;
                 if (firstAct && firstAct.span_id) {
-                    nameHtml = '<a href="/spans/' + firstAct.span_id + '">' + timelineName + '</a>';
+                    nameHtml = '<a href="/spans/' + firstAct.span_id + '" class="' + window.lifespanSpanLinkClass(firstAct.span_state) + '">' + timelineName + '</a>';
                 }
                 
                 var lifeSpanAct = acts.find(function(a) { return a.isLifeSpan; });
@@ -560,7 +564,7 @@
                         
                         var targetHtml = activity.target_name;
                         if (activity.target_id) {
-                            targetHtml = '<a href="/spans/' + activity.target_id + '">' + activity.target_name + '</a>';
+                            targetHtml = '<a href="/spans/' + activity.target_id + '" class="' + window.lifespanSpanLinkClass(activity.target_state) + '">' + activity.target_name + '</a>';
                         }
                         
                         html += '<span class="timeline-activity-type" style="color: ' + activityColor + ';">' + activity.type_name + '</span> ';

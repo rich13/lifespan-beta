@@ -70,6 +70,9 @@ class DesertIslandDiscsExploreTest extends TestCase
 
         $response->assertOk();
         $response->assertJsonPath('person.name', 'Jimi Hendrix');
+        $response->assertJsonPath('person.state', $person->fresh()->state);
+        $heyJoe = Span::query()->where('name', 'Hey Joe')->first();
+        $response->assertJsonPath('tracks.0.state', $heyJoe?->state);
         $response->assertJsonPath('set.luxury', 'A guitar');
         $response->assertJsonPath('set.favourite_track', 'Purple Haze');
         $response->assertJsonPath('books.0.name', 'The Odyssey');

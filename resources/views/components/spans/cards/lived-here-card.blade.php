@@ -154,7 +154,7 @@
                                     <!-- Name and dates on the right (link to connection span so user sees "lived in [place]" page) -->
                                     <div class="flex-grow-1">
                                         @if($linkSpan && $isAccessible)
-                                            <a href="{{ route('spans.show', $linkSpan) }}" class="text-decoration-none fw-semibold">{{ trim($person->name) }}</a>
+                                            <x-span-link :span="$linkSpan" :label="trim($person->name)" class="text-decoration-none fw-semibold" />
                                         @elseif($person->isAccessibleBy(auth()->user()))
                                             <x-span-link :span="$person" class="text-decoration-none fw-semibold" />
                                         @else

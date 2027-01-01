@@ -115,9 +115,7 @@
                                 @foreach($publicFigures as $person)
                                     <tr data-span-id="{{ $person->id }}">
                                         <td>
-                                            <a href="{{ route('spans.show', $person) }}" target="_blank" class="text-decoration-none">
-                                                {{ $person->name }}
-                                            </a>
+                                            <x-span-link :span="$person" class="text-decoration-none" target="_blank" />
                                         </td>
                                         <td>
                                             @if($person->description)

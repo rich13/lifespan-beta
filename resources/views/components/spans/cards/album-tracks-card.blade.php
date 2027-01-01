@@ -116,10 +116,7 @@
                         
                         <!-- Track name and Desert Island Discs indicator -->
                         <div class="flex-grow-1 d-flex align-items-center gap-2">
-                            <a href="{{ route('spans.show', $track) }}" 
-                               class="text-decoration-none">
-                                {{ $track->name }}
-                            </a>
+                            <x-span-link :span="$track" class="text-decoration-none" />
                             @if($trackData['isInDesertIslandDiscs'])
                                 @php
                                     $firstSet = $trackData['desertIslandDiscsSets']->first();

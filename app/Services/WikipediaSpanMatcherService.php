@@ -241,12 +241,7 @@ class WikipediaSpanMatcherService
                 $routeKey = $span['slug'] ?? $span['id'];
                 $link = route('spans.show', $routeKey);
 
-                $classes = 'text-decoration-none';
-                if (isset($span['state']) && $span['state'] === 'placeholder') {
-                    $classes .= ' text-placeholder';
-                }
-
-                $replacement = '<a href="'.e($link).'" class="'.e($classes).'" title="'.e($span['name']).'">'.e($matchedText).'</a>';
+                $replacement = '<a href="'.e($link).'" class="'.e(\App\Support\SpanLink::classes($span, 'text-decoration-none')).'" title="'.e($span['name']).'">'.e($matchedText).'</a>';
             } elseif ($type === 'full_date') {
                 $date = $match['date'];
                 $link = route('date.explore', ['date' => $date]);

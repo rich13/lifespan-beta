@@ -29,7 +29,8 @@
                 'text' => $subject->getDisplayTitle(),
                 'url' => route('spans.show', $subject),
                 'icon' => $subject->type_id,
-                'icon_category' => 'span'
+                'icon_category' => 'span',
+                'span' => $subject,
             ];
 
             // Add predicate to breadcrumb
@@ -45,7 +46,9 @@
                 'text' => $object->getDisplayTitle(),
                 'url' => route('spans.show', $object),
                 'icon' => $object->type_id,
-                'icon_category' => 'span'
+                'icon_category' => 'span',
+                'link' => true,
+                'span' => $object,
             ];
         } elseif ($span->type_id === 'connection') {
             // This is a connection span - derive context from the connection (use shared connectionForSpan when provided by controller)
@@ -57,7 +60,8 @@
                     'text' => $connection->subject->getDisplayTitle(),
                     'url' => route('spans.show', $connection->subject),
                     'icon' => $connection->subject->type_id,
-                    'icon_category' => 'span'
+                    'icon_category' => 'span',
+                    'span' => $connection->subject,
                 ];
                 
                 // Add predicate to breadcrumb
@@ -73,7 +77,9 @@
                     'text' => $connection->object->getDisplayTitle(),
                     'url' => route('spans.show', $connection->object),
                     'icon' => $connection->object->type_id,
-                    'icon_category' => 'span'
+                    'icon_category' => 'span',
+                    'link' => true,
+                    'span' => $connection->object,
                 ];
             } else {
                 // Fallback for connection spans without a connection record
@@ -81,7 +87,8 @@
                     'text' => $span->getDisplayTitle(),
                     'url' => route('spans.show', $span),
                     'icon' => $span->type_id,
-                    'icon_category' => 'span'
+                    'icon_category' => 'span',
+                    'span' => $span,
                 ];
             }
         } else {
@@ -90,7 +97,8 @@
                 'text' => $span->getDisplayTitle(),
                 'url' => route('spans.show', $span),
                 'icon' => $span->type_id,
-                'icon_category' => 'span'
+                'icon_category' => 'span',
+                'span' => $span,
             ];
         }
         // Current page (last breadcrumb item): show name with dates

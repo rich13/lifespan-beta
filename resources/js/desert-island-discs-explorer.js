@@ -13,6 +13,12 @@ $(function () {
         return $('<div>').text(value == null ? '' : String(value)).html();
     };
 
+    const spanLinkClass = function (state, extra) {
+        return window.lifespanSpanLinkClass
+            ? window.lifespanSpanLinkClass(state, extra)
+            : (extra || '');
+    };
+
     const coverMarkup = function (album, alt, large) {
         if (!album) {
             return '<div class="did-explorer-cover-fallback"><i class="bi bi-disc"></i></div>';
@@ -74,12 +80,12 @@ $(function () {
 
     const renderTrack = function (track) {
         const artist = track.artist
-            ? '<a class="did-explorer-detail-artist" href="' + escapeText(track.artist.url) + '">' + escapeText(track.artist.name) + '</a>'
+            ? '<a class="' + spanLinkClass(track.artist.state, 'did-explorer-detail-artist') + '" href="' + escapeText(track.artist.url) + '">' + escapeText(track.artist.name) + '</a>'
             : '';
         let album = '';
         if (track.album) {
             const year = track.album.year ? ' <span class="text-muted">' + escapeText(track.album.year) + '</span>' : '';
-            album = '<a class="did-explorer-detail-album" href="' + escapeText(track.album.url) + '">' + escapeText(track.album.name) + '</a>' + year;
+            album = '<a class="' + spanLinkClass(track.album.state, 'did-explorer-detail-album') + '" href="' + escapeText(track.album.url) + '">' + escapeText(track.album.name) + '</a>' + year;
         }
         const favourite = track.is_favourite
             ? '<p class="did-explorer-favourite"><i class="bi bi-star-fill"></i> Favourite disc</p>'
@@ -92,7 +98,7 @@ $(function () {
             '<div class="did-explorer-detail-body">' +
                 '<div class="did-explorer-detail-cover">' + coverMarkup(track.album, track.name + ' cover', true) + '</div>' +
                 (track.position ? '<p class="did-explorer-detail-position">Disc ' + escapeText(track.position) + '</p>' : '') +
-                '<h2 class="did-explorer-detail-title"><a href="' + escapeText(track.url) + '">' + escapeText(track.name) + '</a></h2>' +
+                '<h2 class="did-explorer-detail-title"><a class="' + spanLinkClass(track.state) + '" href="' + escapeText(track.url) + '">' + escapeText(track.name) + '</a></h2>' +
                 artist +
                 (album ? '<p class="did-explorer-detail-album-line">' + album + '</p>' : '') +
                 favourite +
@@ -107,7 +113,7 @@ $(function () {
         const person = payload.person || {};
         const set = payload.set || {};
         const personName = person.url
-            ? '<a href="' + escapeText(person.url) + '">' + escapeText(person.name) + '</a>'
+            ? '<a class="' + spanLinkClass(person.state) + '" href="' + escapeText(person.url) + '">' + escapeText(person.name) + '</a>'
             : escapeText(person.name);
         const meta = [set.broadcast, set.presenter].filter(Boolean).map(escapeText).join(' · ');
 
@@ -146,9 +152,9 @@ $(function () {
         let extras = '';
         (payload.books || []).forEach(function (book) {
             const author = book.author
-                ? ' <span class="text-muted">by <a href="' + escapeText(book.author.url) + '">' + escapeText(book.author.name) + '</a></span>'
+                ? ' <span class="text-muted">by <a class="' + spanLinkClass(book.author.state) + '" href="' + escapeText(book.author.url) + '">' + escapeText(book.author.name) + '</a></span>'
                 : '';
-            extras += '<p class="mb-1"><i class="bi bi-book me-1"></i><a href="' + escapeText(book.url) + '">' + escapeText(book.name) + '</a>' + author + '</p>';
+            extras += '<p class="mb-1"><i class="bi bi-book me-1"></i><a class="' + spanLinkClass(book.state) + '" href="' + escapeText(book.url) + '">' + escapeText(book.name) + '</a>' + author + '</p>';
         });
         if (set.luxury) {
             extras += '<p class="mb-0"><i class="bi bi-gem me-1"></i>' + escapeText(set.luxury) + '</p>';

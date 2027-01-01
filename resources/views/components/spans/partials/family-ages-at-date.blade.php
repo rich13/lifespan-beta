@@ -25,9 +25,7 @@
                                 @foreach($group['members'] as $item)
                                     <li style="font-size: 0.875rem; line-height: 1.4; @if(!$loop->last) margin-bottom: 0.375rem; @endif">
                                         <i class="bi bi-person me-1 text-secondary" style="font-size: 0.8rem;"></i>
-                                        <a href="{{ route('spans.show', $item['span']) }}" class="text-decoration-none">
-                                            {{ $item['span']->getDisplayTitle() }}
-                                        </a>
+                                        <x-span-link :span="$item['span']" :label="$item['span']->getDisplayTitle()" class="text-decoration-none" />
                                         <span class="text-muted">(age {{ $item['age'] }})</span>
                                     </li>
                                 @endforeach

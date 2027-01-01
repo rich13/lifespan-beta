@@ -56,9 +56,9 @@
                 <div class="card-body">
                     <p class="text-muted">
                         There are {{ $connections->count() }} connections between
-                        <a href="{{ route('spans.show', $subject) }}">{{ $subject->name }}</a>
+                        <x-span-link :span="$subject" />
                         and
-                        <a href="{{ route('spans.show', $object) }}">{{ $object->name }}</a>.
+                        <x-span-link :span="$object" />.
                         Select one to view its details:
                     </p>
                     <div class="list-group">

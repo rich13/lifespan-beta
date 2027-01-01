@@ -234,7 +234,7 @@
                             @endphp
                             @if($isAccessible)
                                 <a href="{{ route('spans.show', $nearbyPlace) }}" 
-                                   class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                   class="{{ \App\Support\SpanLink::classes($nearbyPlace, 'list-group-item list-group-item-action d-flex justify-content-between align-items-center') }}">
                                     <div>
                                         <strong>{{ $nearbyPlace->name }}</strong>
                                         <br>
@@ -373,7 +373,7 @@
                         // Create popup with link to the place
                         const popupContent = `
                             <div>
-                                <strong><a href="/spans/${place.slug}" class="text-decoration-none">${place.name}</a></strong><br>
+                                <strong><a href="/spans/${place.slug}" class="${window.lifespanSpanLinkClass(place.state, 'text-decoration-none')}">${place.name}</a></strong><br>
                                 <small class="text-muted">${distanceText}</small>
                             </div>
                         `;

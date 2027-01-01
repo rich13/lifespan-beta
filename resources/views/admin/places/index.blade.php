@@ -126,9 +126,7 @@
                                                 <input type="checkbox" name="span_ids[]" value="{{ $place->id }}" class="place-checkbox" form="bulk-form">
                                             </td>
                                             <td>
-                                                <a href="{{ route('spans.show', $place) }}" class="text-decoration-none">
-                                                    {{ $place->name }}
-                                                </a>
+                                                <x-span-link :span="$place" class="text-decoration-none" />
                                             </td>
                                             <td>{{ $place->state }}</td>
                                             <td>
@@ -198,8 +196,11 @@
                                         <tr>
                                             <td>
                                                 @if(isset($import['span_id']) && $import['span_id'])
-                                                    <a href="{{ route('spans.show', $import['span_id']) }}" class="text-decoration-none">
-                                                        <i class="bi bi-link-45deg text-primary me-1"></i>
+                                                    @php
+                                                        $importedPlace = \App\Models\Span::find($import['span_id']);
+                                                    @endphp
+                                                    <a href="{{ route('spans.show', $import['span_id']) }}" class="{{ \App\Support\SpanLink::classes($importedPlace, 'text-decoration-none') }}">
+                                                        <i class="bi bi-link-45deg me-1"></i>
                                                         {{ $import['place_name'] }}
                                                     </a>
                                                 @else

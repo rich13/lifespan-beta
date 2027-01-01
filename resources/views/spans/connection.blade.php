@@ -46,7 +46,7 @@
                                     <h5 class="card-title mb-0">Subject</h5>
                                 </div>
                                 <div class="card-body">
-                                    <h6><a href="{{ route('spans.show', $subject) }}">{{ $subject->name }}</a></h6>
+                                    <h6><x-span-link :span="$subject" /></h6>
                                     <p class="text-muted mb-1">{{ $subject->type->name }}</p>
                                     @if($subject->start_year)
                                         <p class="text-muted mb-0">
@@ -73,7 +73,7 @@
                                     @if($connection->connectionSpan)
                                         <div class="mt-3">
                                             <h6>Connection Span</h6>
-                                            <p class="mb-1"><a href="{{ route('spans.show', $connection->connectionSpan) }}">{{ $connection->connectionSpan->name }}</a></p>
+                                            <p class="mb-1"><x-span-link :span="$connection->connectionSpan" /></p>
                                             @if($connection->connectionSpan->start_year)
                                                 <p class="text-muted mb-0">
                                                     {{ $connection->connectionSpan->start_year }}
@@ -95,7 +95,7 @@
                                     <h5 class="card-title mb-0">Object</h5>
                                 </div>
                                 <div class="card-body">
-                                    <h6><a href="{{ route('spans.show', $object) }}">{{ $object->name }}</a></h6>
+                                    <h6><x-span-link :span="$object" /></h6>
                                     <p class="text-muted mb-1">{{ $object->type->name }}</p>
                                     @if($object->start_year)
                                         <p class="text-muted mb-0">
@@ -169,6 +169,7 @@
         <div class="row mt-4">
             <div class="col-md-4">
                 <x-spans.cards.echo-card :span="$connection->connectionSpan" />
+connectionSpan" />
             </div>
         </div>
     @endif

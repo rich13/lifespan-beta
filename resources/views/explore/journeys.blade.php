@@ -265,7 +265,7 @@ $(document).ready(function() {
                             <div class="col-md-6">
                                 <h6>From:</h6>
                                 <p class="mb-2">
-                                    <a href="/spans/${sourcePerson.slug}" class="text-decoration-none">
+                                    <a href="/spans/${sourcePerson.slug}" class="${window.lifespanSpanLinkClass(sourcePerson.state, 'text-decoration-none')}">
                                         ${sourcePerson.name}
                                     </a>
                                     <span class="text-muted">(${sourcePerson.type_id})</span>
@@ -274,7 +274,7 @@ $(document).ready(function() {
                             <div class="col-md-6">
                                 <h6>To:</h6>
                                 <p class="mb-2">
-                                    <a href="/spans/${targetPerson.slug}" class="text-decoration-none">
+                                    <a href="/spans/${targetPerson.slug}" class="${window.lifespanSpanLinkClass(targetPerson.state, 'text-decoration-none')}">
                                         ${targetPerson.name}
                                     </a>
                                     <span class="text-muted">(${targetPerson.type_id})</span>

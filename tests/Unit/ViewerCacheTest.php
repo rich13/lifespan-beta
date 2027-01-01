@@ -53,7 +53,7 @@ class ViewerCacheTest extends TestCase
         $this->assertSame([], $integerSweeps);
         $this->assertContains("timeline_{$parent->id}_guest", $forgotten);
         $this->assertContains("timeline_{$parent->id}_{$user->id}", $forgotten);
-        $this->assertContains("connections_all_v8_{$child->id}_{$user->id}", $forgotten);
+        $this->assertContains("connections_all_v9_{$child->id}_{$user->id}", $forgotten);
         $this->assertLessThan(500, count($forgotten));
     }
 }

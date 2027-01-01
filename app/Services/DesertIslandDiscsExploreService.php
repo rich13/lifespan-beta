@@ -106,6 +106,7 @@ class DesertIslandDiscsExploreService
                     'position' => is_numeric($position) ? (int) $position : null,
                     'name' => $track->name,
                     'url' => route('spans.show', $track),
+                    'state' => $track->state,
                     'description' => $connection->connectionSpan?->description,
                     'is_favourite' => $this->namesMatch(is_string($favourite) ? $favourite : null, $track->name),
                     'artist' => $artist ? $this->spanLink($artist) : null,
@@ -123,6 +124,7 @@ class DesertIslandDiscsExploreService
                 return [
                     'name' => $book->name,
                     'url' => route('spans.show', $book),
+                    'state' => $book->state,
                     'author' => $author ? $this->spanLink($author) : null,
                 ];
             })
@@ -132,6 +134,7 @@ class DesertIslandDiscsExploreService
             'set' => [
                 'name' => $set->name,
                 'url' => route('spans.show', $set),
+                'state' => $set->state,
                 'broadcast' => $set->human_readable_start_date,
                 'presenter' => $this->nullableString($set->getMeta('presenter')),
                 'luxury' => $this->nullableString($set->getMeta('luxury')),
@@ -140,6 +143,7 @@ class DesertIslandDiscsExploreService
             'person' => $person ? $this->spanLink($person) : [
                 'name' => $this->nameFromSet($set),
                 'url' => null,
+                'state' => null,
             ],
             'books' => $bookPayloads,
             'tracks' => $trackPayloads,
@@ -204,6 +208,7 @@ class DesertIslandDiscsExploreService
         return [
             'name' => $span->name,
             'url' => route('spans.show', $span),
+            'state' => $span->state,
         ];
     }
 
@@ -216,6 +221,7 @@ class DesertIslandDiscsExploreService
             'id' => $album->id,
             'name' => $album->name,
             'url' => route('spans.show', $album),
+            'state' => $album->state,
             'year' => $album->start_year ? (int) $album->start_year : null,
             'cover_url' => $album->storedCoverArtUrl('small'),
             'cover_large_url' => $album->storedCoverArtUrl('large') ?: $album->storedCoverArtUrl('small'),

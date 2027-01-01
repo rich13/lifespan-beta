@@ -97,7 +97,7 @@
                                                                 ->first();
                                                         @endphp
                                                         @if($levelSpan)
-                                                            <a href="{{ route('spans.show', $levelSpan) }}" class="text-decoration-none">
+                                                            <a href="{{ route('spans.show', $levelSpan) }}" class="{{ \App\Support\SpanLink::classes($levelSpan, 'text-decoration-none') }}">
                                                                 <strong>{{ $row["level_{$adminLevel}"]['name'] }}</strong>
                                                             </a>
                                                         @else

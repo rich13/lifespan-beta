@@ -71,9 +71,7 @@
     <div class="card-header">
         <h3 class="h6 mb-0">
             <i class="bi bi-star text-warning me-2"></i>
-            <a href="{{ route('spans.show', $featuredPerson) }}" class="text-decoration-none">
-                {{ $featuredPerson->name }}
-            </a>
+            <x-span-link :span="$featuredPerson" class="text-decoration-none" />
         </h3>
     </div>
     <div class="card-body">

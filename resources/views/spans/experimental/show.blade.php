@@ -80,7 +80,7 @@
         <x-spans.timeline-combined-group-konva :span="$span" :timelineSeed="$spanShowContext->timelineSeed" :personalTimelineSeed="$spanShowContext->personalTimelineSeed" />
 
         <p class="mb-4">
-            <a href="{{ url('/spans/'.$span->slug) }}">Open the full span page</a>
+            <x-span-link :span="$span" label="Open the full span page" />
         </p>
 
         <p class="small text-muted mb-2" data-experimental-span-timing>

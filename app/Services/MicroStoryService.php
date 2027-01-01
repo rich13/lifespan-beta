@@ -274,7 +274,7 @@ class MicroStoryService
             // Find the actual education connection that uses this connection span
             $eduConn = Connection::where('connection_span_id', $educationSpan->id)->where('type_id', 'education')->first();
             if ($eduConn && $eduConn->child) {
-                return '<a href="' . route('spans.show', $eduConn->child) . '" class="text-decoration-none" title="' . e($eduConn->child->name) . '">' . e($eduConn->child->name) . '</a>';
+                return \App\Support\SpanLink::html($eduConn->child, $eduConn->child->name, 'text-decoration-none', null, ['title' => $eduConn->child->name]);
             }
         }
         return 'the organisation';
@@ -457,11 +457,7 @@ class MicroStoryService
      */
     private function createSpanLink(Span $span): string
     {
-        return sprintf(
-            '<a href="%s">%s</a>',
-            route('spans.show', $span),
-            e($span->name)
-        );
+        return \App\Support\SpanLink::html($span);
     }
     
     /**

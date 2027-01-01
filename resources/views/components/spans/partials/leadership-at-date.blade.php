@@ -68,15 +68,11 @@
                             <h6 class="mb-1 text-muted small">Prime Minister of the United Kingdom</h6>
                             <h5 class="mb-0">
                                 @if(count($primeMinisters) === 1)
-                                    <a href="{{ route('spans.show', $firstPM) }}" class="text-decoration-none">
-                                        {{ $firstPM->getDisplayTitle() }}
-                                    </a>
+                                    <x-span-link :span="$firstPM" :label="$firstPM->getDisplayTitle()" class="text-decoration-none" />
                                 @else
                                     @foreach($primeMinisters as $i => $pm)
                                         @if($i > 0)<span class="text-muted mx-1">→</span>@endif
-                                        <a href="{{ route('spans.show', $pm) }}" class="text-decoration-none">
-                                            {{ $pm->getDisplayTitle() }}
-                                        </a>
+                                        <x-span-link :span="$pm" :label="$pm->getDisplayTitle()" class="text-decoration-none" />
                                     @endforeach
                                 @endif
                             </h5>
@@ -105,15 +101,11 @@
                             <h6 class="mb-1 text-muted small">President of the United States</h6>
                             <h5 class="mb-0">
                                 @if(count($presidents) === 1)
-                                    <a href="{{ route('spans.show', $firstPresident) }}" class="text-decoration-none">
-                                        {{ $firstPresident->getDisplayTitle() }}
-                                    </a>
+                                    <x-span-link :span="$firstPresident" :label="$firstPresident->getDisplayTitle()" class="text-decoration-none" />
                                 @else
                                     @foreach($presidents as $i => $pres)
                                         @if($i > 0)<span class="text-muted mx-1">→</span>@endif
-                                        <a href="{{ route('spans.show', $pres) }}" class="text-decoration-none">
-                                            {{ $pres->getDisplayTitle() }}
-                                        </a>
+                                        <x-span-link :span="$pres" :label="$pres->getDisplayTitle()" class="text-decoration-none" />
                                     @endforeach
                                 @endif
                             </h5>

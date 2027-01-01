@@ -52,7 +52,7 @@
     <div class="card-body">
         <div class="vstack gap-3">
             @foreach($albums as $album)
-                <a href="{{ route('spans.show', $album) }}" class="d-flex align-items-center gap-3 text-decoration-none text-body">
+                <a href="{{ route('spans.show', $album) }}" class="{{ \App\Support\SpanLink::classes($album, 'd-flex align-items-center gap-3 text-decoration-none') }}">
                     <x-spans.cover-art :album="$album" size="small" variant="did" :alt="$album->name . ' cover'" />
                     <div class="min-w-0">
                         <div class="fw-semibold">{{ $album->name }}</div>

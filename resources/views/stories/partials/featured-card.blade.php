@@ -25,7 +25,7 @@
                             </div>
                         @endif
                         <h2 class="h5 card-title mb-0">
-                            <a href="{{ $span->type_id === 'story' ? route('stories.show', $span) : route('spans.show', $span) }}" class="text-decoration-none">
+                            <a href="{{ $span->type_id === 'story' ? route('stories.show', $span) : route('spans.show', $span) }}" class="{{ \App\Support\SpanLink::classes($span, 'text-decoration-none') }}">
                                 {{ $span->name }}
                             </a>
                         </h2>

@@ -33,7 +33,7 @@
 @endphp
 
 <a href="{{ route('spans.show', $member) }}"
-   class="text-decoration-none d-inline-flex align-items-center gap-1 family-member-link {{ $member->state === 'placeholder' ? 'text-placeholder' : 'text-' . $member->type_id }}"
+   class="{{ \App\Support\SpanLink::classes($member, 'text-decoration-none d-inline-flex align-items-center gap-1 family-member-link') }}"
    style="font-size: inherit;"
    @if($parentsData && !empty($parentsData)) data-parents='@json($parentsData)' @endif>
     @if($photoUrl)

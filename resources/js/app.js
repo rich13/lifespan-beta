@@ -1,5 +1,6 @@
 import './bootstrap';
 import './bootstrap-icon-map';
+import './span-link';
 import 'bootstrap';
 import './dropdown-debug';
 import './debug';

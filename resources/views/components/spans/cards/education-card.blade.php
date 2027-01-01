@@ -110,6 +110,7 @@
                                     $phaseChips[$phaseSpan->id] = [
                                         'id' => $phaseSpan->id,
                                         'target' => $c->connection_span_id,
+                                        'state' => $c->connectionSpan->state ?? $phaseSpan->state,
                                         'label' => $phaseSpan->name ?? 'Phase',
                                         'range' => $range,
                                         'sort' => sprintf('%08d-%02d-%02d', $y, $m, $d)
@@ -128,6 +129,7 @@
                                     $phaseChips[$phaseSpan->id] = [
                                         'id' => $phaseSpan->id,
                                         'target' => $c->connection_span_id,
+                                        'state' => $c->connectionSpan->state ?? $phaseSpan->state,
                                         'label' => $phaseSpan->name ?? 'Phase',
                                         'range' => $range,
                                         'sort' => sprintf('%08d-%02d-%02d', $y, $m, $d)
@@ -142,7 +144,7 @@
                             <div class="d-flex flex-wrap gap-1 mt-2">
                                 @foreach($phaseChips as $i => $chip)
                                     @php $tooltip = trim(($chip['label'] ?? 'Phase') . (!empty($chip['range']) ? ' (' . $chip['range'] . ')' : '')); @endphp
-                                    <a href="{{ route('spans.show', $chip['target'] ?? $chip['id']) }}" class="text-decoration-none">
+                                    <a href="{{ route('spans.show', $chip['target'] ?? $chip['id']) }}" class="{{ \App\Support\SpanLink::classes($chip['state'] ?? null, 'text-decoration-none') }}">
                                         <div class="border rounded px-2 py-1 small bg-light" title="{{ $tooltip }}" data-bs-toggle="tooltip" data-bs-placement="top">
                                             Year {{ $i + 1 }}
                                         </div>

@@ -83,15 +83,6 @@ $(function () {
         return '';
     }
 
-    function connectionBadgeColour(connectionTypeId) {
-        if (!connectionTypeId) {
-            return '';
-        }
-        return getComputedStyle(document.documentElement)
-            .getPropertyValue(`--connection-${connectionTypeId}-color`)
-            .trim();
-    }
-
     function connectionSpanStartUtcMs(row) {
         const cs = row.connection_span;
         if (!cs || cs.start_year == null || cs.start_year === '') {
@@ -249,8 +240,6 @@ $(function () {
             const otherName = (other.name || '').trim() || '—';
             const otherTypeSubtype = typeSubtypeLabel(other.type_id, other.subtype_key);
             const dateLine = formatConnectionDateRange(row.connection_span);
-            const connectionTypeId = row.predicate_type_id || '';
-            const predicateBadgeColour = connectionBadgeColour(connectionTypeId);
             const roleLabel = otherEndpointGenealogyLabel(row);
             const dirTip = directionTooltip(row);
             const dirIcon =
@@ -277,22 +266,20 @@ $(function () {
             const $badges = $('<div/>', {
                 class: 'types-explorer__connection-badges d-flex flex-wrap align-items-center gap-2 flex-grow-1 min-w-0',
             });
+            const connectionState = row.connection_span && row.connection_span.state;
             const $predicateBadge = $('<a/>', {
                 href: connectionHref,
-                class: 'badge rounded-pill text-decoration-none types-explorer__connection-badge types-explorer__connection-badge--predicate',
+                class: window.lifespanSpanLinkClass(
+                    connectionState,
+                    'badge rounded-pill text-decoration-none types-explorer__connection-badge types-explorer__connection-badge--predicate'
+                ),
             }).text(pred || row.predicate_type_id || 'connection');
-            if (predicateBadgeColour) {
-                $predicateBadge.css({
-                    'background-color': predicateBadgeColour,
-                    'border-color': predicateBadgeColour,
-                });
-            }
-            const otherTypeId = (other.type_id || '').trim();
             const $spanBadge = $('<a/>', {
                 href: spanHref,
-                class: `badge rounded-pill text-decoration-none types-explorer__connection-badge ${
-                    otherTypeId ? `bg-${otherTypeId}` : 'bg-secondary'
-                }`,
+                class: window.lifespanSpanLinkClass(
+                    other.state,
+                    'badge rounded-pill text-decoration-none types-explorer__connection-badge'
+                ),
             }).text(otherName);
             $badges.append($predicateBadge, $spanBadge);
             if (otherTypeSubtype) {
@@ -330,7 +317,6 @@ $(function () {
             $participantsList.removeClass('d-none');
             $.each(participants, function (_, participant) {
                 const participantHref = participant.explorer_url || participant.url || '#';
-                const participantTypeId = (participant.type_id || '').trim();
                 const participantName = (participant.name || '').trim() || '—';
                 const participantTypeSubtype = typeSubtypeLabel(participant.type_id, participant.subtype_key);
                 const $participantRow = $('<div/>', { class: 'list-group-item py-2 px-3 types-explorer__connection-row' });
@@ -339,9 +325,10 @@ $(function () {
                 });
                 const $participantBadge = $('<a/>', {
                     href: participantHref,
-                    class: `badge rounded-pill text-decoration-none types-explorer__connection-badge ${
-                        participantTypeId ? `bg-${participantTypeId}` : 'bg-secondary'
-                    }`,
+                    class: window.lifespanSpanLinkClass(
+                        participant.state,
+                        'badge rounded-pill text-decoration-none types-explorer__connection-badge'
+                    ),
                 }).text(participantName);
                 $participantBadges.append($participantBadge);
                 if (participantTypeSubtype) {

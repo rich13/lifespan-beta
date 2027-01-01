@@ -64,9 +64,7 @@
                                                         <div class="card bg-light">
                                                             <div class="card-body py-2 px-3">
                                                                 @if($member->personalSpan)
-                                                                    <a href="{{ route('spans.show', $member->personalSpan) }}" class="text-decoration-none fw-medium">
-                                                                        {{ $member->personalSpan->name }}
-                                                                    </a>
+                                                                    <x-span-link :span="$member->personalSpan" class="text-decoration-none fw-medium" />
                                                                 @else
                                                                     <span class="text-muted">{{ $member->email }}</span>
                                                                 @endif

@@ -37,7 +37,7 @@
         $isExplorerRowActive = $selectedExplorerSpanId !== null && (string) $selectedExplorerSpanId === (string) $span->id;
     @endphp
     <a href="{{ $spanHref }}"
-       class="list-group-item list-group-item-action py-2 px-3 types-explorer__span-row d-flex align-items-start gap-2 @if($isExplorerRowActive) types-explorer__span-row--active @endif">
+       class="{{ \App\Support\SpanLink::classes($span, 'list-group-item list-group-item-action py-2 px-3 types-explorer__span-row d-flex align-items-start gap-2' . ($isExplorerRowActive ? ' types-explorer__span-row--active' : '')) }}">
         <span class="flex-shrink-0 mt-1" title="{{ ucfirst($span->state ?? '') }}">
             <x-icon :span="$span" />
         </span>

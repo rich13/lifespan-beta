@@ -99,13 +99,13 @@ class ConfigurableStoryGeneratorService
             }
 
             $subjectHtml = $person
-                ? '<a href="' . route('spans.show', $person) . '" class="text-decoration-none" title="' . e($person->name) . '">' . e($person->name) . '</a>'
+                ? \App\Support\SpanLink::html($person, $person->name, 'text-decoration-none', null, ['title' => $person->name])
                 : 'They';
             $phaseHtml = $phaseSpan
-                ? '<a href="' . route('spans.show', $phaseSpan) . '" class="text-decoration-none" title="' . e($phaseSpan->name) . '">' . e($phaseSpan->name) . '</a>'
+                ? \App\Support\SpanLink::html($phaseSpan, $phaseSpan->name, 'text-decoration-none', null, ['title' => $phaseSpan->name])
                 : 'a phase';
             $orgHtml = $organisation
-                ? '<a href="' . route('spans.show', $organisation) . '" class="text-decoration-none" title="' . e($organisation->name) . '">' . e($organisation->name) . '</a>'
+                ? \App\Support\SpanLink::html($organisation, $organisation->name, 'text-decoration-none', null, ['title' => $organisation->name])
                 : 'an organisation';
 
             $sentence = "$subjectHtml was in $phaseHtml at $orgHtml";
@@ -119,10 +119,10 @@ class ConfigurableStoryGeneratorService
         } else {
             // Generic connection sentence for other connection types
             $subjectHtml = $connection->parent
-                ? '<a href="' . route('spans.show', $connection->parent) . '" class="text-decoration-none" title="' . e($connection->parent->name) . '">' . e($connection->parent->name) . '</a>'
+                ? \App\Support\SpanLink::html($connection->parent, $connection->parent->name, 'text-decoration-none', null, ['title' => $connection->parent->name])
                 : 'Subject';
             $objectHtml = $connection->child
-                ? '<a href="' . route('spans.show', $connection->child) . '" class="text-decoration-none" title="' . e($connection->child->name) . '">' . e($connection->child->name) . '</a>'
+                ? \App\Support\SpanLink::html($connection->child, $connection->child->name, 'text-decoration-none', null, ['title' => $connection->child->name])
                 : 'object';
             
             $predicate = $connection->type?->forward_predicate ?? 'is connected to';
@@ -139,7 +139,7 @@ class ConfigurableStoryGeneratorService
                     ->first()
                     ?->child;
                 if ($organisation) {
-                    $orgHtml = '<a href="' . route('spans.show', $organisation) . '" class="text-decoration-none" title="' . e($organisation->name) . '">' . e($organisation->name) . '</a>';
+                    $orgHtml = \App\Support\SpanLink::html($organisation, $organisation->name, 'text-decoration-none', null, ['title' => $organisation->name]);
                     $sentence .= " at $orgHtml";
                 }
             }
@@ -331,7 +331,7 @@ class ConfigurableStoryGeneratorService
                 $endDate = $this->formatDate($phaseSpan->end_year, $phaseSpan->end_month, $phaseSpan->end_day, true);
 
                 $subject = e($span->name);
-                $organisationLink = '<a href="' . route('spans.show', $org) . '" class="text-decoration-none" title="' . e($org->name) . '">' . e($org->name) . '</a>';
+                $organisationLink = \App\Support\SpanLink::html($org, $org->name, 'text-decoration-none', null, ['title' => $org->name]);
                 $sentence = "$subject was in " . e($phaseName) . " at $organisationLink";
                 if ($startDate && $endDate) {
                     $sentence .= " between $startDate and $endDate.";
@@ -1273,14 +1273,7 @@ class ConfigurableStoryGeneratorService
                 $link = route('spans.show', $span);
             }
             
-            $classes = 'text-decoration-none';
-            
-            // Add placeholder class if the span is in placeholder state
-            if ($span->state === 'placeholder') {
-                $classes .= ' text-placeholder';
-            }
-            
-            return '<a href="' . $link . '" class="' . $classes . '">' . e($name) . '</a>';
+            return \App\Support\SpanLink::html($span, $name, 'text-decoration-none', $link);
         }
         return e($name);
     }

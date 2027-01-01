@@ -292,6 +292,63 @@ $lifespan-colors: (
   }
 }
 
+
+// Span text links: colour follows the linked span's state.
+// Change a state colour here; markup only needs the class from SpanLink.
+a.span-link,
+a.list-group-item.span-link,
+a.badge.span-link,
+.span-link {
+  color: #0d6efd !important;
+
+  &:hover,
+  &:focus {
+    color: #0a58ca !important;
+  }
+}
+
+a.span-link--placeholder,
+a.list-group-item.span-link--placeholder,
+a.badge.span-link--placeholder,
+.span-link--placeholder {
+  color: #dc2626 !important;
+
+  &:hover,
+  &:focus {
+    color: #b91c1c !important;
+  }
+}
+
+a.span-link--draft,
+a.span-link--complete,
+a.list-group-item.span-link--draft,
+a.list-group-item.span-link--complete,
+a.badge.span-link--draft,
+a.badge.span-link--complete,
+.span-link--draft,
+.span-link--complete {
+  color: #0d6efd !important;
+
+  &:hover,
+  &:focus {
+    color: #0a58ca !important;
+  }
+}
+
+a.span-link--prompt,
+a.list-group-item.span-link--prompt,
+a.badge.span-link--prompt,
+.span-link--prompt {
+  color: #198754 !important;
+  text-decoration: underline dotted !important;
+  text-underline-offset: 0.15em;
+
+  &:hover,
+  &:focus {
+    color: #146c43 !important;
+  }
+}
+
 // Special utility classes for interactive cards
 .interactive-card-base {
   .btn-group {
@@ -839,7 +896,7 @@ main {
 
 // Fallback badge color for any undefined badge classes
 // Exclude types-explorer connection predicates: background comes from inline --connection-*-colour
-.badge:not([class*="bg-"]):not(.types-explorer__connection-badge--predicate) {
+.badge:not([class*="bg-"]):not(.types-explorer__connection-badge--predicate):not(.span-link) {
     background-color: #6c757d !important; // Bootstrap secondary color
     color: #ffffff !important;
 }
@@ -1066,7 +1123,6 @@ main {
   margin-bottom: 0.15rem;
 
   a {
-    color: inherit;
     text-decoration: none;
 
     &:hover {
@@ -1571,8 +1627,6 @@ main {
 }
 
 .types-explorer__connection-badge--predicate {
-  color: #fff;
-  // When connection colour CSS vars are missing, match previous grey badge look
   background-color: #6c757d;
   border-color: #6c757d;
 }

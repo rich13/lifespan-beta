@@ -78,9 +78,7 @@
     <div class="card-header">
         <h3 class="h6 mb-0">
             <i class="bi bi-geo-alt-fill text-primary me-2"></i>
-            <a href="{{ route('spans.show', $plaque) }}" class="text-decoration-none">
-                {{ $plaque->name }}
-            </a>
+            <x-span-link :span="$plaque" class="text-decoration-none" />
         </h3>
     </div>
     <div class="card-body">

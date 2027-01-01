@@ -90,9 +90,7 @@
                     <div class="list-group-item px-0 py-2 border-0 border-bottom">
                         <div class="d-flex justify-content-between align-items-start">
                             <div class="me-2">
-                                <a href="{{ route('spans.show', $episodeSpan) }}" class="text-decoration-none">
-                                    {{ $episodeSpan->name }}
-                                </a>
+                                <x-span-link :span="$episodeSpan" class="text-decoration-none" />
                                 @if($publishedLabel)
                                     <div class="small text-muted">
                                         {{ $publishedLabel }}

@@ -57,9 +57,7 @@
                                                     <div class="card-body">
                                                         <div class="d-flex justify-content-between align-items-start mb-2">
                                                             <h5 class="card-title mb-0">
-                                                                <a href="{{ route('spans.show', $span) }}" class="text-decoration-none">
-                                                                    {{ $span->name }}
-                                                                </a>
+                                                                <x-span-link :span="$span" class="text-decoration-none" />
                                                             </h5>
                                                             <span class="badge bg-secondary">{{ $span->type->name }}</span>
                                                         </div>
@@ -118,9 +116,7 @@
                                                 <div class="card-body">
                                                     <div class="d-flex justify-content-between align-items-start mb-2">
                                                         <h5 class="card-title mb-0">
-                                                            <a href="{{ route('spans.show', $span) }}" class="text-decoration-none">
-                                                                {{ $span->name }}
-                                                            </a>
+                                                            <x-span-link :span="$span" class="text-decoration-none" />
                                                         </h5>
                                                         <span class="badge bg-secondary">{{ $span->type->name }}</span>
                                                     </div>

@@ -230,6 +230,7 @@ final class PrecomputedSpanConnections
                 'coordinates' => $place->getCoordinates(),
                 'dates' => $dates?->formatted_date_range,
                 'url' => route('spans.show', $dates ?: $place),
+                'state' => ($dates ?: $place)->state,
             ];
         })->filter()->values();
     }
