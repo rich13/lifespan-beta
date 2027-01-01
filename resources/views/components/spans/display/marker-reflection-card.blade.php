@@ -27,6 +27,7 @@
                 'name' => $span->getDisplayTitle(),
                 'type' => $span->type_id,
                 'subtype' => $span->subtype,
+                'state' => $span->state,
                 'birth' => $dateParts($subjectBirth),
                 'death' => ($subjectEnd && $subjectEnd->lte($today)) ? $dateParts($subjectEnd) : null,
                 'deathPrecision' => ($subjectEnd && $subjectEnd->lte($today))
@@ -36,6 +37,7 @@
             'viewer' => [
                 'id' => (string) $personalSpan->id,
                 'name' => $personalSpan->getDisplayTitle(),
+                'state' => $personalSpan->state,
                 'birth' => $dateParts($viewerBirth),
                 'death' => ($viewerEnd && $viewerEnd->lte($today)) ? $dateParts($viewerEnd) : null,
             ],
@@ -79,10 +81,21 @@
             var subject = data.subject;
             var viewer = data.viewer;
             var today = data.today;
-            var sentences = data.sentences || {};
+            var catalogue = data.sentences || {};
+            var sentences = sentencesForMode('absolute');
+
+            function sentencesForMode(mode) {
+                var set = (mode === 'relative' ? catalogue.relative : catalogue.absolute) || {};
+                var merged = {};
+                $.each(catalogue, function(key, value) {
+                    if (key !== 'absolute' && key !== 'relative') merged[key] = value;
+                });
+                $.extend(merged, set);
+                return merged;
+            }
 
             function say(key, values) {
-                var template = sentences[key];
+                var template = sentences[key] || catalogue[key] || (catalogue.absolute && catalogue.absolute[key]);
                 if (!template) return [key];
                 var parts = [];
                 var pattern = /\{([a-z0-9_]+)\}/g;
@@ -263,15 +276,18 @@
                 return name + "'s";
             }
 
-            function spanLink(name, id) {
+            function spanLink(name, id, state) {
                 if (!id) return name == null ? '' : String(name);
+                var linkClass = window.lifespanSpanLinkClass
+                    ? window.lifespanSpanLinkClass(state, 'text-dotted-underline')
+                    : 'text-dotted-underline';
                 return {
-                    html: '<a href="/spans/' + encodeURIComponent(id) + '" class="text-dotted-underline">' + escapeHtml(name) + '</a>'
+                    html: '<a href="/spans/' + encodeURIComponent(id) + '" class="' + linkClass + '">' + escapeHtml(name) + '</a>'
                 };
             }
 
             function subjectRef() {
-                return spanLink(subject.name, subject.id || data.spanId);
+                return spanLink(subject.name, subject.id || data.spanId, subject.state);
             }
 
             function creatureSubject() {
@@ -542,11 +558,7 @@
                     if (subject.death && compareDates(preciseDate, subject.death) > 0) {
                         subjectLine = diedBeforeAgeSentence(deathAge, 'your current age');
                     } else {
-                        var when = tense(preciseDate);
-                        subjectLine = datedSubjectLife(preciseDate) || say(when === 'future' ? 'subject_at_your_age_future' : 'subject_at_your_age_past', {
-                            subject: subjectRef(),
-                            date: { html: dateLink(preciseDate) }
-                        });
+                        subjectLine = relativeSubjectAtAge(preciseDate);
                     }
                     return {
                         headline: subjectAtYourAge(),
@@ -558,42 +570,31 @@
 
                 if (subjectNow && near(value, ageInYears(subject.birth, today))) {
                     var yourDate = addDuration(viewer.birth, subjectNow.years, subjectNow.months, subjectNow.days);
-                    var yourWhen = tense(yourDate);
                     return {
                         headline: youAtSubjectAge('phrase_current_age'),
-                        subject: say(yourWhen === 'future' ? 'you_at_their_current_age_future' : 'you_at_their_current_age_past', {
-                            subject: subjectRef(),
-                            date: { html: dateLink(yourDate) }
-                        }),
-                        viewer: viewerLineFor(yourDate, viewerSentence(yourDate)),
+                        subject: relativeSubjectAtAge(today),
+                        viewer: relativeViewerAtAge(yourDate),
                         compare: null
                     };
                 }
 
                 if (deathAge && (near(value, deathAge.years) || near(value, ageInYears(subject.birth, subject.death)))) {
                     var atDeath = addDuration(viewer.birth, deathAge.years, deathAge.months, deathAge.days);
-                    var deathWhen = tense(atDeath);
                     var deathClause = subjectActivityClause(subject.death);
                     return {
                         headline: youAtSubjectAge('phrase_age_at_death'),
                         subject: diedAtSentence(deathAge, deathClause),
-                        viewer: viewerLineFor(atDeath, say((creatureSubject() ? 'you_at_their_death_age_' : 'you_at_its_end_age_') + (deathWhen === 'future' ? 'future' : 'past'), {
-                            subject: subjectRef(),
-                            date: { html: dateLink(atDeath) }
-                        })),
+                        viewer: relativeViewerAtAge(atDeath),
                         compare: null
                     };
                 }
 
                 if (birthAge && near(value, ageInYears(subject.birth, viewer.birth))) {
                     var atBirthAge = addDuration(viewer.birth, birthAge.years, birthAge.months, birthAge.days);
-                    var birthWhen = tense(atBirthAge);
                     return {
                         headline: youAtSubjectAge('phrase_age_when_you_born'),
                         subject: ageWhenViewerBorn(birthAge),
-                        viewer: viewerLineFor(atBirthAge, say(birthWhen === 'future' ? 'you_same_age_at_their_birth_age_future' : 'you_same_age_at_their_birth_age_past', {
-                            date: { html: dateLink(atBirthAge) }
-                        })),
+                        viewer: relativeViewerAtAge(atBirthAge),
                         compare: null
                     };
                 }
@@ -604,24 +605,14 @@
                 if (subject.death && compareDates(subjectDate, subject.death) > 0) {
                     subjectLine = diedBeforeAgeSentence(deathAge, 'this age');
                 } else {
-                    var subjectWhen = tense(subjectDate);
-                    subjectLine = datedSubjectLife(subjectDate) || say('subject_when_' + subjectWhen, {
-                        subject: subjectRef(),
-                        age: ageTail(subjectDate),
-                        date: { html: dateLink(subjectDate) }
-                    });
+                    subjectLine = relativeSubjectAtAge(subjectDate);
                 }
-                var viewerWhen = tense(viewerDate);
-                var viewerFallback;
+                var viewerLine;
                 if (viewer.death && compareDates(viewerDate, viewer.death) > 0) {
-                    viewerFallback = say('you_died_before_this_age');
+                    viewerLine = say('you_died_before_this_age');
                 } else {
-                    viewerFallback = say(viewerWhen === 'future' ? 'you_when_future' : 'you_when_past', {
-                        years: completedYears(durationBetween(viewer.birth, viewerDate)),
-                        date: { html: dateLink(viewerDate) }
-                    });
+                    viewerLine = relativeViewerAtAge(viewerDate);
                 }
-                var viewerLine = viewerLineFor(viewerDate, viewerFallback);
                 var headline = sayText('title_you_and_subject', { name: subject.name });
                 if (near(value, 0)) {
                     headline = sayText('title_subject_began', { name: subject.name, began_title: beganWords().title });
@@ -728,11 +719,11 @@
                     var seen = list.some(function(item) {
                         return (id && item.id === id) || item.name === connection.target_name;
                     });
-                    if (!seen) list.push({ name: connection.target_name, id: connection.target_id });
+                    if (!seen) list.push({ name: connection.target_name, id: connection.target_id, state: connection.target_state });
                 });
                 function named(items) {
                     return joinLinked(items.map(function(item) {
-                        return spanLink(item.name, item.id);
+                        return spanLink(item.name, item.id, item.state);
                     }));
                 }
                 var clauses = [];
@@ -791,7 +782,94 @@
                 return viewerLineFor(date, viewerSentence(date));
             }
 
+            function relativeSubjectAtAge(date) {
+                if (notYetBorn(subject, date)) {
+                    return say('subject_before_start', {
+                        gap: formatDuration(durationBetween(date, subject.birth)),
+                        subject: subjectRef(),
+                        began: beganWords().phrase
+                    });
+                }
+                if (diedBefore(subject, date)) {
+                    return diedBeforeAgeSentence(subjectAgeAtDeath(), 'this age');
+                }
+                if (sameDate(date, subject.birth)) {
+                    return say('subject_started', { subject: subjectRef(), began: beganWords().phrase });
+                }
+                var when = tense(date);
+                var clause = subjectActivityClause(date);
+                if (clause) {
+                    return say('subject_life_when_' + when, {
+                        subject: subjectRef(),
+                        age: ageTail(date),
+                        life: clause,
+                        date: { html: dateLink(date) }
+                    });
+                }
+                return say('subject_when_' + when, {
+                    subject: subjectRef(),
+                    age: ageTail(date),
+                    date: { html: dateLink(date) }
+                });
+            }
+
+            function relativeViewerAtAge(date) {
+                if (notYetBorn(viewer, date)) {
+                    return say('before_you_were_born', { gap: formatDuration(durationBetween(date, viewer.birth)) });
+                }
+                if (diedBefore(viewer, date)) {
+                    return say('you_died_before_this_age');
+                }
+                if (sameDate(date, viewer.birth)) {
+                    return say('you_were_born');
+                }
+                var when = tense(date);
+                var years = completedYears(durationBetween(viewer.birth, date));
+                var clause = viewerActivityClause(date);
+                if (clause) {
+                    return say('you_life_when_' + when, {
+                        years: years,
+                        life: clause,
+                        date: { html: dateLink(date) }
+                    });
+                }
+                return say('you_when_' + when, {
+                    years: years,
+                    date: { html: dateLink(date) }
+                });
+            }
+
+            function creatorSpanFromSeed(spanId) {
+                var seed = document.getElementById('timeline-seed-' + spanId);
+                if (!seed) return null;
+                try {
+                    var parsed = JSON.parse(seed.textContent);
+                    return parsed.span && parsed.span.span ? parsed.span.span : null;
+                } catch (error) {
+                    return null;
+                }
+            }
+
+            function creatorIsCreature(milestone) {
+                var type = milestone.creatorType;
+                if (!type) {
+                    var creatorId = milestone.sourceSpanId || subject.id || data.spanId;
+                    if (String(creatorId) === String(subject.id || data.spanId)) return creatureSubject();
+                    if (String(creatorId) === String(viewer.id)) return true;
+                    var span = creatorSpanFromSeed(creatorId);
+                    type = span && span.type_id;
+                }
+                return !type || type === 'person' || type === 'animal';
+            }
+
             function creatorBirth(milestone) {
+                if (milestone.creatorBirth && milestone.creatorBirth.year) {
+                    return {
+                        year: milestone.creatorBirth.year,
+                        month: milestone.creatorBirth.month || 1,
+                        day: milestone.creatorBirth.day || 1
+                    };
+                }
                 if (!milestone.sourceSpanId || String(milestone.sourceSpanId) === String(data.spanId)) {
                     return subject.birth;
                 }
@@ -856,15 +934,21 @@
                 return '<a href="/date/' + iso + '" class="' + linkClass + '">' + escapeHtml(label) + '</a>';
             }
 
-            function createdWorkStatements(milestone) {
-                var parts = workDateParts(milestone);
-                var date = { year: parts.year, month: parts.month, day: parts.day };
+            function createdWorkParts(milestone) {
                 var works = milestone.works || [];
                 var workParts = [];
                 works.forEach(function(work, index) {
                     if (index > 0) workParts.push(index === works.length - 1 ? ' and ' : ', ');
-                    workParts.push(spanLink(work.name, work.id));
+                    workParts.push(spanLink(work.name, work.id, work.state));
                 });
+                return workParts;
+            }
+
+            function createdWorkStatements(milestone) {
+                var parts = workDateParts(milestone);
+                var date = { year: parts.year, month: parts.month, day: parts.day };
+                var works = milestone.works || [];
+                var workParts = createdWorkParts(milestone);
                 var when = tense(date);
                 var stated = parts.stated || parts;
                 var creatorName = milestone.sourceSpanId && String(milestone.sourceSpanId) === String(data.spanId)
@@ -875,7 +959,7 @@
                 var createdKey = (stated.month && stated.day ? stem + '_on' : stem + '_in') + (when === 'future' ? '_future' : '');
                 var subjectLine = say(createdKey, {
                     date: { html: statedDateLink(parts) },
-                    creator: spanLink(creatorName, creatorId),
+                    creator: spanLink(creatorName, creatorId, milestone.creatorState || subject.state),
                     works: workParts
                 });
                 var viewerLine = viewerActivitySentence(date);
@@ -888,12 +972,64 @@
                 };
             }
 
+            function relativeCreatedWorkStatements(milestone, value) {
+                var parts = workDateParts(milestone);
+                var date = { year: parts.year, month: parts.month, day: parts.day };
+                var works = milestone.works || [];
+                var workParts = createdWorkParts(milestone);
+                var birth = creatorBirth(milestone) || subject.birth;
+                var creatorAge = durationBetween(birth, date);
+                var subjectDate = addDuration(subject.birth, creatorAge.years, creatorAge.months, creatorAge.days);
+                var viewerDate = addDuration(viewer.birth, creatorAge.years, creatorAge.months, creatorAge.days);
+                var creatorName = milestone.sourceSpanId && String(milestone.sourceSpanId) === String(data.spanId)
+                    ? subject.name
+                    : (milestone.creatorName || subject.name);
+                var creatorId = milestone.sourceSpanId || subject.id || data.spanId;
+                if (String(creatorId) === String(viewer.id)) creatorName = 'you';
+                var creatorRef = spanLink(creatorName, creatorId, milestone.creatorState || subject.state);
+                var creatorCreature = creatorIsCreature(milestone);
+                var years = completedYears(durationBetween(birth, date));
+                var when = tense(date);
+                var stem = milestone.kind === 'appeared' ? 'appeared' : 'created';
+                var creatorClause = null;
+                if (String(creatorId) === String(subject.id || data.spanId)) {
+                    creatorClause = subjectActivityClause(date);
+                } else if (String(creatorId) === String(viewer.id)) {
+                    creatorClause = viewerActivityClause(date);
+                }
+                var createdKey = stem + (creatorCreature ? '_at_age' : '_after_years') + (creatorClause ? '_life' : '') + (when === 'future' ? '_future' : '');
+                var createdLine = say(createdKey, {
+                    years: years,
+                    creator: creatorRef,
+                    works: workParts,
+                    life: creatorClause,
+                    date: { html: statedDateLink(parts) }
+                });
+                var subjectLine = createdLine;
+                if (String(creatorId) !== String(subject.id || data.spanId)) {
+                    subjectLine = [createdLine, relativeSubjectAtAge(subjectDate)];
+                } else if (subject.death && compareDates(subjectDate, subject.death) > 0) {
+                    subjectLine = [createdLine, diedBeforeAgeSentence(subjectAgeAtDeath(), 'this age')];
+                }
+                var viewerLine = null;
+                if (String(creatorId) !== String(viewer.id) || !creatorClause) {
+                    viewerLine = relativeViewerAtAge(viewerDate);
+                }
+                return {
+                    headline: milestone.caption || (works[0] && works[0].name) || sayText('title_created'),
+                    subject: subjectLine,
+                    viewer: viewerLine,
+                    compare: null
+                };
+            }
+
             function renderMarker(detail) {
                 if (!detail || String(detail.spanId) !== String(data.spanId) || !isFinite(detail.value)) return;
+                sentences = sentencesForMode(detail.mode);
                 var lines = detail.milestone && (detail.milestone.kind === 'created' || detail.milestone.kind === 'appeared')
-                    ? createdWorkStatements(detail.milestone)
+                    ? (detail.mode === 'relative' ? relativeCreatedWorkStatements(detail.milestone, detail.value) : createdWorkStatements(detail.milestone))
                     : (detail.mode === 'relative' ? relativeStatements(detail.value) : absoluteStatements(detail.value));
-                $card.find('.marker-reflection-title').text(lines.headline || 'At this date');
+                $card.find('.marker-reflection-title').text(lines.headline || sayText('title_at_this_date'));
                 $card.find('.marker-reflection-prev').prop('disabled', !detail.hasPrevious);
                 $card.find('.marker-reflection-now').prop('disabled', !!detail.atNow);
                 $card.find('.marker-reflection-next').prop('disabled', !detail.hasNext);

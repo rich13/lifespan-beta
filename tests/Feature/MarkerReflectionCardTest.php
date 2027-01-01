@@ -82,4 +82,29 @@ class MarkerReflectionCardTest extends TestCase
         $response->assertSee('This is {gap} after {subject} {ended}.', false);
         $response->assertSee("say('subject_after_end'", false);
     }
+
+    public function test_span_page_includes_absolute_and_relative_reflection_sentences(): void
+    {
+        $user = User::factory()->create();
+        $person = Span::factory()->create([
+            'type_id' => 'person',
+            'access_level' => 'public',
+            'name' => 'Thom Yorke',
+            'start_year' => 1968,
+            'start_month' => 10,
+            'start_day' => 7,
+        ]);
+
+        $response = $this->actingAs($user)->get(route('spans.show', $person));
+
+        $response->assertOk();
+        $response->assertSee('id="marker-reflection-'.$person->id.'"', false);
+        $response->assertSee('This is when {subject} {age}.', false);
+        $response->assertSee('When {subject} {age}, {life}. That was {date}.', false);
+        $response->assertSee('At {years} old, {creator} created {works}. That was {date}.', false);
+        $response->assertSee('On {date}, {creator} created {works}.', false);
+        $response->assertSee('sentencesForMode(detail.mode)', false);
+        $response->assertSee('relativeCreatedWorkStatements(detail.milestone, detail.value)', false);
+        $response->assertSee("detail.mode === 'relative' ? relativeStatements(detail.value) : absoluteStatements(detail.value)", false);
+    }
 }

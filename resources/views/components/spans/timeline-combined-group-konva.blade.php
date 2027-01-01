@@ -259,7 +259,7 @@
     }
 @endphp
 
-<div class="card timeline-combined-group-konva-card bg-primary-subtle" data-span-id="{{ $span->id }}">
+<div class="card timeline-combined-group-konva-card bg-primary-subtle" data-span-id="{{ $span->id }}" data-tour="span-timeline">
     @if($timelineSeed)
         <script type="application/json" id="timeline-seed-{{ $span->id }}">@json($timelineSeed)</script>
     @endif
@@ -745,6 +745,12 @@
                     sourceSpanId: String(timeline.id),
                     creatorName: creatorName,
                     creatorState: span && span.state,
+                    creatorType: span && span.type_id,
+                    creatorBirth: span && span.start_year ? {
+                        year: span.start_year,
+                        month: span.start_month || 1,
+                        day: span.start_day || 1
+                    } : null,
                     absolute: fractionalYear(lead.start_year, lead.start_month, lead.start_day),
                     relative: span && span.start_year ? (lead.start_year - span.start_year) : null,
                     absoluteYear: lead.start_year,
@@ -3439,6 +3445,8 @@
                         works: matched.works || [],
                         creatorName: matched.creatorName || null,
                         creatorState: matched.creatorState || null,
+                        creatorType: matched.creatorType || null,
+                        creatorBirth: matched.creatorBirth || null,
                         sourceSpanId: matched.sourceSpanId || null,
                         caption: mode === 'relative' ? matched.captionRelative : matched.captionAbsolute
                     } : null
