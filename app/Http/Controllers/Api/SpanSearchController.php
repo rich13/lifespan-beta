@@ -24,6 +24,7 @@ class SpanSearchController extends Controller
         $type = $request->get('type');
         $excludeConnected = $request->get('exclude_connected', false);
         $excludeSets = $request->get('exclude_sets', false);
+        $excludePersonalSpans = $request->boolean('exclude_personal_spans');
         $user = Auth::user();
 
         $results = collect();
@@ -34,6 +35,10 @@ class SpanSearchController extends Controller
         // Exclude sets if requested
         if ($excludeSets) {
             $spans->whereNot('type_id', 'set');
+        }
+
+        if ($excludePersonalSpans) {
+            $spans->where('is_personal_span', false);
         }
 
         $spans->viewableBy($user);
@@ -158,6 +163,9 @@ class SpanSearchController extends Controller
                     'state' => $span->state,
                     'is_placeholder' => $span->state === 'placeholder',
                     'subtype' => $span->subtype,
+                    'start_year' => $span->start_year,
+                    'access_level' => $span->access_level,
+                    'is_personal_span' => (bool) $span->is_personal_span,
                     'metadata' => is_array($span->metadata) ? $span->metadata : ($span->metadata ? (array) $span->metadata : [])
                 ];
             });

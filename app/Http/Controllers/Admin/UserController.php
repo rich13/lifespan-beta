@@ -344,10 +344,7 @@ class UserController extends Controller
      */
     public function createFromSpan(): View
     {
-        // We no longer need to load all spans since we're using livesearch
-        $availableSpans = collect(); // Empty collection for backward compatibility
-
-        return view('admin.users.create-from-span', compact('availableSpans'));
+        return view('admin.users.create-from-span');
     }
 
     /**
@@ -372,31 +369,31 @@ class UserController extends Controller
             return back()->withErrors(['span_id' => 'This span is already a personal span.']);
         }
 
-        // Create the new user
-        $user = User::create([
-            'email' => $validated['email'],
-            'password' => Hash::make($validated['password']),
-            'is_admin' => false,
-            'approved_at' => now(), // Auto-approve since admin is creating the account
-        ]);
+        $user = DB::transaction(function () use ($validated, $span) {
+            $user = User::create([
+                'email' => $validated['email'],
+                'password' => Hash::make($validated['password']),
+                'is_admin' => false,
+                'approved_at' => now(), // Auto-approve since admin is creating the account
+            ]);
 
-        // Since this is created by an admin, automatically verify email
-        $user->markEmailAsVerified();
-        event(new Verified($user));
+            // Since this is created by an admin, automatically verify email
+            $user->markEmailAsVerified();
+            event(new Verified($user));
 
-        // Convert the span to a personal span
-        $span->is_personal_span = true;
-        $span->owner_id = $user->id;
-        $span->updater_id = $user->id;
-        $span->access_level = 'private'; // Personal spans should be private
-        $span->save();
+            // Convert the span in place and keep its current access level and grants
+            $span->is_personal_span = true;
+            $span->owner_id = $user->id;
+            $span->updater_id = $user->id;
+            $span->save();
 
-        // Link the user to their personal span
-        $user->personal_span_id = $span->id;
-        $user->save();
+            $user->personal_span_id = $span->id;
+            $user->save();
 
-        // Create default sets for the user
-        $user->createDefaultSets($span);
+            $user->createDefaultSets($span);
+
+            return $user;
+        });
 
         return redirect()->route('admin.users.index')
             ->with('status', 'User created successfully from span');

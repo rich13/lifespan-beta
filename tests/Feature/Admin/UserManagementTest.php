@@ -2,16 +2,16 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Models\Group;
 use App\Models\User;
 use App\Models\Span;
+use App\Models\SpanPermission;
 use App\Models\InvitationCode;
 use Tests\TestCase;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 
 class UserManagementTest extends TestCase
 {
-    use RefreshDatabase;
 
     protected User $admin;
     protected User $regularUser;
@@ -192,7 +192,73 @@ class UserManagementTest extends TestCase
         $this->assertEquals($newUser->id, $span->owner_id);
         $this->assertEquals($span->id, $newUser->personal_span_id);
 
-        // Check that the span is now private
+        // Existing access is kept so family and collaborators do not lose visibility
+        $this->assertEquals('public', $span->access_level);
+    }
+
+    /** @test */
+    public function converting_a_shared_span_keeps_access_level_and_group_grants()
+    {
+        $group = Group::factory()->create(['owner_id' => $this->admin->id]);
+        $group->addMember($this->regularUser);
+
+        $span = Span::factory()->create([
+            'type_id' => 'person',
+            'name' => 'Shared Family Member',
+            'owner_id' => $this->admin->id,
+            'is_personal_span' => false,
+            'access_level' => 'shared'
+        ]);
+
+        SpanPermission::create([
+            'span_id' => $span->id,
+            'group_id' => $group->id,
+            'permission_type' => 'view'
+        ]);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.users.store-from-span'), [
+                'span_id' => $span->id,
+                'email' => 'shared.member@example.com',
+                'password' => 'password123',
+                'password_confirmation' => 'password123'
+            ])
+            ->assertRedirect(route('admin.users.index'));
+
+        $span->refresh();
+        $this->assertTrue($span->is_personal_span);
+        $this->assertEquals('shared', $span->access_level);
+        $this->assertTrue(
+            SpanPermission::where('span_id', $span->id)
+                ->where('group_id', $group->id)
+                ->where('permission_type', 'view')
+                ->exists()
+        );
+        $this->assertTrue($span->hasPermission($this->regularUser, 'view'));
+    }
+
+    /** @test */
+    public function converting_a_private_span_keeps_it_private()
+    {
+        $span = Span::factory()->create([
+            'type_id' => 'person',
+            'name' => 'Private Family Member',
+            'owner_id' => $this->admin->id,
+            'is_personal_span' => false,
+            'access_level' => 'private'
+        ]);
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.users.store-from-span'), [
+                'span_id' => $span->id,
+                'email' => 'private.member@example.com',
+                'password' => 'password123',
+                'password_confirmation' => 'password123'
+            ])
+            ->assertRedirect(route('admin.users.index'));
+
+        $span->refresh();
+        $this->assertTrue($span->is_personal_span);
         $this->assertEquals('private', $span->access_level);
     }
 
@@ -260,24 +326,36 @@ class UserManagementTest extends TestCase
         $response->assertSee('Search for person spans that are not already personal spans');
         $response->assertSee('span_search');
         $response->assertSee('search_results');
+        $response->assertDontSee('No Available Spans');
+        $response->assertSee('current access level and sharing will stay the same');
     }
 
     /** @test */
-    public function create_user_form_excludes_personal_spans()
+    public function create_user_form_search_excludes_personal_spans()
     {
-        // Create a personal span
         $personalSpan = Span::factory()->create([
             'type_id' => 'person',
-            'name' => 'Personal User',
+            'name' => 'Personal User Convert Search',
             'owner_id' => $this->regularUser->id,
-            'is_personal_span' => true
+            'is_personal_span' => true,
+            'access_level' => 'private'
+        ]);
+
+        $convertibleSpan = Span::factory()->create([
+            'type_id' => 'person',
+            'name' => 'Personal User Convert Search Friend',
+            'owner_id' => $this->admin->id,
+            'is_personal_span' => false,
+            'access_level' => 'shared'
         ]);
 
         $response = $this->actingAs($this->admin)
-            ->get(route('admin.users.create-from-span'));
+            ->getJson('/api/spans/search?q=' . urlencode('Personal User Convert Search') . '&type=person&exclude_personal_spans=true');
 
-        $response->assertStatus(200);
-        $response->assertDontSee($personalSpan->name);
+        $response->assertOk();
+        $spanIds = collect($response->json('spans'))->pluck('id');
+        $this->assertFalse($spanIds->contains($personalSpan->id));
+        $this->assertTrue($spanIds->contains($convertibleSpan->id));
     }
 
     /** @test */

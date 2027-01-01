@@ -100,6 +100,7 @@ import './admin-convert-heic-photos';
 import './admin-info-statistics';
 import './admin-info-ontology';
 import './admin-span-configuration';
+import './admin-create-user-from-span';
 import './spans/show';
 import './stories/show';
 import './photos/show';
