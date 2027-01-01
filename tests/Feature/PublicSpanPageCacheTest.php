@@ -239,5 +239,26 @@ class PublicSpanPageCacheTest extends TestCase
         $responseObject->assertHeader('X-Public-Span-Cache', 'MISS');
         $responseObject->assertDontSee('Subject Person');
     }
+
+    public function test_head_request_does_not_store_an_empty_guest_span_page(): void
+    {
+        $user = $this->createUserWithoutPersonalSpan();
+        $span = Span::factory()->create([
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'type_id' => 'person',
+            'access_level' => 'public',
+            'name' => 'Head Cache Person',
+        ]);
+
+        $this->head(route('spans.show', ['subject' => $span->slug]))
+            ->assertOk();
+
+        $response = $this->get(route('spans.show', ['subject' => $span->slug]));
+        $response->assertOk();
+        $response->assertHeader('X-Public-Span-Cache', 'MISS');
+        $response->assertSee('Head Cache Person');
+        $this->assertNotSame('', $response->getContent());
+    }
 }
 

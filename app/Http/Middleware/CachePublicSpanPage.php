@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Auth;
 /**
  * Full-page cache for signed-out span show pages.
  *
- * - Only caches GET/HEAD, HTML, public spans, and guest users.
+ * - Serves cached HTML for GET/HEAD, and stores only GET responses.
  * - Uses PublicSpanCache to build stable cache keys and support invalidation.
  * - Preserves ETag / Last-Modified semantics so 304s continue to work.
  */
@@ -52,7 +52,7 @@ class CachePublicSpanPage
 
         // Attempt to serve from cache
         $cached = $this->cache->retrieve($cacheKey);
-        if ($cached !== null && isset($cached['content'])) {
+        if ($cached !== null && isset($cached['content']) && $cached['content'] !== '') {
             $etag = $cached['etag'] ?? null;
             $lastModified = $cached['last_modified'] ?? null;
 
@@ -83,8 +83,8 @@ class CachePublicSpanPage
         /** @var \Symfony\Component\HttpFoundation\Response $response */
         $response = $next($request);
 
-        // Only cache successful HTML responses
-        if ($this->shouldCacheResponse($response)) {
+        // Only cache successful GET HTML responses. HEAD bodies are empty.
+        if ($request->isMethod('GET') && $this->shouldCacheResponse($response) && $response->getContent() !== '') {
             $payload = [
                 'content' => $response->getContent(),
                 'etag' => $response->headers->get('ETag'),
