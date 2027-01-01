@@ -127,6 +127,8 @@ import './components/responsive-button-groups';
 // Import modal functionality
 import './add-connection-modal';
 import './new-span-modal-loader';
+import './echo-question-modal';
+import './echo-questions-card';
 
 import Alpine from 'alpinejs';
 

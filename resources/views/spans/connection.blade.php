@@ -169,7 +169,7 @@
         <div class="row mt-4">
             <div class="col-md-4">
                 <x-spans.cards.echo-card :span="$connection->connectionSpan" />
-connectionSpan" />
+                <x-spans.cards.echo-questions-card :span="$connection->connectionSpan" />
             </div>
         </div>
     @endif

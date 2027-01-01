@@ -23,16 +23,15 @@
             })->values();
         }
     }
-    $questions = $page['questions'];
-    $hasEchoes = $hero
-        || $groups['Now']->isNotEmpty()
+    $hasGroupedEchoes = $groups['Now']->isNotEmpty()
         || $groups['Coming up']->isNotEmpty()
         || $groups['Just gone']->isNotEmpty()
         || $groups['Later']->isNotEmpty()
         || $groups['Earlier']->isNotEmpty();
+    $hasEchoes = $hero || $hasGroupedEchoes;
 @endphp
 
-@if($hasEchoes || $questions->isNotEmpty())
+@if($hasEchoes)
     <div class="card mb-4" id="span-echo-card-{{ $span->id }}">
         <div class="card-header">
             <h6 class="card-title mb-0">
@@ -41,14 +40,9 @@
         </div>
         <div class="card-body">
             @if($hero)
-                <p class="mb-3">
-                    <x-spans.echo-sentence :parts="$hero['list_sentence_parts']" />
-                    @if(!empty($hero['short_id']))
-                        <span class="small d-block">
-                            <a href="{{ route('echoes.show', $hero['short_id']) }}">{{ $hero['echo_date_label'] }}</a>
-                        </span>
-                    @endif
-                </p>
+                <ul class="list-unstyled {{ $hasGroupedEchoes ? 'mb-3' : 'mb-0' }}">
+                    <x-spans.echo-card-item :echo="$hero" />
+                </ul>
             @endif
 
             @foreach($groups as $title => $items)
@@ -56,29 +50,11 @@
                     <p class="text-uppercase text-muted small mb-2">{{ $title }}</p>
                     <ul class="list-unstyled mb-3">
                         @foreach($items as $echo)
-                            <li class="mb-2">
-                                <x-spans.echo-sentence :parts="$echo['list_sentence_parts']" />
-                                @if(!empty($echo['short_id']))
-                                    <div class="small">
-                                        <a href="{{ route('echoes.show', $echo['short_id']) }}">{{ $echo['echo_date_label'] }}</a>
-                                    </div>
-                                @endif
-                            </li>
+                            <x-spans.echo-card-item :echo="$echo" />
                         @endforeach
                     </ul>
                 @endif
             @endforeach
-
-            @if($questions->isNotEmpty())
-                <p class="text-uppercase text-muted small mb-2">Hear more</p>
-                <ul class="list-unstyled mb-0">
-                    @foreach($questions as $question)
-                        <li class="mb-1">
-                            <a href="{{ route('spans.show', $question['span']) }}">{{ $question['question'] }}</a>
-                        </li>
-                    @endforeach
-                </ul>
-            @endif
         </div>
     </div>
 @endif

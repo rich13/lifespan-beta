@@ -5,16 +5,10 @@
 @section('page_title')
     <x-breadcrumb :items="[
         [
-            'text' => 'Explore',
-            'icon' => 'view',
-            'icon_category' => 'action',
-            'url' => route('explore.index')
-        ],
-        [
             'text' => 'Echoes',
             'icon' => 'soundwave',
             'icon_category' => 'bootstrap',
-            'url' => route('explore.echo')
+            'url' => route('echoes.index')
         ],
         [
             'text' => $echo['echo_date_label'],
@@ -43,11 +37,15 @@
         <div class="col-12">
             <div class="card shadow-sm">
                 <div class="card-body p-4 p-md-5 text-center">
-                    <p class="display-6 mb-3"><x-spans.echo-sentence :parts="$echo['list_sentence_parts']" /></p>
-                    <p class="text-muted mb-1">
-                        {{ $echo['event_date_label'] }}
-                        <span class="mx-2">→</span>
-                        {{ $echo['echo_date_label'] }}
+                    <p class="display-6 mb-3">
+                        @if(!empty($echo['short_id']))
+                            <a href="{{ route('echoes.show', $echo['short_id']) }}"
+                               class="text-decoration-none me-2"
+                               aria-label="{{ $echo['echo_date_label'] }}">
+                                <i class="bi bi-soundwave" aria-hidden="true"></i>
+                            </a>
+                        @endif
+                        <x-spans.echo-sentence :echo="$echo" :dated="true" />
                     </p>
                     @if($echo['age_label'])
                         <p class="text-muted mb-0">{{ $echo['age_label'] }}</p>
@@ -75,9 +73,14 @@
                             @endif
                         </a>
                         <div>
-                            <p class="text-uppercase text-muted small mb-1">{{ $echo['event_date_label'] }}</p>
+                            <p class="text-muted small mb-1">
+                                <span class="text-uppercase">{{ $echo['event_date_label'] }}</span>
+                                @if(!empty($echo['then_age_label']))
+                                    · {{ $echo['then_age_label'] }}
+                                @endif
+                            </p>
                             <h2 class="h5 mb-0">
-                                <a href="{{ route('spans.show', $echo['then']) }}" class="text-decoration-none">{{ $thenName }}</a>
+                                <x-span-link :span="$echo['then']" :label="$thenName" class="text-decoration-none" />
                             </h2>
                         </div>
                     </div>
@@ -89,7 +92,7 @@
                             {{ $thenName }} on {{ $echo['event_date_label'] }}
                         </a>
                     @else
-                        <a href="{{ route('spans.show', $echo['then']) }}">{{ $thenName }}</a>
+                        <x-span-link :span="$echo['then']" :label="$thenName" />
                     @endif
                 </div>
             </div>
@@ -148,9 +151,14 @@
                             @endif
                         </a>
                         <div>
-                            <p class="text-uppercase text-muted small mb-1">{{ $echo['echo_date_label'] }}</p>
+                            <p class="text-muted small mb-1">
+                                <span class="text-uppercase">{{ $echo['echo_date_label'] }}</span>
+                                @if(!empty($echo['now_age_label']))
+                                    · {{ $echo['now_age_label'] }}
+                                @endif
+                            </p>
                             <h2 class="h5 mb-0">
-                                <a href="{{ route('spans.show', $echo['now']) }}" class="text-decoration-none">{{ $nowName }}</a>
+                                <x-span-link :span="$echo['now']" :label="$nowName" class="text-decoration-none" />
                             </h2>
                         </div>
                     </div>
@@ -159,7 +167,7 @@
                             {{ $nowName }} on {{ $echo['echo_date_label'] }}
                         </a>
                     @else
-                        <a href="{{ route('spans.show', $echo['now']) }}">{{ $nowName }}</a>
+                        <x-span-link :span="$echo['now']" :label="$nowName" />
                     @endif
                 </div>
             </div>

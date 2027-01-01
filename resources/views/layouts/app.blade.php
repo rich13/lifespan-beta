@@ -662,6 +662,8 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
         <!-- Time Travel Modal -->
         <x-modals.time-travel-modal />
 
+        <!-- Echoes question modal -->
+        <x-modals.echo-question-modal />
         @endauth
         
         <!-- Sidebar Toggle Script -->

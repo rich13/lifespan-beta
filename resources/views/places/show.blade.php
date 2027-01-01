@@ -124,6 +124,7 @@
                             <x-spans.cards.place-geometry-card :span="$span" />
                             <x-spans.cards.lived-here-card :span="$span" />
                             <x-spans.cards.echo-card :span="$span" />
+                            <x-spans.cards.echo-questions-card :span="$span" />
                             <x-spans.partials.connections :span="$span" />
                     </div>
                 </div>

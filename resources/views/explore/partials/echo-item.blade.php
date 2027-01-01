@@ -1,19 +1,18 @@
-<li class="list-group-item">
-    <x-spans.echo-sentence :parts="$echo['sentence_parts']" />
-    <div class="small text-muted mt-1">
-        @if(!empty($echo['short_id']))
-            <a href="{{ route('echoes.show', $echo['short_id']) }}">{{ $echo['echo_date_label'] }}</a>
-        @else
-            {{ $echo['echo_date_label'] }}
-        @endif
-    </div>
-    <div class="small mt-1">
-        <a href="{{ route('spans.show', $echo['now']) }}">{{ $echo['now']->name }}</a>
-        ·
-        <a href="{{ route('spans.show', $echo['then']) }}">{{ $echo['then']->name }}</a>
-        @if($echo['event_span'])
-            ·
-            <a href="{{ route('spans.show', $echo['event_span']) }}">{{ $echo['event_span']->name }}</a>
-        @endif
-    </div>
+@php
+    $echoUrl = !empty($echo['short_id']) ? route('echoes.show', $echo['short_id']) : null;
+    $dateLabel = $echo['echo_date_label'] ?? '';
+@endphp
+<li class="list-group-item d-flex align-items-start gap-2">
+    @if($echoUrl)
+        <a href="{{ $echoUrl }}"
+           class="flex-shrink-0 text-decoration-none"
+           aria-label="{{ $dateLabel }}">
+            <i class="bi bi-soundwave" aria-hidden="true"></i>
+        </a>
+    @else
+        <i class="bi bi-soundwave flex-shrink-0" aria-hidden="true"></i>
+    @endif
+    <span>
+        <x-spans.echo-sentence :echo="$echo" :dated="true" />
+    </span>
 </li>

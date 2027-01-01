@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Helpers\DateHelper;
+use App\Models\Span;
 use App\Models\StoredEcho;
 use App\Services\EchoService;
 use App\Support\SpanShowLookups;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
@@ -24,21 +26,115 @@ class EchoController extends Controller
             abort(403, 'You must have a personal span to view this page.');
         }
 
-        $date = DateHelper::getCurrentDate();
-        $page = $this->echoes->page($user, $personalSpan, $date);
+        $people = $this->echoes->pagePeople($personalSpan);
+        $familyGroups = $this->echoes->familyRelationshipGroups($personalSpan)
+            ->map(fn ($members, string $title) => [
+                'title' => $title,
+                'member_ids' => $members->pluck('id')->all(),
+            ])
+            ->values()
+            ->push([
+                'title' => 'Others',
+                'member_ids' => [],
+            ]);
 
-        return view('explore.echo', [
+        return view('echoes.index', [
             'personalSpan' => $personalSpan,
-            'hero' => $page['hero'],
-            'now' => $page['now'],
-            'comingUp' => $page['coming_up'],
-            'justGone' => $page['just_gone'],
-            'byPerson' => $page['by_person'],
+            'people' => $people,
+            'familyGroups' => $familyGroups,
             'personPhotoUrls' => SpanShowLookups::firstFeaturedPhotoUrlBySpanId(
-                $page['by_person']->pluck('person.id')->all()
+                $people->pluck('id')->all()
             ),
-            'concurrent' => $page['concurrent'],
-            'questions' => $page['questions'],
+        ]);
+    }
+
+    public function slice(Span $person): JsonResponse
+    {
+        $user = Auth::user();
+        $personalSpan = $user?->personalSpan;
+
+        if (! $user || ! $personalSpan) {
+            abort(403, 'You must have a personal span to view this page.');
+        }
+
+        $date = DateHelper::getCurrentDate();
+        $echoes = $this->echoes->displaySlice($user, $personalSpan, $date, $person);
+        if ($echoes->isEmpty() && ! $this->echoes->pagePeople($personalSpan)->contains(fn (Span $member) => $member->id === $person->id)) {
+            abort(404);
+        }
+
+        $hero = $this->echoes->heroFromEchoes($echoes, $date, $personalSpan);
+        $photoUrls = SpanShowLookups::firstFeaturedPhotoUrlBySpanId(
+            $echoes->flatMap(fn (array $echo) => [$echo['now']->id, $echo['then']->id])->unique()->values()->all()
+        );
+
+        return response()->json([
+            'person' => [
+                'id' => $person->id,
+                'name' => $person->name,
+                'slug' => $person->slug,
+                'is_you' => $person->id === $personalSpan->id,
+                'url' => route('spans.show', $person),
+            ],
+            'echoes' => $echoes->map(function (array $echo) use ($date, $personalSpan, $photoUrls) {
+                return [
+                    'identity_key' => $echo['identity_key'] ?? $this->echoes->identityKey($echo),
+                    'group' => $echo['group'],
+                    'sort' => $this->echoes->echoSortKey($echo, $date, $personalSpan),
+                    'echo_timestamp' => $echo['echo_date']->timestamp,
+                    'now_id' => $echo['now']->id,
+                    'then_id' => $echo['then']->id,
+                    'now' => $this->slicePerson($echo['now'], $personalSpan, $photoUrls),
+                    'then' => $this->slicePerson($echo['then'], $personalSpan, $photoUrls),
+                    'short_id' => $echo['short_id'] ?? null,
+                    'html' => view('explore.partials.echo-item', ['echo' => $echo])->render(),
+                ];
+            })->values(),
+            'hero' => $hero ? [
+                'identity_key' => $hero['identity_key'] ?? $this->echoes->identityKey($hero),
+                'sort' => $this->echoes->echoSortKey($hero, $date, $personalSpan),
+                'short_id' => $hero['short_id'] ?? null,
+                'html' => view('explore.partials.echo-hero', [
+                    'hero' => $hero,
+                    'personalSpan' => $personalSpan,
+                ])->render(),
+            ] : null,
+        ]);
+    }
+
+    public function questions(): View
+    {
+        $user = Auth::user();
+        $personalSpan = $user?->personalSpan;
+
+        if (! $user || ! $personalSpan) {
+            abort(403, 'You must have a personal span to view this page.');
+        }
+
+        return view('explore.partials.echo-questions', [
+            'questions' => $this->echoes->questions($user, $personalSpan),
+        ]);
+    }
+
+    public function concurrent(StoredEcho $storedEcho): View
+    {
+        $user = Auth::user();
+        $personalSpan = $user?->personalSpan;
+
+        if (! $user || ! $personalSpan) {
+            abort(403, 'You must have a personal span to view this page.');
+        }
+
+        $date = DateHelper::getCurrentDate();
+        $heard = $this->echoes->hear($user, $storedEcho, $date);
+        if (! $heard) {
+            abort(404);
+        }
+
+        return view('explore.partials.echo-concurrent', [
+            'personalSpan' => $personalSpan,
+            'hero' => $heard,
+            'concurrent' => $this->echoes->concurrentEvents($user, $heard),
         ]);
     }
 
@@ -86,5 +182,22 @@ class EchoController extends Controller
             'concurrent' => $this->echoes->concurrentEvents($user, $heard),
             'photoUrls' => $photoUrls,
         ]);
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<string, string>  $photoUrls
+     * @return array{id: string, name: string, url: string, isYou: bool, photo: string}
+     */
+    private function slicePerson(Span $person, Span $standingAt, \Illuminate\Support\Collection $photoUrls): array
+    {
+        $photo = $photoUrls->get($person->id);
+
+        return [
+            'id' => (string) $person->id,
+            'name' => $person->name,
+            'url' => route('spans.show', $person),
+            'isYou' => $person->id === $standingAt->id,
+            'photo' => is_string($photo) ? $photo : '',
+        ];
     }
 }

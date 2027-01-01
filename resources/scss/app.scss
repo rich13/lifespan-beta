@@ -3399,3 +3399,52 @@ $admin-tool-groups: (
   }
 }
 
+
+.echo-question-bricks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.echo-question-mini-card {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  max-width: 100%;
+  padding: 0.45rem 0.4rem 0.45rem 0.7rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+  background: var(--bs-body-bg);
+}
+
+.echo-question-mini-card-text {
+  min-width: 0;
+}
+
+.echo-question-skip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--bs-secondary-color);
+  line-height: 1;
+}
+
+.echo-question-skip:hover,
+.echo-question-skip:focus {
+  background: var(--bs-secondary-bg);
+  color: var(--bs-body-color);
+}
+
+.echo-question-place-results {
+  width: 100%;
+  max-height: 12rem;
+  overflow: auto;
+  margin-top: 0.35rem;
+}

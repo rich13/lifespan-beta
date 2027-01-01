@@ -349,6 +349,8 @@
 
                 <x-spans.cards.echo-card :span="$span" />
 
+                <x-spans.cards.echo-questions-card :span="$span" />
+
                 @if($span->type_id === 'connection')
                     <x-spans.temporal-relations :span="$span" :connectionForSpan="$connectionForSpan ?? null" :precomputedConnections="$precomputedConnections ?? null" />
                 @endif

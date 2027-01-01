@@ -245,9 +245,14 @@ Route::middleware('web')->group(function () {
         Route::get('/journeys/random', [JourneyController::class, 'random'])->name('explore.journeys.random');
         Route::get('/at-your-age', [SpanController::class, 'atYourAge'])->name('explore.at-your-age');
         Route::get('/films', [SpanController::class, 'exploreFilms'])->name('explore.films');
-        Route::get('/echo', [EchoController::class, 'index'])
-            ->middleware(['auth', 'verified', 'profile.complete'])
-            ->name('explore.echo');
+        Route::redirect('/echo', '/echoes', 301);
+        Route::get('/echo/slice/{person}', function (string $person) {
+            return redirect('/echoes/slice/'.$person, 301);
+        });
+        Route::redirect('/echo/questions', '/echoes/questions', 301);
+        Route::get('/echo/concurrent/{storedEcho}', function (string $storedEcho) {
+            return redirect('/echoes/concurrent/'.$storedEcho, 301);
+        })->where('storedEcho', '[0-9A-Za-z]{8}');
         Route::get('/echolocation', [App\Http\Controllers\EcholocationController::class, 'index'])
             ->middleware(['auth', 'verified', 'profile.complete'])
             ->name('explore.echolocation');
@@ -265,10 +270,20 @@ Route::middleware('web')->group(function () {
             ->name('explore.echolocation.places');
     });
 
-    Route::get('/echoes/{storedEcho}', [EchoController::class, 'show'])
-        ->middleware(['auth', 'verified', 'profile.complete'])
-        ->where('storedEcho', '[0-9A-Za-z]{8}')
-        ->name('echoes.show');
+    Route::middleware(['auth', 'verified', 'profile.complete'])->group(function () {
+        Route::get('/echoes', [EchoController::class, 'index'])
+            ->name('echoes.index');
+        Route::get('/echoes/slice/{person}', [EchoController::class, 'slice'])
+            ->name('echoes.slice');
+        Route::get('/echoes/questions', [EchoController::class, 'questions'])
+            ->name('echoes.questions');
+        Route::get('/echoes/concurrent/{storedEcho}', [EchoController::class, 'concurrent'])
+            ->where('storedEcho', '[0-9A-Za-z]{8}')
+            ->name('echoes.concurrent');
+        Route::get('/echoes/{storedEcho}', [EchoController::class, 'show'])
+            ->where('storedEcho', '[0-9A-Za-z]{8}')
+            ->name('echoes.show');
+    });
 
     // Date exploration route - supports YYYY, YYYY-MM, and YYYY-MM-DD formats
     Route::get('/date/{date}', [SpanController::class, 'exploreDate'])

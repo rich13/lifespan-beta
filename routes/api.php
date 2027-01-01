@@ -752,6 +752,11 @@ Route::middleware('auth')->post('/spans/create', [\App\Http\Controllers\Api\Span
 // Update span description
 Route::middleware('auth')->put('/spans/{span}/description', [\App\Http\Controllers\SpanController::class, 'updateDescription']);
 
+// Fill in a missing start date from an Echoes question
+Route::middleware('auth')->put('/spans/{span}/start-date', [\App\Http\Controllers\SpanController::class, 'updateStartDate']);
+Route::middleware('auth')->post('/echo-questions/residence', [\App\Http\Controllers\EchoQuestionController::class, 'storeResidence']);
+Route::middleware('auth')->put('/echo-questions/stays/{span}', [\App\Http\Controllers\EchoQuestionController::class, 'updateStay']);
+
 // Update span name and slug (admin only)
 Route::middleware(['auth', 'admin'])->put('/spans/{span}/name-slug', function (Request $request, \App\Models\Span $span) {
     $validated = $request->validate([

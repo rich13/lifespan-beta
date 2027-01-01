@@ -152,7 +152,7 @@
                     <h5 class="card-title">Echoes</h5>
                     <p class="card-text">Hear moments from one life coming round again in another.</p>
                     @if(auth()->check() && auth()->user()->personalSpan)
-                        <a href="{{ route('explore.echo') }}" class="btn btn-primary">
+                        <a href="{{ route('echoes.index') }}" class="btn btn-primary">
                             <i class="bi bi-arrow-right me-2"></i>
                             Explore Echoes
                         </a>

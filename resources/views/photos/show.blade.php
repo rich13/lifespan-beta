@@ -81,6 +81,8 @@
             <x-spans.partials.story :span="$photo" />
 
             <x-spans.cards.echo-card :span="$photo" />
+
+            <x-spans.cards.echo-questions-card :span="$photo" />
             
             <!-- Location Card (if location connections exist) -->
             @php

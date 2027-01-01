@@ -58,6 +58,7 @@
     <div class="row mb-4">
         <div class="col-md-4">
             <x-spans.cards.echo-card :span="$story" />
+            <x-spans.cards.echo-questions-card :span="$story" />
         </div>
     </div>
 

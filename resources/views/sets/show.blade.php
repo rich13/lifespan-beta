@@ -36,7 +36,8 @@
     <div class="row mb-4">
         <div class="col-md-4">
             <x-spans.cards.echo-card :span="$set" />
-</div>
+            <x-spans.cards.echo-questions-card :span="$set" />
+        </div>
     </div>
     <div class="card">
         <div class="card-header d-flex align-items-center gap-2">
