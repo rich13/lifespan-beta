@@ -6,6 +6,7 @@ use App\Jobs\WarmPublicSpanPagesJob;
 use App\Models\Span;
 use App\Services\CreatedConnectionDateService;
 use App\Services\Lifespan\EpistemicRevisionRecorder;
+use App\Services\MomentRebuildService;
 use App\Services\PublicSpanCache;
 use App\Services\RelationshipConnectionEndDateService;
 use App\Services\SlackNotificationService;
@@ -19,8 +20,12 @@ class SpanObserver
     public function __construct(
         protected SlackNotificationService $slackService,
         protected PublicSpanCache $publicSpanCache,
-        protected EpistemicRevisionRecorder $epistemicRevisionRecorder
+        protected EpistemicRevisionRecorder $epistemicRevisionRecorder,
+        protected MomentRebuildService $moments
     ) {}
+
+    /** @var list<string> */
+    private array $momentPeopleAfterDelete = [];
 
     /**
      * Handle the Span "saving" event.
@@ -134,6 +139,8 @@ class SpanObserver
             // Clear family caches after syncing dates to keep derived data fresh
             $this->clearFamilyCaches($span);
         }
+
+        $this->moments->rebuildAffectedBySpan($span);
     }
 
     /**
@@ -186,6 +193,23 @@ class SpanObserver
 
         // Invalidate and rewarm connected spans (their pages may have listed this span)
         $this->invalidateAndRewarmAffectedSpans($span);
+
+        $this->momentPeopleAfterDelete = $this->moments->peopleAffectedBySpan($span)
+            ->pluck('id')
+            ->reject(fn (string $id) => $id === $span->id)
+            ->values()
+            ->all();
+    }
+
+    public function deleted(Span $span): void
+    {
+        foreach ($this->momentPeopleAfterDelete as $personId) {
+            $person = Span::query()->find($personId);
+            if ($person) {
+                $this->moments->rebuildPerson($person);
+            }
+        }
+        $this->momentPeopleAfterDelete = [];
     }
 
     /**

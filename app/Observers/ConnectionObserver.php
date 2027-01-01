@@ -7,6 +7,7 @@ use App\Models\Connection;
 use App\Models\Span;
 use App\Services\CreatedConnectionDateService;
 use App\Services\Lifespan\EpistemicRevisionRecorder;
+use App\Services\MomentRebuildService;
 use App\Services\PublicSpanCache;
 use App\Services\RelationshipConnectionEndDateService;
 use App\Services\StoryAccessService;
@@ -16,8 +17,12 @@ class ConnectionObserver
 {
     public function __construct(
         protected PublicSpanCache $publicSpanCache,
-        protected EpistemicRevisionRecorder $epistemicRevisionRecorder
+        protected EpistemicRevisionRecorder $epistemicRevisionRecorder,
+        protected MomentRebuildService $moments
     ) {}
+
+    /** @var list<string> */
+    private array $momentPeopleAfterDelete = [];
 
     /**
      * Handle the Connection "creating" event.
@@ -49,6 +54,7 @@ class ConnectionObserver
         app(CreatedConnectionDateService::class)->closeConnectionIfNeeded($connection);
 
         $this->invalidateAndRewarmAffectedSpans($connection);
+        $this->moments->rebuildAffectedByConnection($connection);
     }
 
     /**
@@ -74,6 +80,7 @@ class ConnectionObserver
             $spanIds = array_values(array_filter($spanIds));
         }
         $this->invalidateAndRewarmSpanIds($spanIds);
+        $this->moments->rebuildAffectedByConnection($connection);
     }
 
     /**
@@ -103,6 +110,22 @@ class ConnectionObserver
         }
 
         $this->invalidateAndRewarmAffectedSpans($connection);
+
+        $this->momentPeopleAfterDelete = $this->moments->peopleAffectedByConnection($connection)
+            ->pluck('id')
+            ->values()
+            ->all();
+    }
+
+    public function deleted(Connection $connection): void
+    {
+        foreach ($this->momentPeopleAfterDelete as $personId) {
+            $person = Span::query()->find($personId);
+            if ($person) {
+                $this->moments->rebuildPerson($person);
+            }
+        }
+        $this->momentPeopleAfterDelete = [];
     }
 
     /**
