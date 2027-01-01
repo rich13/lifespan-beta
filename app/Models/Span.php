@@ -81,6 +81,13 @@ class Span extends Model
     public const IMPROVEMENT_DEFER = 'defer';
 
     /**
+     * Place state changes waiting to be geocoded after the current save.
+     *
+     * @var array<string, array{old: string|null, new: string|null}>
+     */
+    protected static array $pendingPlaceGeocodeTransitions = [];
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array<int, string>
@@ -297,16 +304,32 @@ class Span extends Model
             }
         });
 
-        // Process geocoding workflow for place spans
+        // Capture place state changes before save. Geocoding must run after the
+        // save finishes: applying OSM data saves the same span, and doing that
+        // during updating re-enters this hook while state is still dirty.
         static::updating(function ($span) {
             if ($span->type_id === 'place' && $span->isDirty('state')) {
-                $oldState = $span->getOriginal('state');
-                $newState = $span->state;
-                
-                // Trigger geocoding workflow
-                $geocodingService = app(\App\Services\PlaceGeocodingWorkflowService::class);
-                $geocodingService->processStateTransition($span, $oldState, $newState);
+                static::$pendingPlaceGeocodeTransitions[$span->id] = [
+                    'old' => $span->getOriginal('state'),
+                    'new' => $span->state,
+                ];
             }
+        });
+
+        static::updated(function ($span) {
+            if ($span->type_id !== 'place' || empty(static::$pendingPlaceGeocodeTransitions[$span->id])) {
+                return;
+            }
+
+            $transition = static::$pendingPlaceGeocodeTransitions[$span->id];
+            unset(static::$pendingPlaceGeocodeTransitions[$span->id]);
+
+            $geocodingService = app(\App\Services\PlaceGeocodingWorkflowService::class);
+            $geocodingService->processStateTransition(
+                $span,
+                (string) $transition['old'],
+                (string) $transition['new']
+            );
         });
 
         // Load type-specific capabilities

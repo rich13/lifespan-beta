@@ -47,11 +47,26 @@ class PlaceGeocodingWorkflowService
     }
 
     /**
+     * Prevent nested geocoding if a place save re-enters the workflow.
+     */
+    private static bool $resolvingPlace = false;
+
+    /**
      * Resolve a place span by geocoding it when the match is unambiguous.
      */
     public function resolvePlace(Span $span): bool
     {
-        return $this->attemptAutoGeocode($span)['decision'] === 'geocoded';
+        if (self::$resolvingPlace) {
+            return false;
+        }
+
+        self::$resolvingPlace = true;
+
+        try {
+            return $this->attemptAutoGeocode($span)['decision'] === 'geocoded';
+        } finally {
+            self::$resolvingPlace = false;
+        }
     }
 
     /**
