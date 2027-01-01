@@ -63,18 +63,8 @@ class PhotoController extends Controller
             $query->where(function ($q) use ($user) {
                 $q->where('access_level', 'public')
                   ->orWhere('owner_id', $user->id)
-                  ->orWhereHas('spanPermissions', function ($permQ) use ($user) {
-                      $permQ->where('user_id', $user->id)
-                            ->whereIn('permission_type', ['view', 'edit']);
-                  })
-                  ->orWhereHas('spanPermissions', function ($permQ) use ($user) {
-                      $permQ->whereNotNull('group_id')
-                            ->whereIn('permission_type', ['view', 'edit'])
-                            ->whereHas('group', function ($groupQ) use ($user) {
-                                $groupQ->whereHas('users', function ($userQ) use ($user) {
-                                    $userQ->where('user_id', $user->id);
-                                });
-                            });
+                  ->orWhere(function ($sharedQuery) use ($user) {
+                      $sharedQuery->grantedToViewer($user);
                   });
             });
         }

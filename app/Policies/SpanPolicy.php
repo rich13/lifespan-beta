@@ -67,21 +67,7 @@ class SpanPolicy
             }
         }
 
-        // Check for user-based permissions
-        if ($span->hasPermission($user, 'view')) {
-            return true;
-        }
-
-        // Check for group-based permissions
-        return $span->spanPermissions()
-            ->where('permission_type', 'view')
-            ->whereNotNull('group_id')
-            ->whereHas('group', function ($query) use ($user) {
-                $query->whereHas('users', function ($userQuery) use ($user) {
-                    $userQuery->where('user_id', $user->id);
-                });
-            })
-            ->exists();
+        return $span->hasPermission($user, 'view');
     }
 
     /**
@@ -102,21 +88,7 @@ class SpanPolicy
             return true;
         }
 
-        // Check for user-based permissions
-        if ($span->hasPermission($user, 'edit')) {
-            return true;
-        }
-
-        // Check for group-based permissions
-        return $span->spanPermissions()
-            ->where('permission_type', 'edit')
-            ->whereNotNull('group_id')
-            ->whereHas('group', function ($query) use ($user) {
-                $query->whereHas('users', function ($userQuery) use ($user) {
-                    $userQuery->where('user_id', $user->id);
-                });
-            })
-            ->exists();
+        return $span->hasPermission($user, 'edit');
     }
 
     /**

@@ -554,18 +554,8 @@ class SpanTimelineSeedService
             $related->where(function ($subQuery) use ($user) {
                 $subQuery->where('access_level', 'public')
                     ->orWhere('owner_id', $user->id)
-                    ->orWhereHas('spanPermissions', function ($permQuery) use ($user) {
-                        $permQuery->where('user_id', $user->id)
-                            ->whereIn('permission_type', ['view', 'edit']);
-                    })
-                    ->orWhereHas('spanPermissions', function ($permQuery) use ($user) {
-                        $permQuery->whereNotNull('group_id')
-                            ->whereIn('permission_type', ['view', 'edit'])
-                            ->whereHas('group', function ($groupQuery) use ($user) {
-                                $groupQuery->whereHas('users', function ($userQuery) use ($user) {
-                                    $userQuery->where('user_id', $user->id);
-                                });
-                            });
+                    ->orWhere(function ($sharedQuery) use ($user) {
+                        $sharedQuery->grantedToViewer($user);
                     });
             });
         });
@@ -592,18 +582,8 @@ class SpanTimelineSeedService
             $parentQuery->where(function ($subQuery) use ($user) {
                 $subQuery->where('access_level', 'public')
                     ->orWhere('owner_id', $user->id)
-                    ->orWhereHas('spanPermissions', function ($permQuery) use ($user) {
-                        $permQuery->where('user_id', $user->id)
-                            ->whereIn('permission_type', ['view', 'edit']);
-                    })
-                    ->orWhereHas('spanPermissions', function ($permQuery) use ($user) {
-                        $permQuery->whereNotNull('group_id')
-                            ->whereIn('permission_type', ['view', 'edit'])
-                            ->whereHas('group', function ($groupQuery) use ($user) {
-                                $groupQuery->whereHas('users', function ($userQuery) use ($user) {
-                                    $userQuery->where('user_id', $user->id);
-                                });
-                            });
+                    ->orWhere(function ($sharedQuery) use ($user) {
+                        $sharedQuery->grantedToViewer($user);
                     });
             });
         });

@@ -5950,36 +5950,16 @@ class SpanController extends Controller
                                 $q->where(function($spanQ) use ($user) {
                                     $spanQ->where('access_level', 'public')
                                         ->orWhere('owner_id', $user->id)
-                                        ->orWhereHas('spanPermissions', function($permQ) use ($user) {
-                                            $permQ->where('user_id', $user->id)
-                                                  ->whereIn('permission_type', ['view', 'edit']);
-                                        })
-                                        ->orWhereHas('spanPermissions', function($permQ) use ($user) {
-                                            $permQ->whereNotNull('group_id')
-                                                  ->whereIn('permission_type', ['view', 'edit'])
-                                                  ->whereHas('group', function($groupQ) use ($user) {
-                                                      $groupQ->whereHas('users', function($userQ) use ($user) {
-                                                          $userQ->where('user_id', $user->id);
-                                                      });
-                                                  });
+                                        ->orWhere(function ($sharedQuery) use ($user) {
+                                            $sharedQuery->grantedToViewer($user);
                                         });
                                 });
                             })->whereHas('object', function($q) use ($user) {
                                 $q->where(function($spanQ) use ($user) {
                                     $spanQ->where('access_level', 'public')
                                         ->orWhere('owner_id', $user->id)
-                                        ->orWhereHas('spanPermissions', function($permQ) use ($user) {
-                                            $permQ->where('user_id', $user->id)
-                                                  ->whereIn('permission_type', ['view', 'edit']);
-                                        })
-                                        ->orWhereHas('spanPermissions', function($permQ) use ($user) {
-                                            $permQ->whereNotNull('group_id')
-                                                  ->whereIn('permission_type', ['view', 'edit'])
-                                                  ->whereHas('group', function($groupQ) use ($user) {
-                                                      $groupQ->whereHas('users', function($userQ) use ($user) {
-                                                          $userQ->where('user_id', $user->id);
-                                                      });
-                                                  });
+                                        ->orWhere(function ($sharedQuery) use ($user) {
+                                            $sharedQuery->grantedToViewer($user);
                                         });
                                 });
                             });
@@ -6387,7 +6367,7 @@ class SpanController extends Controller
             // Fetch the spans, excluding public and user's own
             $spans = Span::with(['owner', 'type'])
                 ->whereIn('id', $spanIds)
-                ->where('access_level', '!=', 'public')
+                ->where('access_level', 'shared')
                 ->where('owner_id', '!=', $user->id)
                 ->orderBy('name')
                 ->get();

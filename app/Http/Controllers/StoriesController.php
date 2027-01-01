@@ -319,7 +319,7 @@ class StoriesController extends Controller
         ]);
 
         try {
-            $span->update(['access_level' => $validated['access_level']]);
+            $span->changeAccessLevel($validated['access_level']);
         } catch (StoryAccessClashException $e) {
             return response()->json([
                 'success' => false,

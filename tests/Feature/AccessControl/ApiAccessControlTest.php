@@ -208,15 +208,21 @@ class ApiAccessControlTest extends TestCase
     /** @test */
     public function access_control_works_with_user_permissions()
     {
-        // Create direct user permission
+        // Create direct user permission on a private span
         SpanPermission::create([
             'span_id' => $this->privateSpan->id,
             'user_id' => $this->otherUser->id,
             'permission_type' => 'view'
         ]);
         
-        // User with direct permission can see private span
+        // A private span stays hidden, even when a grant row exists
         $this->actingAs($this->otherUser);
+        $response = $this->getJson("/api/spans/{$this->privateSpan->id}");
+        $response->assertStatus(403);
+
+        $this->privateSpan->update(['access_level' => 'shared']);
+
+        // The same grant lets the user view the span once it is shared
         $response = $this->getJson("/api/spans/{$this->privateSpan->id}");
         $response->assertStatus(200);
         $response->assertJson(['span' => ['id' => $this->privateSpan->id]]);

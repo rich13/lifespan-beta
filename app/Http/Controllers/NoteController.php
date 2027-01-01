@@ -74,12 +74,8 @@ class NoteController extends Controller
                 
                 // Shared notes visible to this user
                 if ($user) {
-                    $query->orWhereHas('spanPermissions', function ($q) use ($user) {
-                        $q->whereHas('group', function ($gq) use ($user) {
-                            $gq->whereHas('users', function ($uq) use ($user) {
-                                $uq->where('users.id', $user->id);
-                            });
-                        });
+                    $query->orWhere(function ($sharedQuery) use ($user) {
+                        $sharedQuery->grantedToViewer($user);
                     });
                 }
             })

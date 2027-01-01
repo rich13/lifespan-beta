@@ -1820,19 +1820,8 @@ class Span extends Model
                     // Owner's spans
                     ->orWhere('owner_id', $user->id)
                     // Spans with explicit user permissions
-                    ->orWhereHas('spanPermissions', function ($permQ) use ($user) {
-                        $permQ->where('user_id', $user->id)
-                              ->whereIn('permission_type', ['view', 'edit']);
-                    })
-                    // Spans with group permissions
-                    ->orWhereHas('spanPermissions', function ($permQ) use ($user) {
-                        $permQ->whereNotNull('group_id')
-                              ->whereIn('permission_type', ['view', 'edit'])
-                              ->whereHas('group', function ($groupQ) use ($user) {
-                                  $groupQ->whereHas('users', function ($userQ) use ($user) {
-                                      $userQ->where('user_id', $user->id);
-                                  });
-                              });
+                    ->orWhere(function ($sharedQuery) use ($user) {
+                        $sharedQuery->grantedToViewer($user);
                     });
             });
         });
@@ -1867,19 +1856,8 @@ class Span extends Model
                     // Owner's spans
                     ->orWhere('owner_id', $user->id)
                     // Spans with explicit user permissions
-                    ->orWhereHas('spanPermissions', function ($permQ) use ($user) {
-                        $permQ->where('user_id', $user->id)
-                              ->whereIn('permission_type', ['view', 'edit']);
-                    })
-                    // Spans with group permissions
-                    ->orWhereHas('spanPermissions', function ($permQ) use ($user) {
-                        $permQ->whereNotNull('group_id')
-                              ->whereIn('permission_type', ['view', 'edit'])
-                              ->whereHas('group', function ($groupQ) use ($user) {
-                                  $groupQ->whereHas('users', function ($userQ) use ($user) {
-                                      $userQ->where('user_id', $user->id);
-                                  });
-                              });
+                    ->orWhere(function ($sharedQuery) use ($user) {
+                        $sharedQuery->grantedToViewer($user);
                     });
             });
         });
@@ -2222,12 +2200,34 @@ class Span extends Model
      *
      * Matches {@see hasPermission} with {@code 'view'}: guests see public spans only;
      * users with {@see User::getEffectiveAdminStatus()} have no extra constraint; others
-     * see public spans, spans they own, and spans with a matching {@code span_permissions}
+     * see public spans, spans they own, and shared spans with a matching {@code span_permissions}
      * grant (direct user or via group membership).
      */
     public function scopeViewableBy(Builder $query, ?User $user): void
     {
         static::constrainQueryForViewer($query, $user);
+    }
+
+    /**
+     * Shared spans the user can view through a direct or group grant.
+     */
+    public function scopeGrantedToViewer(Builder $query, User $user): void
+    {
+        $query->where('access_level', 'shared')
+            ->where(function ($grantQuery) use ($user) {
+                $grantQuery->whereHas('spanPermissions', function ($permQ) use ($user) {
+                    $permQ->where('user_id', $user->id)
+                        ->whereIn('permission_type', ['view', 'edit']);
+                })->orWhereHas('spanPermissions', function ($permQ) use ($user) {
+                    $permQ->whereNotNull('group_id')
+                        ->whereIn('permission_type', ['view', 'edit'])
+                        ->whereHas('group', function ($groupQ) use ($user) {
+                            $groupQ->whereHas('users', function ($userQuery) use ($user) {
+                                $userQuery->where('user_id', $user->id);
+                            });
+                        });
+                });
+            });
     }
 
     /**
@@ -2248,18 +2248,8 @@ class Span extends Model
         $query->where(function ($q) use ($user) {
             $q->where('access_level', 'public')
                 ->orWhere('owner_id', $user->id)
-                ->orWhereHas('spanPermissions', function ($permQ) use ($user) {
-                    $permQ->where('user_id', $user->id)
-                        ->whereIn('permission_type', ['view', 'edit']);
-                })
-                ->orWhereHas('spanPermissions', function ($permQ) use ($user) {
-                    $permQ->whereNotNull('group_id')
-                        ->whereIn('permission_type', ['view', 'edit'])
-                        ->whereHas('group', function ($groupQ) use ($user) {
-                            $groupQ->whereHas('users', function ($userQuery) use ($user) {
-                                $userQuery->where('user_id', $user->id);
-                            });
-                        });
+                ->orWhere(function ($sharedQuery) use ($user) {
+                    $sharedQuery->grantedToViewer($user);
                 });
         });
     }
@@ -2807,6 +2797,11 @@ class Span extends Model
         if ($this->access_level === 'public' && $permission === 'view') {
             return true;
         }
+
+        // User and group grants apply only while the span is shared
+        if (!$this->isShared()) {
+            return false;
+        }
         
         // Define permission hierarchy - higher permissions include lower ones
         $permissionHierarchy = [
@@ -2839,6 +2834,19 @@ class Span extends Model
             ->exists();
             
         return $hasGroupPermission;
+    }
+
+    /**
+     * Change access level and drop stored grants when the span is no longer shared.
+     */
+    public function changeAccessLevel(string $level): void
+    {
+        $this->update(['access_level' => $level]);
+
+        if ($level === 'private') {
+            $this->spanPermissions()->delete();
+            $this->clearAllTimelineCaches();
+        }
     }
 
     /**

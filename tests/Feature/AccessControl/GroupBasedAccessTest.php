@@ -285,20 +285,22 @@ class GroupBasedAccessTest extends TestCase
         $this->assertTrue($user2Span->hasPermission($admin, 'view'), 'Admin can view user2 span');
         $this->assertTrue($user2Span->hasPermission($admin, 'edit'), 'Admin can edit user2 span');
         
-        // User1 permissions (can view all, can only edit own)
-        $this->assertTrue($adminSpan->hasPermission($user1, 'view'), 'User1 can view admin span');
+        // Private spans stay hidden from other group members, even when a grant row exists
+        $this->assertFalse($adminSpan->hasPermission($user1, 'view'), 'User1 cannot view a private admin span');
         $this->assertFalse($adminSpan->hasPermission($user1, 'edit'), 'User1 cannot edit admin span');
         $this->assertTrue($user1Span->hasPermission($user1, 'view'), 'User1 can view own span');
         $this->assertTrue($user1Span->hasPermission($user1, 'edit'), 'User1 can edit own span');
-        $this->assertTrue($user2Span->hasPermission($user1, 'view'), 'User1 can view user2 span');
+        $this->assertFalse($user2Span->hasPermission($user1, 'view'), 'User1 cannot view a private user2 span');
         $this->assertFalse($user2Span->hasPermission($user1, 'edit'), 'User1 cannot edit user2 span');
         
-        // User2 permissions (can view all, can only edit own)
-        $this->assertTrue($adminSpan->hasPermission($user2, 'view'), 'User2 can view admin span');
+        $this->assertFalse($adminSpan->hasPermission($user2, 'view'), 'User2 cannot view a private admin span');
         $this->assertFalse($adminSpan->hasPermission($user2, 'edit'), 'User2 cannot edit admin span');
-        $this->assertTrue($user1Span->hasPermission($user2, 'view'), 'User2 can view user1 span');
+        $this->assertFalse($user1Span->hasPermission($user2, 'view'), 'User2 cannot view a private user1 span');
         $this->assertFalse($user1Span->hasPermission($user2, 'edit'), 'User2 cannot edit user1 span');
         $this->assertTrue($user2Span->hasPermission($user2, 'view'), 'User2 can view own span');
         $this->assertTrue($user2Span->hasPermission($user2, 'edit'), 'User2 can edit own span');
+
+        $user1Span->update(['access_level' => 'shared']);
+        $this->assertTrue($user1Span->fresh()->hasPermission($user2, 'view'), 'User2 can view a shared user1 span');
     }
 } 
