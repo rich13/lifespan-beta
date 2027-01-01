@@ -2216,6 +2216,11 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
             Route::post('/tools/echolocation-starter', [App\Http\Controllers\Admin\EcholocationStarterController::class, 'update'])
                 ->name('tools.echolocation-starter.update');
 
+            Route::get('/tools/numbered-slug-renames', [App\Http\Controllers\Admin\NumberedSlugRenameController::class, 'index'])
+                ->name('tools.numbered-slug-renames');
+            Route::post('/tools/numbered-slug-renames', [App\Http\Controllers\Admin\NumberedSlugRenameController::class, 'update'])
+                ->name('tools.numbered-slug-renames-action');
+
             Route::get('/tools/clear-january-first-dates', [App\Http\Controllers\Admin\ToolsController::class, 'clearJanuaryFirstDates'])
                 ->name('tools.clear-january-first-dates');
             Route::post('/tools/clear-january-first-dates', [App\Http\Controllers\Admin\ToolsController::class, 'clearJanuaryFirstDatesAction'])

@@ -374,6 +374,15 @@
         >
             Rename connections that still use generic "connection-between-spans" slugs
         </x-admin.tool-card>
+
+        <x-admin.tool-card
+            title="Numbered Slug Renames"
+            :url="route('admin.tools.numbered-slug-renames')"
+            icon="signpost-split"
+            button="Preview Renames"
+        >
+            Preview clearer slugs for collisions such as america-1, without changing the clean slug
+        </x-admin.tool-card>
     </x-admin.tool-section>
 
     <x-admin.tool-section id="configure" icon="gear" title="Configure">

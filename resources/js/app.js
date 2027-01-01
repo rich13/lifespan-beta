@@ -90,6 +90,7 @@ import './improvement-coordinator';
 import './place-geocode-assistant';
 import './place-geometry-boundaries';
 import './admin-clear-january-first-dates';
+import './admin-numbered-slug-renames';
 import './admin-echolocation-starter';
 import './admin-nasa-import';
 import './admin-wikimedia-commons-import';
