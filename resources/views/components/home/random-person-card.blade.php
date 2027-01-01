@@ -67,7 +67,7 @@
 @endphp
 
 @if($featuredPerson)
-<div class="card mb-3">
+<div class="card mb-3" data-tour="home-featured-person">
     <div class="card-header">
         <h3 class="h6 mb-0">
             <i class="bi bi-star text-warning me-2"></i>

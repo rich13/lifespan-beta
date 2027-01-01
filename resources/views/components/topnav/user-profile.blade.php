@@ -59,11 +59,11 @@ if ($user) {
     
     <!-- Custom User Dropdown -->
     <div class="position-relative" id="customUserDropdown">
-        <button class="btn btn-sm btn-secondary d-flex align-items-center" type="button" id="customUserDropdownToggle">
+        <button class="btn btn-sm btn-secondary d-flex align-items-center" type="button" id="customUserDropdownToggle" data-tour="user-menu-toggle">
             <div class="user-avatar me-1">{{ $initials }}</div>                     
             <i class="bi bi-caret-down-fill ms-1"></i>
         </button>
-        <div class="position-absolute end-0 mt-1 bg-white shadow rounded d-none user-dropdown-menu" id="customUserDropdownMenu">
+        <div class="position-absolute end-0 mt-1 bg-white shadow rounded d-none user-dropdown-menu" id="customUserDropdownMenu" data-tour="user-menu">
             <div class="p-2">
                 <!-- Menu Items -->
                 <x-shared.user-profile-info variant="desktop" />

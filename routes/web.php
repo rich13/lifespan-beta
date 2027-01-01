@@ -304,6 +304,8 @@ Route::middleware('web')->group(function () {
         ->name('api.spans.user-connection');
 
     Route::middleware(['auth', 'verified', 'profile.complete'])->group(function () {
+        Route::post('/tour/progress', [\App\Http\Controllers\TourProgressController::class, 'update'])->name('tour.progress');
+
         // Info page with summary and stats
         Route::get('/info', [App\Http\Controllers\InfoController::class, 'index'])->name('info');
         

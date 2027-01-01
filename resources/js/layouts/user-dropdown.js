@@ -24,6 +24,10 @@ document.addEventListener('DOMContentLoaded', function() {
             
             // Close when clicking outside
             $(document).on('click', function(e) {
+                if ($('body').hasClass('lifespan-tour-user-menu')) {
+                    return;
+                }
+
                 if (!$toggle.is(e.target) && $toggle.has(e.target).length === 0 && 
                     !$menu.is(e.target) && $menu.has(e.target).length === 0) {
                     $menu.addClass('d-none');
@@ -50,6 +54,10 @@ document.addEventListener('DOMContentLoaded', function() {
             
             // Close dropdown when clicking outside
             document.addEventListener('click', function(e) {
+                if (document.body.classList.contains('lifespan-tour-user-menu')) {
+                    return;
+                }
+
                 if (!menu.contains(e.target) && !toggle.contains(e.target)) {
                     menu.classList.add('d-none');
                 }

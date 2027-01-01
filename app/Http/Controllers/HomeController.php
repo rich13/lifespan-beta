@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Span;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
@@ -18,6 +19,7 @@ class HomeController extends Controller
         $userConnectionsAsSubject = collect();
         $userConnectionsAsObject = collect();
         $allUserConnections = collect();
+        $guestCarouselSpans = collect();
 
         if (Auth::check()) {
             $user = Auth::user();
@@ -44,13 +46,24 @@ class HomeController extends Controller
 
                 $allUserConnections = $userConnectionsAsSubject->concat($userConnectionsAsObject);
             }
+        } else {
+            $guestCarouselSpans = Span::query()
+                ->whereIn('slug', [
+                    'nick-drake',
+                    'douglas-adams',
+                    'kurt-vonnegut',
+                    'laurie-anderson',
+                ])
+                ->get()
+                ->keyBy('slug');
         }
 
         return view('home', compact(
             'personalSpan',
             'userConnectionsAsSubject',
             'userConnectionsAsObject',
-            'allUserConnections'
+            'allUserConnections',
+            'guestCarouselSpans'
         ));
     }
 }

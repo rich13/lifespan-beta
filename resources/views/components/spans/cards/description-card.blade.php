@@ -24,7 +24,7 @@
     );
 @endphp
 
-<div class="card mb-4" id="description-card">
+<div class="card mb-4" id="description-card" data-tour="span-description">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h6 class="card-title mb-0">
             <i class="bi bi-file-text me-2"></i>

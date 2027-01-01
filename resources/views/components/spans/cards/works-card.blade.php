@@ -40,7 +40,7 @@
 @endphp
 
 @if($workConnections->isNotEmpty())
-<div class="card mb-4">
+<div class="card mb-4" data-tour="span-works">
     <div class="card-header d-flex justify-content-between align-items-center">
         <h6 class="card-title mb-0">
             <i class="bi bi-node-plus-fill me-2"></i>
@@ -79,7 +79,7 @@
                     $albumCoverUrl = $isAlbum ? $work->storedCoverArtUrl('small') : null;
                     $lazyLoadAlbumCover = $isAlbum && !$coverUrl && !$albumCoverUrl && $work->needsCoverArtFetch();
                 @endphp
-                <div class="list-group-item px-0 py-2 border-0 border-bottom">
+                <div class="list-group-item px-0 py-2 border-0 border-bottom" data-tour-span="{{ $work->slug }}">
                     <div class="d-flex align-items-center">
                         <div class="me-3 flex-shrink-0">
                             @if($coverUrl)

@@ -74,7 +74,7 @@
 @endphp
 
 @if($plaque)
-<div class="card mb-3">
+<div class="card mb-3" data-tour="home-blue-plaque">
     <div class="card-header">
         <h3 class="h6 mb-0">
             <i class="bi bi-geo-alt-fill text-primary me-2"></i>

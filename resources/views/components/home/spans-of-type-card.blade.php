@@ -395,7 +395,7 @@
     }
 @endphp
 
-<div class="card mb-3" @if($tour) @endif>
+<div class="card mb-3" @if($tour) data-tour="{{ $tour }}" @endif>
     <div class="card-header">
         <h3 class="h6 mb-0">
             <i class="bi bi-{{ $icon }} text-info me-2"></i>

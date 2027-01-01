@@ -1,4 +1,4 @@
-@props(['date' => null])
+@props(['date' => null, 'tour' => null])
 
 @php
     $targetDate = $date ? \Carbon\Carbon::parse($date) : \App\Helpers\DateHelper::getCurrentDate();
@@ -188,7 +188,7 @@
 @endphp
 
 @if($hasAny)
-    <div class="card mb-3">
+    <div class="card mb-3" @if($tour) data-tour="{{ $tour }}" @endif>
         <div class="card-header">
             <h3 class="h6 mb-0">
                 <i class="bi bi-calendar-check text-info me-2"></i>

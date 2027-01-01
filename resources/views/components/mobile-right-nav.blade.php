@@ -1,7 +1,7 @@
 @props(['span' => null])
 
 <!-- Mobile Right Navigation Offcanvas -->
-<div class="offcanvas offcanvas-end" tabindex="-1" id="mobileRightNav" aria-labelledby="mobileRightNavLabel">
+<div class="offcanvas offcanvas-end" tabindex="-1" id="mobileRightNav" aria-labelledby="mobileRightNavLabel" data-tour="user-menu">
     <div class="offcanvas-header bg-light border-bottom">
         <h5 class="offcanvas-title" id="mobileRightNavLabel">
             <i class="bi bi-gear me-2"></i>Quick Actions

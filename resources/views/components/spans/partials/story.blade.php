@@ -16,7 +16,7 @@
     }
 @endphp
 
-<div class="card mb-4">
+<div class="card mb-4" data-tour="span-story">
     <div class="card-header d-flex justify-content-between align-items-center">
         <h6 class="card-title mb-0">
             <i class="bi bi-book me-2"></i>

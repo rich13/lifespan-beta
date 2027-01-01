@@ -489,7 +489,7 @@
     }
 @endphp
 
-<div class="card mb-3">
+<div class="card mb-3" data-tour="home-at-your-age">
     <div class="card-header">
         <h3 class="h6 mb-0">
             <i class="bi bi-arrow-left-right text-primary me-2"></i>

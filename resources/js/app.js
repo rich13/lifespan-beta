@@ -119,6 +119,7 @@ import './types-explorer-json-highlight';
 import './types-explorer-connections';
 import './layouts/user-dropdown';
 import './settings/privacy';
+import './tours/tour-runner';
 
 // Import component enhancements
 import './components/responsive-button-groups';

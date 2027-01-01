@@ -1,0 +1,25 @@
+.lifespan-tour-popover {
+  max-width: 22rem;
+}
+
+.sidebar .nav-link.sidebar-tour-button,
+.offcanvas .nav-link.sidebar-tour-button {
+  background: none;
+  border: 0;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+}
+
+.lifespan-tour-active .card-carousel {
+  animation: none !important;
+  transform: none !important;
+}
+
+.lifespan-tour-active .card-carousel-container {
+  overflow: visible;
+}
+
+.lifespan-tour-user-menu #customUserDropdownMenu {
+  z-index: 10050;
+}

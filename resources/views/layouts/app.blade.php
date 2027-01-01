@@ -504,7 +504,7 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
         })();
         </script>
     </head>
-    <body class="bg-light">
+    <body class="bg-light" data-tour-audience="{{ auth()->check() ? 'user' : 'guest' }}">
         <div class="row">
             @auth
                 @if(request()->routeIs('profile.complete') || request()->routeIs('profile.complete.store'))
@@ -529,7 +529,7 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
                     <!-- Sidebar and Main Content -->
                     <div class="row sidebar-row">
                     <!-- Sidebar -->
-                    <div id="sidebar" class="bg-dark border-end d-none d-md-block p-0 sidebar{{ $sidebarCollapsed ? ' collapsed' : '' }}">
+                    <div id="sidebar" class="bg-dark border-end d-none d-md-block p-0 sidebar{{ $sidebarCollapsed ? ' collapsed' : '' }}" data-tour="main-menu">
                         <div class="sticky-top" style="top: 0; height: 100vh; overflow-y: auto;">
                             <x-sidebar.main-nav />
                             <x-sidebar.admin-nav />
@@ -581,7 +581,7 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
                 </div>
                 
                 <!-- Subtle Sidebar Toggle Button -->
-                <button id="sidebar-toggle" class="sidebar-toggle-btn{{ $sidebarCollapsed ? ' collapsed' : '' }}" type="button" title="Toggle Sidebar">
+                <button id="sidebar-toggle" class="sidebar-toggle-btn{{ $sidebarCollapsed ? ' collapsed' : '' }}" type="button" title="Toggle Sidebar" data-tour="main-menu-toggle">
                     <i class="bi bi-chevron-left"></i>
                 </button>
                 @endif
@@ -613,7 +613,7 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
         @auth
         @if(!request()->routeIs('profile.complete') && !request()->routeIs('profile.complete.store'))
         <!-- Mobile Navigation Offcanvas -->
-        <div class="offcanvas offcanvas-start" tabindex="-1" id="mobileNav" aria-labelledby="mobileNavLabel">
+        <div class="offcanvas offcanvas-start" tabindex="-1" id="mobileNav" aria-labelledby="mobileNavLabel" data-tour="main-menu">
             <div class="offcanvas-header bg-dark text-white">
                 <h5 class="offcanvas-title" id="mobileNavLabel">
                     <x-brand variant="white" size="h5" />
@@ -661,6 +661,7 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
         
         <!-- Time Travel Modal -->
         <x-modals.time-travel-modal />
+
         @endauth
         
         <!-- Sidebar Toggle Script -->
@@ -806,6 +807,17 @@ $isFullBleedContent = $isPlaquesInterface || $isPlacesMap;
         </script>
         @endauth
         
+        @auth
+            @if(!request()->routeIs('profile.complete') && !request()->routeIs('profile.complete.store'))
+                @php
+                    $userTour = config('tours.user');
+                    $userTour['state'] = auth()->user()->getMeta('tours.'.$userTour['id'], []);
+                    $userTour['progressUrl'] = route('tour.progress');
+                @endphp
+                <script type="application/json" id="lifespan-user-tour">@json($userTour)</script>
+            @endif
+        @endauth
+
         <!-- GoatCounter Analytics (privacy-preserving) -->
         <script data-goatcounter="https://ls-proto.goatcounter.com/count"
                 async src="//gc.zgo.at/count.js"></script>

@@ -19,7 +19,7 @@ class PublicSpanCache
      * Bump when layout/chrome HTML changes independently of span data,
      * so guest pages do not keep a year of stale chrome.
      */
-    private const CHROME_VERSION = 4;
+    private const CHROME_VERSION = 5;
 
     /**
      * Time-to-live for cached HTML responses (seconds). From config.

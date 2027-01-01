@@ -113,7 +113,7 @@
         </div>
     </div>
 @elseif($parentConnections->isNotEmpty() || $childConnections->isNotEmpty())
-    <div class="card mb-4">
+    <div class="card mb-4" data-tour="span-connections">
         <div class="card-header d-flex justify-content-between align-items-center">
             <button class="btn btn-link text-decoration-none text-start p-0 d-flex align-items-center flex-grow-1 collapsed" 
                     type="button" 

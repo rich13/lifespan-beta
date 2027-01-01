@@ -483,12 +483,12 @@
 
 @section('content')
 <div class="container-fluid">
-    <div class="row">
+    <div class="row" data-tour="home-cards">
         <!-- Column 1: Anniversaries and At Your Age -->
         <div class="col-md-4">
             <!-- Anniversaries -->
             <div class="mb-4">
-                <x-upcoming-anniversaries />
+                <x-upcoming-anniversaries tour="home-anniversaries" />
             </div>
             
             <div class="mb-4">
@@ -565,6 +565,7 @@
                     :type="'event'"
                     :title="'Events'"
                     :icon="'calendar-event'"
+                    tour="home-events"
                 />
             </div>
 
@@ -727,7 +728,7 @@
         </div>
 
         <!-- Column 3: Spans of Type Cards -->
-        <div class="col-md-4">
+        <div class="col-md-4" data-tour="home-right-column">
             <!-- Bands Card -->
             <div class="mb-4">
                 <x-home.spans-of-type-card 

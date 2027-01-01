@@ -300,7 +300,7 @@
 @section('content')
 <div class="container-fluid px-0">
     <!-- Hero / Jumbotron Section -->
-    <div class="row mx-0 hero-section">
+    <div class="row mx-0 hero-section" data-tour="guest-home-hero">
         <div class="col-12 text-center">
             <h1 class="display-3 mb-0">Lifespan</h1>
             <p class="lead">It's time</p>
@@ -308,7 +308,7 @@
     </div>
 
     <!-- Main carousel container -->
-    <div class="main-carousel-container">
+    <div class="main-carousel-container" data-tour="guest-home-carousel">
         <div class="card-carousel-container">
             <div class="card-carousel">
 
@@ -412,7 +412,7 @@
                     </div>
                 </div> -->
 
-                <div class="carousel-card">
+                <div class="carousel-card" data-tour="guest-home-vonnegut">
                     <div class="card h-100 shadow-sm">
                         <div class="card-body">
                             <div class="card-content-top">

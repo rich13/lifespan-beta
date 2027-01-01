@@ -26,7 +26,7 @@ if (request()->routeIs('date.explore')) {
 @endphp
 
 <!-- Top Navigation Container -->
-<div class="{{ $containerClass }}" style="height: {{ $height }};">
+<div class="{{ $containerClass }}" style="height: {{ $height }};" @auth data-tour="top-menu" @endauth>
     <div class="d-flex align-items-center h-100 px-3">
         {{ $slot }}
     </div>
