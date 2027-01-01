@@ -113,6 +113,7 @@ import './types-explorer-infinite';
 import './types-explorer-json-highlight';
 import './types-explorer-connections';
 import './layouts/user-dropdown';
+import './settings/privacy';
 
 // Import component enhancements
 import './components/responsive-button-groups';

@@ -16,9 +16,9 @@
                class="list-group-item list-group-item-action {{ $active === 'notifications' ? 'active' : '' }}">
                 <i class="bi bi-bell me-2"></i>Notifications
             </a>
-            <a href="{{ route('settings.spans') }}" 
-               class="list-group-item list-group-item-action {{ $active === 'spans' ? 'active' : '' }}">
-                <i class="bi bi-diagram-3 me-2"></i>Privacy
+            <a href="{{ route('settings.privacy') }}" 
+               class="list-group-item list-group-item-action {{ $active === 'privacy' ? 'active' : '' }}">
+                <i class="bi bi-shield-lock me-2"></i>Privacy
             </a>
             <a href="{{ route('settings.groups') }}" 
                class="list-group-item list-group-item-action {{ $active === 'groups' ? 'active' : '' }}">

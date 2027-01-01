@@ -563,6 +563,8 @@ function applyAccessLevelAppearance(button, level) {
     const label = level.charAt(0).toUpperCase() + level.slice(1);
     const iconName = level === 'public' ? 'globe' : (level === 'private' ? 'lock' : 'people');
     const isBadge = button.classList.contains('badge');
+    const iconOnly = button.getAttribute('data-icon-only') === 'true' || button.classList.contains('privacy-icon-button');
+    const accessTitle = `Access: ${label}`;
 
     if (isBadge) {
         button.classList.remove('bg-primary', 'bg-danger', 'bg-warning', 'bg-info', 'bg-success', 'bg-secondary');
@@ -575,7 +577,13 @@ function applyAccessLevelAppearance(button, level) {
         } else {
             button.classList.add('bg-secondary');
         }
-        button.textContent = label;
+        if (iconOnly) {
+            button.innerHTML = `<i class="bi bi-${iconName}"></i>`;
+            button.setAttribute('title', accessTitle);
+            button.setAttribute('aria-label', accessTitle);
+        } else {
+            button.textContent = label;
+        }
         return;
     }
 
@@ -589,8 +597,14 @@ function applyAccessLevelAppearance(button, level) {
     } else {
         button.classList.add('btn-secondary');
     }
-    button.innerHTML = `<i class="bi bi-${iconName} me-1"></i>${label}`;
-    button.setAttribute('title', `Access: ${label}`);
+    if (iconOnly) {
+        button.innerHTML = `<i class="bi bi-${iconName}"></i>`;
+        button.setAttribute('title', accessTitle);
+        button.setAttribute('aria-label', accessTitle);
+    } else {
+        button.innerHTML = `<i class="bi bi-${iconName} me-1"></i>${label}`;
+        button.setAttribute('title', accessTitle);
+    }
 }
 
 // Update access level via modal
@@ -830,7 +844,15 @@ window.updateGroupPermissions = function() {
             
             // Update button text and tooltip
             const groupCount = selectedGroups.length;
-            button.textContent = `👥 ${groupCount} ${groupCount === 1 ? 'group' : 'groups'}`;
+            const groupsLabel = `${groupCount} ${groupCount === 1 ? 'group' : 'groups'}`;
+            const iconOnly = button.getAttribute('data-icon-only') === 'true' || button.classList.contains('privacy-icon-button');
+            if (iconOnly) {
+                button.innerHTML = '<i class="bi bi-people"></i>';
+                button.setAttribute('title', groupsLabel);
+                button.setAttribute('aria-label', groupsLabel);
+            } else {
+                button.textContent = `👥 ${groupsLabel}`;
+            }
             
             // Update tooltip with group names
             const groupNames = Array.from(checkboxes)
@@ -848,6 +870,12 @@ window.updateGroupPermissions = function() {
             // Close modal
             const modal = bootstrap.Modal.getInstance(document.getElementById('groupPermissionsModal'));
             modal.hide();
+
+            if (document.getElementById('settings-privacy')) {
+                setTimeout(() => {
+                    location.reload();
+                }, 300);
+            }
         } else {
             alert('Failed to update group permissions: ' + (data.message || 'Unknown error'));
         }

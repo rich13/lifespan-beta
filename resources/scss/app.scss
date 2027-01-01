@@ -230,6 +230,13 @@ $lifespan-colors: (
       box-shadow: 0 0 0 0.2rem color.scale($bg-color, $alpha: -50%) !important;
     }
   }
+
+  .btn-check:checked + .btn-outline-#{$name},
+  .btn-check:active + .btn-outline-#{$name} {
+    background-color: $bg-color !important;
+    border-color: $bg-color !important;
+    color: $text-color !important;
+  }
   
   .btn-outline-#{$name} {
     background-color: transparent !important;
@@ -2951,3 +2958,191 @@ $admin-tool-groups: (
   background: rgba(0, 0, 0, 0.5);
   z-index: 9999;
 }
+
+.privacy-empty-icon {
+  font-size: 3rem;
+}
+
+.privacy-search {
+  width: 14rem;
+}
+
+.privacy-span-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.privacy-span-card .card-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1 1 auto;
+}
+
+.privacy-span-card-title {
+  overflow-wrap: anywhere;
+}
+
+.privacy-span-card-heading {
+  min-width: 0;
+}
+
+.privacy-span-card-heading-text {
+  min-width: 0;
+}
+
+.privacy-span-card-thumb {
+  width: 2.5rem;
+  height: 2.5rem;
+  object-fit: cover;
+  border-radius: 0.25rem;
+  flex-shrink: 0;
+}
+
+.privacy-icon-button {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.privacy-visibility-info {
+  width: 1.75rem;
+  height: 1.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #6c757d;
+  cursor: help;
+}
+
+.privacy-visibility-tooltip .tooltip-inner {
+  max-width: 18rem;
+  text-align: left;
+}
+
+#settings-privacy {
+  position: relative;
+}
+
+.privacy-access-popover {
+  position: fixed;
+  z-index: 1080;
+  min-width: 13rem;
+  max-width: 18rem;
+  padding: 0.5rem;
+  background: #fff;
+  border: 1px solid #dee2e6;
+  border-radius: 0.375rem;
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+}
+
+.privacy-access-popover-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  text-align: left;
+}
+
+.privacy-access-popover-option:hover,
+.privacy-access-popover-option:focus {
+  background: #f8f9fa;
+}
+
+.privacy-access-popover-option.is-current {
+  background: #e9ecef;
+}
+
+.privacy-access-popover-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.privacy-access-popover-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.2rem 0.35rem;
+}
+
+.privacy-icon-button.privacy-access-overruled {
+  background-color: #6c757d !important;
+  border-color: #6c757d !important;
+  color: #fff !important;
+}
+
+.privacy-span-card-hidden {
+  --bs-card-bg: #fff5f5;
+  border-color: #f1aeb5;
+  background-color: #fff5f5;
+}
+
+.privacy-span-card-visible {
+  --bs-card-bg: #eaf7ef;
+  border-color: #a3cfbb;
+  background-color: #eaf7ef;
+}
+
+.privacy-connection-hidden {
+  border-color: #f1aeb5;
+  background-color: #f8d7da;
+}
+
+.privacy-connection-visible {
+  border-color: #a3cfbb;
+  background-color: #d1e7dd;
+}
+
+.privacy-group-rows-shared {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+.privacy-shared-subject {
+  display: flex;
+  flex: 0 0 33.333%;
+  max-width: 33.333%;
+}
+
+.privacy-shared-subject .privacy-span-card {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+.privacy-shared-subject .privacy-span-card .card-body {
+  justify-content: flex-start;
+}
+
+.privacy-group-connections {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.privacy-group-rows-shared .privacy-group-connections {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@media (max-width: 767.98px) {
+  .privacy-group-rows-shared {
+    flex-direction: column;
+  }
+
+  .privacy-shared-subject {
+    flex-basis: auto;
+    max-width: none;
+  }
+}
+

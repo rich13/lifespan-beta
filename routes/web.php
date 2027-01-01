@@ -1271,7 +1271,11 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
             Route::get('/import', [\App\Http\Controllers\SettingsController::class, 'import'])->name('import');
             Route::get('/notifications', [\App\Http\Controllers\SettingsController::class, 'notifications'])->name('notifications');
             Route::get('/groups', [\App\Http\Controllers\SettingsController::class, 'groups'])->name('groups');
-            Route::get('/spans', [\App\Http\Controllers\SettingsController::class, 'spans'])->name('spans');
+            Route::get('/privacy', [\App\Http\Controllers\SettingsController::class, 'privacy'])->name('privacy');
+            Route::put('/privacy/spans/{span}/access-level', [\App\Http\Controllers\SettingsController::class, 'updatePrivacyAccess'])->name('privacy.access.update');
+            Route::get('/privacy/spans/{span}/group-permissions', [\App\Http\Controllers\SettingsController::class, 'privacyGroupPermissions'])->name('privacy.groups');
+            Route::put('/privacy/spans/{span}/group-permissions', [\App\Http\Controllers\SettingsController::class, 'updatePrivacyGroupPermissions'])->name('privacy.groups.update');
+            Route::redirect('/spans', '/settings/privacy', 301);
             Route::get('/account', [\App\Http\Controllers\SettingsController::class, 'account'])->name('account');
             Route::patch('/account/profile', [\App\Http\Controllers\SettingsController::class, 'updateProfile'])->name('account.profile.update');
             Route::put('/account/password', [\App\Http\Controllers\SettingsController::class, 'updatePassword'])->name('account.password.update');
