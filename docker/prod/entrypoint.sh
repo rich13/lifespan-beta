@@ -119,6 +119,24 @@ generate_app_key() {
     return 0
 }
 
+# Laravel file cache writes to storage/framework/cache/data. Artisan runs as
+# root during deploy and can recreate that directory as root:root 755, which
+# PHP-FPM (www-data) cannot write to. Call this before and after Artisan.
+prepare_storage_directories() {
+    mkdir -p storage/framework/cache/data
+    mkdir -p storage/framework/sessions
+    mkdir -p storage/framework/views
+    mkdir -p storage/logs
+    mkdir -p storage/app/imports
+    mkdir -p storage/app/public
+    mkdir -p bootstrap/cache
+    touch storage/logs/laravel.log
+    chmod -R 775 storage bootstrap/cache
+    chown -R www-data:www-data storage bootstrap/cache
+    chmod 664 storage/logs/laravel.log
+    chown www-data:www-data storage/logs/laravel.log
+}
+
 # Maintenance mode: serve static page only, no app startup
 if [ "${MAINTENANCE_MODE}" = "true" ] || [ "${MAINTENANCE_MODE}" = "1" ]; then
     log "MAINTENANCE_MODE enabled – serving static holding page only"
@@ -184,12 +202,7 @@ log "PGPASSWORD: ${PGPASSWORD:+is set}"
 
 # Create required directories with proper permissions
 log "Setting up required directories"
-mkdir -p storage/framework/{sessions,views,cache}
-mkdir -p storage/logs
-mkdir -p storage/app/imports
-touch storage/logs/laravel.log
-chmod -R 775 storage bootstrap/cache
-chown -R www-data:www-data storage bootstrap/cache
+prepare_storage_directories
 
 # Ensure log file exists and has correct permissions
 log "Setting up log files"
@@ -302,6 +315,11 @@ php artisan config:clear
 php artisan cache:clear
 php artisan view:clear
 php artisan route:clear
+
+# Artisan ran as root and may have created cache/data as root. Restore
+# www-data ownership so PHP-FPM can write the file cache.
+log "Restoring storage directory ownership for PHP-FPM"
+prepare_storage_directories
 
 # Start supervisor
 log "Starting supervisor"

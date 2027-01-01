@@ -73,7 +73,9 @@ RUN composer install --no-dev --optimize-autoloader --no-scripts
 
 # Create required directories with proper permissions
 RUN mkdir -p /var/www/storage/logs \
-    /var/www/storage/framework/{sessions,views,cache} \
+    /var/www/storage/framework/cache/data \
+    /var/www/storage/framework/sessions \
+    /var/www/storage/framework/views \
     /var/www/storage/app/public \
     /var/www/storage/app/imports \
     /var/www/bootstrap/cache \

@@ -127,6 +127,7 @@ fi
 # Create storage directories and set permissions
 log "Setting up storage directories..."
 mkdir -p /var/www/storage/logs
+mkdir -p /var/www/storage/framework/cache/data
 mkdir -p /var/www/storage/framework/{sessions,views,cache}
 
 # Clean up old log files (keep last 14 days)
@@ -186,6 +187,12 @@ php artisan config:clear
 php artisan cache:clear
 php artisan view:clear
 php artisan route:clear
+
+# Artisan ran as root and may have created cache/data as root. Restore
+# www-data ownership so PHP-FPM can write the file cache.
+mkdir -p /var/www/storage/framework/cache/data
+chown -R www-data:www-data /var/www/storage /var/www/bootstrap/cache
+chmod -R 775 /var/www/storage /var/www/bootstrap/cache
 
 # Start Vite in the background
 log "Starting Vite..."
