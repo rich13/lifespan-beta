@@ -7,14 +7,12 @@ use App\Models\User;
 use App\Models\Span;
 use App\Models\Connection;
 use App\Services\LinkedInImportService;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 
 class LinkedInImportTest extends TestCase
 {
-    use RefreshDatabase;
 
     protected User $user;
     protected LinkedInImportService $linkedInService;

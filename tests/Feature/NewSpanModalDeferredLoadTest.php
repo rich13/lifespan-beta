@@ -4,13 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Span;
 use App\Services\SpanTypeCatalogue;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 class NewSpanModalDeferredLoadTest extends TestCase
 {
-    use RefreshDatabase;
 
     private function makePublicPerson(): Span
     {

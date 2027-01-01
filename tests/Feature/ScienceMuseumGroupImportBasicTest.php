@@ -4,12 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Tests\TestCase;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 
 class ScienceMuseumGroupImportBasicTest extends TestCase
 {
-    use RefreshDatabase;
 
     protected function setUp(): void
     {

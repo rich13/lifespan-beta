@@ -91,7 +91,11 @@ trait PostgresRefreshDatabase
      */
     protected function snapshotReferenceTablesIfNeeded(): void
     {
-        if (RefreshDatabaseState::$referenceSnapshotReady) {
+        $snapshotReady = RefreshDatabaseState::$referenceSnapshotReady
+            && \Schema::hasTable('connection_types_test_snapshot')
+            && \Schema::hasTable('span_types_test_snapshot');
+
+        if ($snapshotReady) {
             return;
         }
 

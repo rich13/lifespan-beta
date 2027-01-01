@@ -4,12 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Span;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class GuestSpanAtDateAccessTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_guest_can_view_public_span_at_date(): void
     {

@@ -5,12 +5,10 @@ namespace Tests\Feature\Admin;
 use App\Models\Span;
 use App\Models\Connection;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class BatchPublicFigureConnectionsTest extends TestCase
 {
-    use RefreshDatabase;
 
     protected function setUp(): void
     {

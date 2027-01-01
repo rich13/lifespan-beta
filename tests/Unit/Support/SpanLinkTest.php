@@ -6,13 +6,10 @@ namespace Tests\Unit\Support;
 
 use App\Models\Span;
 use App\Support\SpanLink;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class SpanLinkTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_placeholder_links_use_the_placeholder_class(): void
     {
         $span = Span::factory()->create([

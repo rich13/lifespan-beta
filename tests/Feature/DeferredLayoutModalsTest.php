@@ -3,12 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\Span;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class DeferredLayoutModalsTest extends TestCase
 {
-    use RefreshDatabase;
 
     private function makePublicPerson(): Span
     {

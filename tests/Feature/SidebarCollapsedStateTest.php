@@ -3,12 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class SidebarCollapsedStateTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_sidebar_renders_expanded_when_cookie_is_absent(): void
     {

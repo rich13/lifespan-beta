@@ -7,12 +7,10 @@ use App\Models\User;
 use App\Models\Span;
 use App\Models\SpanType;
 use App\Models\ConnectionType;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\WithFaker;
 
 class WikimediaCommonsImportTest extends TestCase
 {
-    use RefreshDatabase;
 
     protected User $adminUser;
 

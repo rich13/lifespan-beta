@@ -5,13 +5,12 @@ namespace Tests\Feature;
 use App\Models\Connection;
 use App\Models\Span;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Tests\TestHelpers;
 
 class PlaqueFeaturedSubjectCardTest extends TestCase
 {
-    use RefreshDatabase, TestHelpers;
+    use TestHelpers;
 
     public function test_plaque_show_page_renders_card_for_featured_event(): void
     {

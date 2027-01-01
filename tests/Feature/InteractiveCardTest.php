@@ -6,11 +6,9 @@ use App\Models\Span;
 use App\Models\Connection;
 use App\Models\User;
 use Tests\TestCase;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 
 class InteractiveCardTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_basic_connection_rendering(): void
     {

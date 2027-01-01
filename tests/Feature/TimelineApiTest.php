@@ -5,12 +5,10 @@ namespace Tests\Feature;
 use App\Models\Connection;
 use App\Models\Span;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class TimelineApiTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_timeline_api_returns_target_metadata_for_connections()
     {

@@ -8,11 +8,9 @@ use App\Models\Connection;
 use App\Models\ConnectionType;
 use App\Models\SpanType;
 use App\Services\PersonRelationshipService;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 
 class MusicianDiscographyTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_person_with_musician_role_is_detected_correctly()
     {

@@ -4,12 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Connection;
 use App\Models\Span;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class DesertIslandDiscsExploreTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_explore_page_lists_castaways_in_a_column_layout(): void
     {

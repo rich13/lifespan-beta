@@ -6,13 +6,12 @@ use App\Models\Connection;
 use App\Models\Span;
 use App\Models\User;
 use App\Services\PlaqueVirtualPlaqueService;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Tests\TestHelpers;
 
 class ExplorePlaqueVirtualPlaqueTest extends TestCase
 {
-    use RefreshDatabase, TestHelpers;
+    use TestHelpers;
 
     private User $admin;
 

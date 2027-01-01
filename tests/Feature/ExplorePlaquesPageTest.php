@@ -4,13 +4,12 @@ namespace Tests\Feature;
 
 use App\Models\Connection;
 use App\Models\Span;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Tests\TestHelpers;
 
 class ExplorePlaquesPageTest extends TestCase
 {
-    use RefreshDatabase, TestHelpers;
+    use TestHelpers;
 
     public function test_explore_plaques_page_does_not_embed_plaque_records(): void
     {

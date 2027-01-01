@@ -6,12 +6,10 @@ use App\Models\Connection;
 use App\Models\ConnectionType;
 use App\Models\Span;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class PlaquesAppLayoutTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_plaques_index_uses_app_layout_for_guests(): void
     {

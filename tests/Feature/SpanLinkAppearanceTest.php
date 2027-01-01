@@ -4,12 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Connection;
 use App\Models\Span;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class SpanLinkAppearanceTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_education_link_colour_follows_the_connection_span_in_the_href(): void
     {

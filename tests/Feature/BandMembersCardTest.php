@@ -4,12 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Connection;
 use App\Models\Span;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class BandMembersCardTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_band_show_page_lists_members_in_membership_start_order(): void
     {

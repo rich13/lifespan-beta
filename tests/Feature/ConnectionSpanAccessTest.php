@@ -5,13 +5,12 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Models\Span;
 use App\Models\Connection;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Tests\TestHelpers;
 
 class ConnectionSpanAccessTest extends TestCase
 {
-    use RefreshDatabase, TestHelpers;
+    use TestHelpers;
 
     public function test_user_can_access_connection_span_if_they_own_parent_and_child(): void
     {

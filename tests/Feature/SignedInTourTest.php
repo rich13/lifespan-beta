@@ -3,12 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class SignedInTourTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_guest_homepage_does_not_offer_the_tour(): void
     {

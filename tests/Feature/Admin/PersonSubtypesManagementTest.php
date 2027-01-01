@@ -5,11 +5,9 @@ namespace Tests\Feature\Admin;
 use App\Models\Span;
 use App\Models\User;
 use Tests\TestCase;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 
 class PersonSubtypesManagementTest extends TestCase
 {
-    use RefreshDatabase;
 
     protected User $admin;
 

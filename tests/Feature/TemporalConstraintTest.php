@@ -4,13 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Span;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class TemporalConstraintTest extends TestCase
 {
-    use RefreshDatabase;
 
     protected User $user;
 

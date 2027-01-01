@@ -7,11 +7,9 @@ use App\Models\Span;
 use App\Models\Connection;
 use App\Models\ConnectionType;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 
 class MusicianDiscographyViewTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_musician_discography_card_appears_on_person_with_musician_role()
     {

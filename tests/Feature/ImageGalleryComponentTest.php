@@ -7,12 +7,10 @@ use App\Models\Connection;
 use App\Models\ConnectionType;
 use App\Models\User;
 use Tests\TestCase;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 
 class ImageGalleryComponentTest extends TestCase
 {
-    use RefreshDatabase;
 
     protected function setUp(): void
     {

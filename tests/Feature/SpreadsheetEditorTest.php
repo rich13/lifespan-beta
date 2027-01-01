@@ -8,12 +8,11 @@ use App\Models\SpanType;
 use App\Models\ConnectionType;
 use App\Models\User;
 use App\Models\Connection;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\WithFaker;
 
 class SpreadsheetEditorTest extends TestCase
 {
-    use RefreshDatabase, WithFaker;
+    use WithFaker;
 
     protected $user;
     protected $span;

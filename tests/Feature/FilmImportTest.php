@@ -8,13 +8,11 @@ use App\Models\Span;
 use App\Models\Connection;
 use App\Models\SpanType;
 use App\Models\ConnectionType;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class FilmImportTest extends TestCase
 {
-    use RefreshDatabase;
 
     protected User $adminUser;
 

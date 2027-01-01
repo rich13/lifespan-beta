@@ -4,12 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Connection;
 use App\Models\Span;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class FilmPeopleCardTest extends TestCase
 {
-    use RefreshDatabase;
 
     public function test_film_show_page_lists_featured_people_in_the_order_they_were_added(): void
     {

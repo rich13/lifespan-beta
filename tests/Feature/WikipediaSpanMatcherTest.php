@@ -6,12 +6,11 @@ use Tests\TestCase;
 use App\Models\Span;
 use App\Models\User;
 use App\Services\WikipediaSpanMatcherService;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestHelpers;
 
 class WikipediaSpanMatcherTest extends TestCase
 {
-    use RefreshDatabase, TestHelpers;
+    use TestHelpers;
 
     protected function setUp(): void
     {
