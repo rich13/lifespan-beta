@@ -1815,11 +1815,8 @@ class Span extends Model
         // Regular users can see connections to spans they have permission to view
         return $query->whereHas('child', function ($q) use ($user) {
             $q->where(function ($subQ) use ($user) {
-                // Public spans
                 $subQ->where('access_level', 'public')
-                    // Owner's spans
                     ->orWhere('owner_id', $user->id)
-                    // Spans with explicit user permissions
                     ->orWhere(function ($sharedQuery) use ($user) {
                         $sharedQuery->grantedToViewer($user);
                     });
@@ -1851,11 +1848,8 @@ class Span extends Model
         // Regular users can see connections from spans they have permission to view
         return $query->whereHas('parent', function ($q) use ($user) {
             $q->where(function ($subQ) use ($user) {
-                // Public spans
                 $subQ->where('access_level', 'public')
-                    // Owner's spans
                     ->orWhere('owner_id', $user->id)
-                    // Spans with explicit user permissions
                     ->orWhere(function ($sharedQuery) use ($user) {
                         $sharedQuery->grantedToViewer($user);
                     });
