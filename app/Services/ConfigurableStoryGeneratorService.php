@@ -1171,7 +1171,10 @@ class ConfigurableStoryGeneratorService
             'getWorkOrganisations' => $this->getWorkOrganisations($span),
             'getMostRecentJobOrganisation' => $this->getMostRecentJobOrganisation($span),
             'getRelationshipCount' => $this->getRelationships($span)->count(),
+            'getPastRelationshipCount' => $this->getPastRelationships($span)->count(),
             'getFirstRelationshipPartner' => ($firstRel = $this->getRelationships($span)->first()) ? $this->makeSpanLink($firstRel['person'], $firstRel['person_span'] ?? null) : null,
+            'getFirstPastRelationshipPartner' => ($firstPastRel = $this->getPastRelationships($span)->first()) ? $this->makeSpanLink($firstPastRel['person'], $firstPastRel['person_span'] ?? null) : null,
+            'getPastRelationshipPartnerNames' => $this->getPastRelationshipPartnerNames($span),
             'getCurrentRelationshipPartner' => ($currentRel = $this->getCurrentRelationshipData($span, 'person')) ? $this->makeSpanLink($currentRel['name'] ?? $currentRel, $currentRel['span'] ?? null) : null,
             'getLongestRelationshipPartner' => ($longestRel = $this->getLongestRelationshipData($span, 'person')) ? $this->makeSpanLink($longestRel['name'] ?? $longestRel, $longestRel['span'] ?? null) : null,
             'getLongestRelationshipDuration' => ($longestRel = $this->getLongestRelationshipData($span, 'person')) ? ($longestRel['duration'] ?? null) : null,
@@ -1933,22 +1936,18 @@ class ConfigurableStoryGeneratorService
 
     protected function getRelationships(Span $person): Collection
     {
-        $connections = $this->precomputedForStory
-            ? $this->precomputedForStory->getParentByType('relationship')
-                ->filter(fn ($c) => $c->child && $c->child->type_id === 'person')
-            : $person->connectionsAsSubjectWithAccess($this->currentUser)
-                ->where('type_id', 'relationship')
-                ->whereHas('child', function ($query) {
-                    $query->where('type_id', 'person');
-                })
-                ->with(['child', 'connectionSpan'])
-                ->get();
+        return $this->relationshipConnections($person)
+            ->map(function ($connection) use ($person) {
+                $partner = $this->relationshipPartner($connection, $person);
+                if (! $partner) {
+                    return null;
+                }
 
-        return $connections->map(function ($connection) {
                 $connectionSpan = $connection->connectionSpan;
+
                 return [
-                    'person' => $connection->child->name,
-                    'person_span' => $connection->child,
+                    'person' => $partner->name,
+                    'person_span' => $partner,
                     'start_date' => $connectionSpan?->formatted_start_date,
                     'end_date' => $connectionSpan?->formatted_end_date,
                     'start_year' => $connectionSpan?->start_year,
@@ -1960,7 +1959,93 @@ class ConfigurableStoryGeneratorService
                     'end_day' => $connectionSpan?->end_day,
                     'end_precision' => $connectionSpan?->end_precision,
                 ];
-            });
+            })
+            ->filter()
+            ->values();
+    }
+
+    /**
+     * Past relationships for the story sentence, excluding the current partner
+     * so that person is not named twice. Ordered by start date.
+     */
+    protected function getPastRelationships(Span $person): Collection
+    {
+        $relationships = $this->getRelationships($person);
+        $current = $this->getCurrentRelationshipData($person, 'person');
+        $currentId = $current['span']->id ?? null;
+
+        $past = $currentId
+            ? $relationships->filter(fn ($rel) => ($rel['person_span']->id ?? null) !== $currentId)
+            : $relationships;
+
+        return $past->sortBy(function ($rel) {
+            return sprintf(
+                '%08d-%02d-%02d',
+                $rel['start_year'] ?? PHP_INT_MAX,
+                $rel['start_month'] ?? 0,
+                $rel['start_day'] ?? 0
+            );
+        })->values();
+    }
+
+    protected function getPastRelationshipPartnerNames(Span $person): string
+    {
+        $links = $this->getPastRelationships($person)->map(function ($rel) {
+            return $this->makeSpanLink($rel['person'], $rel['person_span'] ?? null);
+        })->toArray();
+
+        return $this->formatList($links);
+    }
+
+    /**
+     * Relationship connections are symmetrical: this person may be stored as
+     * either the subject or the object. Count both directions as the same.
+     */
+    protected function relationshipConnections(Span $person): Collection
+    {
+        if ($this->precomputedForStory) {
+            $asSubject = $this->precomputedForStory->getParentByType('relationship')
+                ->filter(fn ($connection) => $connection->child && $connection->child->type_id === 'person');
+            $asObject = $this->precomputedForStory->getChildByType('relationship')
+                ->filter(fn ($connection) => $connection->parent && $connection->parent->type_id === 'person');
+        } else {
+            $asSubject = $person->connectionsAsSubjectWithAccess($this->currentUser)
+                ->where('type_id', 'relationship')
+                ->whereHas('child', function ($query) {
+                    $query->where('type_id', 'person');
+                })
+                ->with(['child', 'parent', 'connectionSpan'])
+                ->get();
+            $asObject = $person->connectionsAsObjectWithAccess($this->currentUser)
+                ->where('type_id', 'relationship')
+                ->whereHas('parent', function ($query) {
+                    $query->where('type_id', 'person');
+                })
+                ->with(['child', 'parent', 'connectionSpan'])
+                ->get();
+        }
+
+        return $asSubject->concat($asObject)
+            ->unique(function ($connection) {
+                $ids = [$connection->parent_id, $connection->child_id];
+                sort($ids);
+
+                return implode(':', $ids);
+            })
+            ->values();
+    }
+
+    protected function relationshipPartner(Connection $connection, Span $person): ?Span
+    {
+        $partner = $connection->parent_id === $person->id
+            ? $connection->child
+            : $connection->parent;
+
+        if (! $partner || $partner->type_id !== 'person' || $partner->id === $person->id) {
+            return null;
+        }
+
+        return $partner;
     }
 
     protected function getCurrentRelationshipData(Span $person, string $field): ?array
