@@ -289,6 +289,13 @@ else
     fi
 fi
 
+# Create empty Echo collections and store moments for anyone not rebuilt yet.
+# Later deploys leave existing moment rows and collection contents alone.
+log "Preparing Echo moments"
+if ! php artisan echoes:prepare-deploy; then
+    error_log "Echo deploy preparation failed"
+fi
+
 # Clear cache
 log "Clearing cache"
 php artisan config:clear

@@ -166,6 +166,13 @@ if ! php artisan migrate --force; then
     exit 1
 fi
 
+# Create empty Echo collections and store moments for anyone not rebuilt yet.
+log "Preparing Echo moments..."
+if ! php artisan echoes:prepare-deploy; then
+    log "Error: Echo deploy preparation failed"
+    exit 1
+fi
+
 # Run seeders with increased memory limit
 log "Running seeders..."
 if ! php -d memory_limit=512M artisan db:seed --force; then
