@@ -126,6 +126,80 @@ class WikimediaService
     }
 
     /**
+     * Fetch several Wikidata entities, using the same cache as a single lookup.
+     *
+     * @param  list<string>  $entityIds
+     * @return array<string, array<string, mixed>>
+     */
+    public function getWikidataEntities(array $entityIds): array
+    {
+        $entities = [];
+        $missing = [];
+
+        foreach (array_values(array_unique(array_filter($entityIds))) as $entityId) {
+            if (!is_string($entityId) || $entityId === '') {
+                continue;
+            }
+
+            $cacheKey = 'wikidata_entity:' . $entityId;
+            $cached = Cache::get($cacheKey);
+            if (is_array($cached) && !empty($cached['labels'])) {
+                $entities[$entityId] = $cached;
+                continue;
+            }
+
+            if ($cached !== null) {
+                Cache::forget($cacheKey);
+            }
+
+            $missing[] = $entityId;
+        }
+
+        foreach (array_chunk($missing, 50) as $batch) {
+            try {
+                $response = Http::withHeaders([
+                    'User-Agent' => config('app.user_agent'),
+                ])->timeout(10)->get($this->wikidataUrl, [
+                    'action' => 'wbgetentities',
+                    'format' => 'json',
+                    'ids' => implode('|', $batch),
+                    'languages' => 'en',
+                    'languagefallback' => 1,
+                    'props' => 'descriptions|labels|claims|sitelinks',
+                ]);
+            } catch (\Exception $e) {
+                Log::error('Wikidata entity batch fetch failed', [
+                    'entity_ids' => $batch,
+                    'error' => $e->getMessage(),
+                ]);
+                continue;
+            }
+
+            if (!$response->successful()) {
+                Log::warning('Wikidata entity batch fetch failed with status', [
+                    'entity_ids' => $batch,
+                    'status' => $response->status(),
+                ]);
+                continue;
+            }
+
+            foreach ($response->json('entities') ?? [] as $entityId => $entity) {
+                if (!is_string($entityId) || !is_array($entity)) {
+                    continue;
+                }
+
+                $entity['id'] = $entityId;
+                if (!empty($entity['labels'])) {
+                    Cache::put('wikidata_entity:' . $entityId, $entity, self::CACHE_TTL_WIKIDATA_ENTITY);
+                }
+                $entities[$entityId] = $entity;
+            }
+        }
+
+        return $entities;
+    }
+
+    /**
      * Get Wikidata entity ID from Wikipedia page title
      */
     public function getWikidataEntityIdFromWikipediaTitle(string $pageTitle): ?string

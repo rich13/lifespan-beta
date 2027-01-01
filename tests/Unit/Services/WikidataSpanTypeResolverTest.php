@@ -32,6 +32,15 @@ class WikidataSpanTypeResolverTest extends TestCase
         $this->assertNull($resolved['subtype']);
     }
 
+    public function test_a_music_track_with_vocals_is_a_track(): void
+    {
+        $resolved = $this->resolver()->resolve($this->entity(['Q55850593']));
+
+        $this->assertSame('matched', $resolved['status']);
+        $this->assertSame('thing', $resolved['type_id']);
+        $this->assertSame('track', $resolved['subtype']);
+    }
+
     public function test_a_subclass_of_musical_group_is_a_band(): void
     {
         Http::fake(function ($request) {

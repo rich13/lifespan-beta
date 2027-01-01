@@ -23,6 +23,8 @@ class WikidataSpanTypeResolver
         'Q482994' => ['type_id' => 'thing', 'subtype' => 'album'],
         'Q7366' => ['type_id' => 'thing', 'subtype' => 'track'],
         'Q134556' => ['type_id' => 'thing', 'subtype' => 'track'],
+        'Q7302866' => ['type_id' => 'thing', 'subtype' => 'track'],
+        'Q55850593' => ['type_id' => 'thing', 'subtype' => 'track'],
     ];
 
     /** @var list<string> */
