@@ -1,20 +1,28 @@
-@props(['items'])
+@props(['items' => []])
+
+@php
+    $hasTrailingSlot = trim($slot) !== '';
+@endphp
 
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb mb-0">
         @foreach($items as $index => $item)
             @php
-                $isLast = $index === count($items) - 1;
+                $isLast = ! $hasTrailingSlot && $index === count($items) - 1;
                 $linkLastItem = $isLast && !empty($item['link']) && isset($item['url']);
+                $itemClass = 'breadcrumb-item';
+                if (! empty($item['class'])) {
+                    $itemClass .= ' '.$item['class'];
+                }
             @endphp
             @if($isLast && !$linkLastItem)
                 {{-- Last item (current page) --}}
-                <li class="breadcrumb-item active" aria-current="page">
+                <li class="{{ $itemClass }} active" aria-current="page">
                     {{ $item['text'] }}
                 </li>
             @else
                 {{-- Navigation items --}}
-                <li class="breadcrumb-item">
+                <li class="{{ $itemClass }}">
                     @if(isset($item['url']))
                         @php
                             $breadcrumbClass = 'text-decoration-none';
@@ -33,5 +41,10 @@
                 </li>
             @endif
         @endforeach
+        @if($hasTrailingSlot)
+            <li class="breadcrumb-item active" aria-current="page">
+                {{ $slot }}
+            </li>
+        @endif
     </ol>
 </nav> 

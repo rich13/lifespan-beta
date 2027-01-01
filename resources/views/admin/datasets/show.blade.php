@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    {{ $dataset->name }}
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Datasets', 'url' => route('admin.datasets.index')],
+        ['text' => $dataset->name],
+    ]" />
 @endsection
 
 @section('page_tools')

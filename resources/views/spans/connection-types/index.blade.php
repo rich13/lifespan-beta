@@ -2,18 +2,18 @@
 
 @section('title', "Connection Types for {$span->name}")
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Spans', 'url' => route('spans.index')],
+        ['text' => $span->getDisplayTitle(), 'url' => route('spans.show', $span), 'span' => $span],
+        ['text' => 'Connection Types'],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container">
     <div class="row">
         <div class="col-12">
-            <nav aria-label="breadcrumb">
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="{{ route('spans.index') }}">Spans</a></li>
-                    <li class="breadcrumb-item"><x-span-link :span="$span" /></li
-                    <li class="breadcrumb-item active" aria-current="page">Connection Types</li>
-                </ol>
-            </nav>
-
             <div class="d-flex justify-content-between align-items-center mb-4">
                 <h1>Connection Types for {{ $span->name }}</h1>
                 <a href="{{ route('spans.show', $span) }}" class="btn btn-outline-secondary">

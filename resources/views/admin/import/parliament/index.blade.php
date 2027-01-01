@@ -2,6 +2,14 @@
 
 @section('title', 'UK Parliament Explorer')
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Import', 'url' => route('admin.import.index')],
+        ['text' => 'UK Parliament Explorer'],
+    ]" />
+@endsection
+
 @section('content')
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="h3 mb-0">

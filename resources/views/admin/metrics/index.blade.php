@@ -1,7 +1,10 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Span Completeness Metrics
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Metrics'],
+    ]" />
 @endsection
 
 @section('content')

@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Plaque Residence Connections
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Tools', 'url' => route('admin.tools.index')],
+        ['text' => 'Plaque Residence Connections'],
+    ]" />
 @endsection
 
 @section('content')

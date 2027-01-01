@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Import from Wikimedia Commons
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Import', 'url' => route('admin.import.index')],
+        ['text' => 'Import from Wikimedia Commons'],
+    ]" />
 @endsection
 
 @section('content')

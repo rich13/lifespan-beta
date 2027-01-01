@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Fix Connection Slugs
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Tools', 'url' => route('admin.tools.index')],
+        ['text' => 'Fix Connection Slugs'],
+    ]" />
 @endsection
 
 @section('content')

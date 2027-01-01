@@ -2,7 +2,8 @@
     'selectedTypes' => [],
     'permissionMode' => null,
     'visibility' => null,
-    'state' => null
+    'state' => null,
+    'asText' => false,
 ])
 
 @php
@@ -51,4 +52,8 @@
     }
 @endphp
 
-<h1 class="h4 mb-0">{{ $title }}</h1> 
+@if($asText)
+    {{ $title }}
+@else
+    <h1 class="h4 mb-0">{{ $title }}</h1>
+@endif 

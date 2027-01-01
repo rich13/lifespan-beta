@@ -2,6 +2,13 @@
 
 @section('title', 'Span Access Management')
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Span Access'],
+    ]" />
+@endsection
+
 @section('page_filters')
     <x-spans.filters 
         :route="route('admin.span-access.index')"

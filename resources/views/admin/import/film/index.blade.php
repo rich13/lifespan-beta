@@ -1,6 +1,12 @@
 @extends('layouts.app')
 
-@section('page_title', 'Import Films from Wikidata')
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Import', 'url' => route('admin.import.index')],
+        ['text' => 'Import Films from Wikidata'],
+    ]" />
+@endsection
 
 @section('content')
 <div class="container-fluid admin-film-import-page"

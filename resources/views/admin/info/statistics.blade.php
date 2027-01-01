@@ -1,7 +1,10 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Statistics
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Statistics'],
+    ]" />
 @endsection
 
 @section('content')

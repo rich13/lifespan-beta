@@ -2,16 +2,17 @@
 
 @section('title', 'OSM Place Import')
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'OSM Data'],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container-fluid px-3">
     <div class="row">
         <div class="col-12">
-            <nav aria-label="breadcrumb" class="mb-3">
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="{{ route('admin.dashboard') }}">Admin</a></li>
-                    <li class="breadcrumb-item active" aria-current="page">OSM Data</li>
-                </ol>
-            </nav>
 
             <div class="card mb-4">
                 <div class="card-header">

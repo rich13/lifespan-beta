@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Echolocation starter collection
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Tools', 'url' => route('admin.tools.index')],
+        ['text' => 'Echolocation starter collection'],
+    ]" />
 @endsection
 
 @section('content')

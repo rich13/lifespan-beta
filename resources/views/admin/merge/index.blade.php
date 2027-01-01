@@ -2,6 +2,13 @@
 
 @section('title', 'Span Merge Tool - Admin')
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Span Merge Tool'],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container-fluid">
     <div class="row">

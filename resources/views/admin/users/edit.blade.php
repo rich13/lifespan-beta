@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Edit User: {{ $user->name }}
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Users', 'url' => route('admin.users.index')],
+        ['text' => 'Edit User: '.$user->name],
+    ]" />
 @endsection
 
 @section('content')

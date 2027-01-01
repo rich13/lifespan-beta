@@ -1,12 +1,17 @@
 @extends('layouts.app')
 
 @section('page_title')
-    <x-spans.filter-title 
-        :selected-types="request('types') ? explode(',', request('types')) : []"
-        :permission-mode="request('permission_mode')"
-        :visibility="request('visibility')"
-        :state="request('state')"
-    />
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+    ]">
+        <x-spans.filter-title
+            as-text
+            :selected-types="request('types') ? explode(',', request('types')) : []"
+            :permission-mode="request('permission_mode')"
+            :visibility="request('visibility')"
+            :state="request('state')"
+        />
+    </x-breadcrumb>
 @endsection
 
 @section('page_filters')

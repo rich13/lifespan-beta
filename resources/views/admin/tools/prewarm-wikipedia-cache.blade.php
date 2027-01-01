@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Wikipedia Cache Prewarm
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Tools', 'url' => route('admin.tools.index')],
+        ['text' => 'Wikipedia Cache Prewarm'],
+    ]" />
 @endsection
 
 @section('content')

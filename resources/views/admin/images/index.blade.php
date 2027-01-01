@@ -1,7 +1,10 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Manage Images
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Images'],
+    ]" />
 @endsection
 
 @section('page_filters')

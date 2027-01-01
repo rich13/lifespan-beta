@@ -2,6 +2,14 @@
 
 @section('title', 'Import Desert Island Discs')
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Import', 'url' => route('admin.import.index')],
+        ['text' => 'Import Desert Island Discs'],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container-fluid">
     <div class="row">

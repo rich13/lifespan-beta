@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    {{ $connectionType->forward_predicate }}
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Connection Types', 'url' => route('admin.connection-types.index')],
+        ['text' => $connectionType->forward_predicate],
+    ]" />
 @endsection
 
 @section('content')

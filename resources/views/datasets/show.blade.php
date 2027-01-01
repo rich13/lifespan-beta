@@ -1,15 +1,11 @@
 @extends('layouts.app')
 
-@push('page_title_prefix')
-    <nav aria-label="breadcrumb" class="mb-0">
-        <ol class="breadcrumb flex-wrap mb-0 py-0 align-items-center">
-            <li class="breadcrumb-item"><a href="{{ route('datasets.index') }}">Datasets</a></li>
-            <li class="breadcrumb-item active fw-bold text-body text-truncate" style="max-width: min(55vw, 32rem);" aria-current="page">{{ $dataset->name }}</li>
-        </ol>
-    </nav>
-@endpush
-
-@section('page_title', $dataset->name)
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Datasets', 'url' => route('datasets.index')],
+        ['text' => $dataset->name, 'class' => 'breadcrumb-item--truncate'],
+    ]" />
+@endsection
 
 @section('content')
 <div class="py-4">

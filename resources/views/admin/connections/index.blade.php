@@ -1,7 +1,10 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Manage Connections
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Connections'],
+    ]" />
 @endsection
 
 @section('content')

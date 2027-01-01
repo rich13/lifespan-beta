@@ -2,6 +2,13 @@
 
 @section('title', 'Slack Notifications - Admin')
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Slack Notifications'],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container-fluid">
     <div class="row">

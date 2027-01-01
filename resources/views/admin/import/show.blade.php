@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Import: {{ $yaml['name'] ?? 'Unknown' }}
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Import', 'url' => route('admin.import.index')],
+        ['text' => 'Import: '.($yaml['name'] ?? 'Unknown')],
+    ]" />
 @endsection
 
 @section('content')

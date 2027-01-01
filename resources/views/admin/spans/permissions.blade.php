@@ -2,6 +2,14 @@
 
 @section('title', 'Permissions for ' . $span->name)
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Spans', 'url' => route('admin.spans.index')],
+        ['text' => 'Permissions for '.$span->name],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container-fluid">
     <div class="row">

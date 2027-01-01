@@ -1,7 +1,10 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Import Legacy YAML Files
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Import'],
+    ]" />
 @endsection
 
 @section('scripts')

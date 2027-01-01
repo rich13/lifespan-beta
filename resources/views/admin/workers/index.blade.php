@@ -1,17 +1,14 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Queue Workers
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Workers'],
+    ]" />
 @endsection
 
 @section('content')
 <div class="container py-4">
-    <nav aria-label="breadcrumb" class="mb-4">
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="{{ route('admin.dashboard') }}">Admin</a></li>
-            <li class="breadcrumb-item active" aria-current="page">Workers</li>
-        </ol>
-    </nav>
 
     <div class="card">
         <div class="card-header d-flex justify-content-between align-items-center">

@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Fix Private Individual Connections
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Tools', 'url' => route('admin.tools.index')],
+        ['text' => 'Fix Private Individual Connections'],
+    ]" />
 @endsection
 
 @section('content')

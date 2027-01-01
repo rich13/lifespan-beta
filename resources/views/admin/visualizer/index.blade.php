@@ -1,7 +1,10 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Network Visualizer
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Network Explorer'],
+    ]" />
 @endsection
 
 @section('scripts')

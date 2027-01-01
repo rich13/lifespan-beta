@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Convert HEIC photos
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Tools', 'url' => route('admin.tools.index')],
+        ['text' => 'Convert HEIC photos'],
+    ]" />
 @endsection
 
 @section('content')

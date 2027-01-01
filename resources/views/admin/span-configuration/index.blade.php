@@ -1,7 +1,10 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Span Configuration
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Span Configuration'],
+    ]" />
 @endsection
 
 @section('content')

@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Make Things Public - Admin Tools
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Tools', 'url' => route('admin.tools.index')],
+        ['text' => 'Make Things Public'],
+    ]" />
 @endsection
 
 @section('content')

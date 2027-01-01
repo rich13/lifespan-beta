@@ -1,7 +1,9 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Admin
+    <x-breadcrumb :items="[
+        ['text' => 'Admin'],
+    ]" />
 @endsection
 
 @section('content')

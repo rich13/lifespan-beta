@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Temporal Visualization
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Network Explorer', 'url' => route('admin.visualizer.index')],
+        ['text' => 'Temporal Visualization'],
+    ]" />
 @endsection
 
 @section('scripts')

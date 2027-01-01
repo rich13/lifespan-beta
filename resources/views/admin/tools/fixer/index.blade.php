@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Data Fixer Tool
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Tools', 'url' => route('admin.tools.index')],
+        ['text' => 'Data Fixer Tool'],
+    ]" />
 @endsection
 
 @push('styles')

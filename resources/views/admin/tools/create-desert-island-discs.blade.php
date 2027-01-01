@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Create Desert Island Discs Set
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Tools', 'url' => route('admin.tools.index')],
+        ['text' => 'Create Desert Island Discs Set'],
+    ]" />
 @endsection
 
 @section('content')

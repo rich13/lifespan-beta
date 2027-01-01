@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Manage Person Subtypes
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Spans', 'url' => route('admin.spans.index')],
+        ['text' => 'Manage Person Subtypes'],
+    ]" />
 @endsection
 
 @section('content')

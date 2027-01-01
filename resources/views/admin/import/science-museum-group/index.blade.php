@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Import from Science Museum Group
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Import', 'url' => route('admin.import.index')],
+        ['text' => 'Import from Science Museum Group'],
+    ]" />
 @endsection
 
 @section('content')

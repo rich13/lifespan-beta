@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Edit Connection Type
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Connection Types', 'url' => route('admin.connection-types.index')],
+        ['text' => 'Edit Connection Type'],
+    ]" />
 @endsection
 
 @section('content')

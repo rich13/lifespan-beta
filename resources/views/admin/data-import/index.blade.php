@@ -1,7 +1,10 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Data Import
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Data Import'],
+    ]" />
 @endsection
 
 @section('page_tools')

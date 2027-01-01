@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Family Connection Date Sync Tool
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Tools', 'url' => route('admin.tools.index')],
+        ['text' => 'Family Connection Date Sync Tool'],
+    ]" />
 @endsection
 
 @section('content')

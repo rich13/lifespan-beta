@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Edit Span: {{ $span->name }}
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Spans', 'url' => route('admin.spans.index')],
+        ['text' => 'Edit Span: '.$span->name],
+    ]" />
 @endsection
 
 @section('content')

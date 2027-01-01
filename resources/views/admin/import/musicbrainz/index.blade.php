@@ -1,18 +1,17 @@
 @extends('layouts.app')
 
-@section('page_title', 'Import from MusicBrainz')
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Import', 'url' => route('admin.import.index')],
+        ['text' => 'MusicBrainz'],
+    ]" />
+@endsection
 
 @section('content')
 <div class="container">
     <div class="row justify-content-center">
         <div class="col-12">
-            <nav aria-label="breadcrumb" class="mb-3">
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="{{ route('admin.dashboard') }}">Admin</a></li>
-                    <li class="breadcrumb-item"><a href="{{ route('admin.import.index') }}">Import</a></li>
-                    <li class="breadcrumb-item active" aria-current="page">MusicBrainz</li>
-                </ol>
-            </nav>
 
             <div class="card mb-4">
                 <div class="card-header">

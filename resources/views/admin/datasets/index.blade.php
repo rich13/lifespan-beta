@@ -1,7 +1,10 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Time series datasets
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Datasets'],
+    ]" />
 @endsection
 
 @section('page_tools')

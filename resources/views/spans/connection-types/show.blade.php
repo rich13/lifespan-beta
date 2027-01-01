@@ -2,19 +2,19 @@
 
 @section('title', "{$connectionType->forward_predicate} Connections for {$span->name}")
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Spans', 'url' => route('spans.index')],
+        ['text' => $span->getDisplayTitle(), 'url' => route('spans.show', $span), 'span' => $span],
+        ['text' => 'Connection Types', 'url' => route('spans.connection-types.index', $span)],
+        ['text' => $connectionType->forward_predicate],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container">
     <div class="row">
         <div class="col-12">
-            <nav aria-label="breadcrumb">
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="{{ route('spans.index') }}">Spans</a></li>
-                    <li class="breadcrumb-item"><x-span-link :span="$span" /></li
-                    <li class="breadcrumb-item"><a href="{{ route('spans.connection-types.index', $span) }}">Connection Types</a></li>
-                    <li class="breadcrumb-item active" aria-current="page">{{ $connectionType->forward_predicate }}</li>
-                </ol>
-            </nav>
-
             <div class="d-flex justify-content-between align-items-center mb-4">
                 <div>
                     <h1>{{ $connectionType->forward_predicate }} Connections</h1>

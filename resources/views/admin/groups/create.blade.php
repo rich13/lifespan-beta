@@ -2,6 +2,14 @@
 
 @section('title', 'Create New Group')
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Groups', 'url' => route('admin.groups.index')],
+        ['text' => 'Create New Group'],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container-fluid">
     <div class="row">

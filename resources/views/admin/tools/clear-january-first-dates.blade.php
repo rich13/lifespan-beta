@@ -1,7 +1,11 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Clear 1 January dates
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Tools', 'url' => route('admin.tools.index')],
+        ['text' => 'Clear 1 January dates'],
+    ]" />
 @endsection
 
 @section('content')

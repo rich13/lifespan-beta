@@ -1,7 +1,10 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Users
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Users'],
+    ]" />
 @endsection
 
 @section('content')

@@ -1,7 +1,10 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Ontology
+    <x-breadcrumb :items="[
+        ['text' => 'Admin', 'url' => route('admin.dashboard')],
+        ['text' => 'Ontology'],
+    ]" />
 @endsection
 
 @section('content')
