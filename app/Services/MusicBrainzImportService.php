@@ -61,23 +61,37 @@ class MusicBrainzImportService
      */
     protected function makeRateLimitedRequest(string $url, array $params = []): \Illuminate\Http\Client\Response
     {
-        $this->respectRateLimit();
+        $lock = Cache::lock('musicbrainz_request_lock', 90);
 
-        $response = $this->musicBrainzHttp()->get($url, $params);
+        return $lock->block(90, function () use ($url, $params) {
+            $retryDelays = [2, 4, 8];
+            $attempt = 0;
 
-        if ($response->status() === 503) {
-            Log::warning('MusicBrainz was busy, waiting 2 seconds before retry', [
-                'url' => $url,
-                'params' => $params
-            ]);
+            while (true) {
+                $this->respectRateLimit();
 
-            sleep(2);
-            $this->respectRateLimit();
+                $response = $this->musicBrainzHttp()->get($url, $params);
 
-            $response = $this->musicBrainzHttp()->get($url, $params);
-        }
+                if (!in_array($response->status(), [429, 503], true) || $attempt >= count($retryDelays)) {
+                    return $response;
+                }
 
-        return $response;
+                $waitSeconds = $retryDelays[$attempt];
+                Log::warning('MusicBrainz was busy, waiting before retry', [
+                    'url' => $url,
+                    'params' => $params,
+                    'status' => $response->status(),
+                    'attempt' => $attempt + 1,
+                    'wait_seconds' => $waitSeconds,
+                ]);
+
+                if (!app()->environment('testing')) {
+                    sleep($waitSeconds);
+                }
+
+                $attempt++;
+            }
+        });
     }
 
     protected function musicBrainzHttp(): \Illuminate\Http\Client\PendingRequest
@@ -666,114 +680,7 @@ class MusicBrainzImportService
                     'connection_span_id' => $connectionSpan1->id
                 ]);
 
-            // Import tracks if available
-            if (!empty($album['tracks'])) {
-                foreach ($album['tracks'] as $track) {
-                    $existingTrack = Span::whereJsonContains('metadata->musicbrainz_id', $track['id'])->first();
-                    if ($existingTrack) {
-                        continue;
-                    }
-
-                    if (!empty($track['first_release_date'])) {
-                        $trackReleaseDate = $this->parseReleaseDate($track['first_release_date']);
-                        $today = strtotime('today');
-                        if ($failOnTodaysDate && $trackReleaseDate === $today) {
-                            throw new InvalidImportDateException("Track '{$track['title']}' (MBID: {$track['id']}) has today's date as release date: {$track['first_release_date']} (album: {$cleanTitle})");
-                        }
-                    }
-
-                    $hasTrackReleaseDate = !empty($track['first_release_date']);
-                        $trackState = $hasTrackReleaseDate ? 'complete' : 'placeholder';
-                        
-                        // Prepare track data (tracks are public by default)
-                        $trackData = [
-                            'name' => $track['title'],
-                            'slug' => $this->generateUniqueSlug($track['title']),
-                            'short_id' => Span::generateUniqueShortId(),
-                            'type_id' => 'thing',
-                            'state' => $trackState,
-                            'access_level' => 'public',
-                            'metadata' => [
-                                'musicbrainz_id' => $track['id'],
-                                'isrc' => $track['isrc'],
-                                'length' => $track['length'],
-                                'artist_credits' => $track['artist_credits'],
-                                'subtype' => 'track'
-                            ],
-                            'owner_id' => $ownerId,
-                            'updater_id' => $ownerId,
-                        ];
-                        
-                        // Set date fields if we have a release date
-                        if ($hasTrackReleaseDate) {
-                            $releaseDate = $this->parseReleaseDate($track['first_release_date']);
-                            
-                            $trackData['start_year'] = $this->extractYearFromDate($track['first_release_date']);
-                            // Set month/day based on available precision
-                            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $track['first_release_date'])) {
-                                $trackData['start_month'] = date('m', $releaseDate);
-                                $trackData['start_day'] = date('d', $releaseDate);
-                            } elseif (preg_match('/^\d{4}-\d{2}$/', $track['first_release_date'])) {
-                                $trackData['start_month'] = date('m', $releaseDate);
-                            }
-                        }
-                        
-                        $trackSpan = $this->openChildSpan($artist, $trackData);
-                        if (! $trackSpan) {
-                            return $imported;
-                        }
-
-                        // Create connection span for the contains connection
-                        $hasTrackConnectionDate = !empty($track['first_release_date']);
-                        $trackConnectionState = $hasTrackConnectionDate ? 'complete' : 'placeholder';
-                        
-                        $trackConnectionData = [
-                            'name' => "{$albumSpan->name} contains {$trackSpan->name}",
-                            'slug' => $this->generateUniqueSlug("{$albumSpan->name} contains {$trackSpan->name}"),
-                            'short_id' => Span::generateUniqueShortId(),
-                            'type_id' => 'connection',
-                            'state' => $trackConnectionState,
-                            'access_level' => 'private',
-                            'metadata' => [
-                                'connection_type' => 'contains'
-                            ],
-                            'owner_id' => $ownerId,
-                            'updater_id' => $ownerId,
-                        ];
-                        
-                        // Set date fields if we have a release date
-                        if ($hasTrackConnectionDate) {
-                            $releaseDate = $this->parseReleaseDate($track['first_release_date']);
-                            
-                            $trackConnectionData['start_year'] = $this->extractYearFromDate($track['first_release_date']);
-                            // Set month/day based on available precision
-                            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $track['first_release_date'])) {
-                                $trackConnectionData['start_month'] = date('m', $releaseDate);
-                                $trackConnectionData['start_day'] = date('d', $releaseDate);
-                            } elseif (preg_match('/^\d{4}-\d{2}$/', $track['first_release_date'])) {
-                                $trackConnectionData['start_month'] = date('m', $releaseDate);
-                            }
-                        }
-                        
-                        $connectionSpan2 = $this->openChildSpan($artist, $trackConnectionData);
-                        if (! $connectionSpan2) {
-                            return $imported;
-                        }
-
-                        // Create connection between album and track if it doesn't exist
-                        if (!Connection::where('parent_id', $albumSpan->id)
-                            ->where('child_id', $trackSpan->id)
-                            ->where('type_id', 'contains')
-                            ->exists()) {
-                            Connection::create([
-                                'parent_id' => $albumSpan->id,
-                                'child_id' => $trackSpan->id,
-                                'type_id' => 'contains',
-                                'connection_span_id' => $connectionSpan2->id
-                            ]);
-                        }
-                }
-            }
+            $this->importMissingAlbumTracks($albumSpan, $artist, $album, $ownerId, $failOnTodaysDate);
 
             $imported[] = $albumSpan;
         }
@@ -785,6 +692,202 @@ class MusicBrainzImportService
         ]);
 
         return $imported;
+    }
+
+    public function findAlbumByMusicBrainzId(string $releaseGroupId): ?Span
+    {
+        return Span::query()
+            ->where('type_id', 'thing')
+            ->where(function ($query) use ($releaseGroupId) {
+                $query->where('metadata->musicbrainz_id', $releaseGroupId)
+                    ->orWhereJsonContains('metadata->musicbrainz_id', $releaseGroupId);
+            })
+            ->where(function ($query) {
+                $query->where('metadata->subtype', 'album')
+                    ->orWhereJsonContains('metadata->subtype', 'album');
+            })
+            ->first();
+    }
+
+    public function findTrackByMusicBrainzId(string $recordingId): ?Span
+    {
+        return Span::query()
+            ->where('type_id', 'thing')
+            ->where(function ($query) use ($recordingId) {
+                $query->where('metadata->musicbrainz_id', $recordingId)
+                    ->orWhereJsonContains('metadata->musicbrainz_id', $recordingId);
+            })
+            ->where(function ($query) {
+                $query->where('metadata->subtype', 'track')
+                    ->orWhereJsonContains('metadata->subtype', 'track');
+            })
+            ->first();
+    }
+
+    /**
+     * @return array{status: string, artist?: array<string, mixed>, reason: string}
+     */
+    public function resolveArtistMatchByName(string $artistName, ?string $spanTypeId = null): array
+    {
+        $results = $this->searchArtist($artistName, $spanTypeId);
+
+        return $this->artistMatcher->pickUnambiguous($results, $artistName, $spanTypeId);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function lookupRecording(string $mbid): ?array
+    {
+        $response = $this->makeRateLimitedRequest("{$this->musicBrainzApiUrl}/recording/{$mbid}", [
+            'fmt' => 'json',
+            'inc' => 'artist-credits+isrcs+releases+release-groups',
+        ]);
+
+        if (!$response->successful()) {
+            Log::error('MusicBrainz recording lookup failed', [
+                'status' => $response->status(),
+                'mbid' => $mbid,
+            ]);
+
+            throw new \Exception('Failed to look up the MusicBrainz recording');
+        }
+
+        $recording = $response->json();
+        if (empty($recording['id'])) {
+            return null;
+        }
+
+        return $recording;
+    }
+
+    /**
+     * Import any tracks from this album that are not already in the catalogue.
+     *
+     * @param  array<string, mixed>  $album
+     */
+    public function importMissingAlbumTracks(
+        Span $albumSpan,
+        Span $artist,
+        array $album,
+        string $ownerId,
+        bool $failOnTodaysDate = false
+    ): void {
+        if (empty($album['tracks']) || !is_array($album['tracks'])) {
+            return;
+        }
+
+        $cleanTitle = $albumSpan->name;
+
+        foreach ($album['tracks'] as $track) {
+            $existingTrack = $this->findTrackByMusicBrainzId((string) ($track['id'] ?? ''));
+            if ($existingTrack) {
+                $this->ensureAlbumContainsTrack($albumSpan, $existingTrack, $artist, $ownerId, $track['first_release_date'] ?? null);
+                continue;
+            }
+
+            if (!empty($track['first_release_date'])) {
+                $trackReleaseDate = $this->parseReleaseDate($track['first_release_date']);
+                $today = strtotime('today');
+                if ($failOnTodaysDate && $trackReleaseDate === $today) {
+                    throw new InvalidImportDateException("Track '{$track['title']}' (MBID: {$track['id']}) has today's date as release date: {$track['first_release_date']} (album: {$cleanTitle})");
+                }
+            }
+
+            $hasTrackReleaseDate = !empty($track['first_release_date']);
+            $trackState = $hasTrackReleaseDate ? 'complete' : 'placeholder';
+
+            $trackData = [
+                'name' => $track['title'],
+                'slug' => $this->generateUniqueSlug($track['title']),
+                'short_id' => Span::generateUniqueShortId(),
+                'type_id' => 'thing',
+                'state' => $trackState,
+                'access_level' => 'public',
+                'metadata' => [
+                    'musicbrainz_id' => $track['id'],
+                    'isrc' => $track['isrc'] ?? null,
+                    'length' => $track['length'] ?? null,
+                    'artist_credits' => $track['artist_credits'] ?? null,
+                    'subtype' => 'track',
+                ],
+                'owner_id' => $ownerId,
+                'updater_id' => $ownerId,
+            ];
+
+            if ($hasTrackReleaseDate) {
+                $releaseDate = $this->parseReleaseDate($track['first_release_date']);
+                $trackData['start_year'] = $this->extractYearFromDate($track['first_release_date']);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $track['first_release_date'])) {
+                    $trackData['start_month'] = date('m', $releaseDate);
+                    $trackData['start_day'] = date('d', $releaseDate);
+                } elseif (preg_match('/^\d{4}-\d{2}$/', $track['first_release_date'])) {
+                    $trackData['start_month'] = date('m', $releaseDate);
+                }
+            }
+
+            $trackSpan = $this->openChildSpan($artist, $trackData);
+            if (! $trackSpan) {
+                return;
+            }
+
+            $this->ensureAlbumContainsTrack($albumSpan, $trackSpan, $artist, $ownerId, $track['first_release_date'] ?? null);
+        }
+    }
+
+    private function ensureAlbumContainsTrack(
+        Span $albumSpan,
+        Span $trackSpan,
+        Span $artist,
+        string $ownerId,
+        ?string $releaseDate
+    ): void {
+        if (Connection::where('parent_id', $albumSpan->id)
+            ->where('child_id', $trackSpan->id)
+            ->where('type_id', 'contains')
+            ->exists()) {
+            return;
+        }
+
+        $hasTrackConnectionDate = !empty($releaseDate);
+        $trackConnectionState = $hasTrackConnectionDate ? 'complete' : 'placeholder';
+
+        $trackConnectionData = [
+            'name' => "{$albumSpan->name} contains {$trackSpan->name}",
+            'slug' => $this->generateUniqueSlug("{$albumSpan->name} contains {$trackSpan->name}"),
+            'short_id' => Span::generateUniqueShortId(),
+            'type_id' => 'connection',
+            'state' => $trackConnectionState,
+            'access_level' => 'private',
+            'metadata' => [
+                'connection_type' => 'contains',
+            ],
+            'owner_id' => $ownerId,
+            'updater_id' => $ownerId,
+        ];
+
+        if ($hasTrackConnectionDate) {
+            $parsed = $this->parseReleaseDate($releaseDate);
+            $trackConnectionData['start_year'] = $this->extractYearFromDate($releaseDate);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $releaseDate)) {
+                $trackConnectionData['start_month'] = date('m', $parsed);
+                $trackConnectionData['start_day'] = date('d', $parsed);
+            } elseif (preg_match('/^\d{4}-\d{2}$/', $releaseDate)) {
+                $trackConnectionData['start_month'] = date('m', $parsed);
+            }
+        }
+
+        $connectionSpan = $this->openChildSpan($artist, $trackConnectionData);
+        if (! $connectionSpan) {
+            return;
+        }
+
+        Connection::create([
+            'parent_id' => $albumSpan->id,
+            'child_id' => $trackSpan->id,
+            'type_id' => 'contains',
+            'connection_span_id' => $connectionSpan->id,
+        ]);
     }
 
     /**
@@ -1302,7 +1405,7 @@ class MusicBrainzImportService
                 'artist' => $artistName,
             ]);
 
-            return [];
+            throw new \Exception('Failed to search MusicBrainz recordings');
         }
 
         $data = $response->json();
@@ -1800,7 +1903,12 @@ class MusicBrainzImportService
             return ['success' => true, 'skipped' => true, 'message' => 'Already has a MusicBrainz id'];
         }
 
-        $results = $this->searchRecording($span->name, $artistName);
+        try {
+            $results = $this->searchRecording($span->name, $artistName);
+        } catch (\Throwable $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+
         if ($results === []) {
             return ['success' => false, 'message' => 'No MusicBrainz recording match'];
         }

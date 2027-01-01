@@ -88,6 +88,31 @@ class MusicBrainzRateLimitTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_rate_limit_retries_more_than_once_on_503_error(): void
+    {
+        Http::fake([
+            'https://musicbrainz.org/ws/2/artist*' => Http::sequence()
+                ->push(['error' => 'busy'], 503)
+                ->push(['error' => 'busy'], 503)
+                ->push([
+                    'artists' => [
+                        [
+                            'id' => 'test-id',
+                            'name' => 'Test Artist',
+                            'disambiguation' => null,
+                            'type' => 'Person'
+                        ]
+                    ]
+                ], 200)
+        ]);
+
+        $service = new MusicBrainzImportService();
+        $result = $service->searchArtist('Test Artist');
+
+        $this->assertCount(1, $result);
+        Http::assertSentCount(3);
+    }
+
     public function test_rate_limit_cache_is_used()
     {
         $service = new MusicBrainzImportService();
