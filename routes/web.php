@@ -285,6 +285,11 @@ Route::middleware('web')->group(function () {
             ->name('echoes.show');
     });
 
+    Route::get('/date/{date}/echoes', [EchoController::class, 'forDate'])
+        ->middleware(['auth', 'verified', 'profile.complete'])
+        ->where('date', '[0-9]{4}-[0-9]{2}(-[0-9]{2})?')
+        ->name('date.echoes');
+
     // Date exploration route - supports YYYY, YYYY-MM, and YYYY-MM-DD formats
     Route::get('/date/{date}', [SpanController::class, 'exploreDate'])
         ->where('date', '[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?')

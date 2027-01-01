@@ -7,6 +7,7 @@ use App\Models\Span;
 use App\Models\StoredEcho;
 use App\Services\EchoService;
 use App\Support\SpanShowLookups;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
@@ -135,6 +136,38 @@ class EchoController extends Controller
             'personalSpan' => $personalSpan,
             'hero' => $heard,
             'concurrent' => $this->echoes->concurrentEvents($user, $heard),
+        ]);
+    }
+
+    public function forDate(string $date): View
+    {
+        $user = Auth::user();
+        $personalSpan = $user?->personalSpan;
+
+        if (! $user || ! $personalSpan) {
+            abort(403, 'You must have a personal span to view this page.');
+        }
+
+        if (preg_match('/^\d{4}-\d{2}$/', $date) === 1) {
+            $month = Carbon::createFromFormat('!Y-m', $date);
+            if (! $month || $month->format('Y-m') !== $date) {
+                abort(404);
+            }
+
+            return view('explore.partials.date-echoes', [
+                'echoes' => $this->echoes->inMonth($user, $personalSpan, $month->startOfDay()),
+                'dated' => true,
+            ]);
+        }
+
+        $day = Carbon::createFromFormat('Y-m-d', $date);
+        if (! $day || $day->format('Y-m-d') !== $date) {
+            abort(404);
+        }
+
+        return view('explore.partials.date-echoes', [
+            'echoes' => $this->echoes->onDate($user, $personalSpan, $day->startOfDay()),
+            'dated' => false,
         ]);
     }
 

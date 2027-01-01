@@ -18,6 +18,9 @@
     @if($displayDate)
         <div class="row mb-4">
             <div class="{{ ($precision === 'day' && Auth::check()) ? 'col-md-6' : 'col-12' }}">
+                @if($precision === 'day' || $precision === 'month')
+                    <x-date-echoes :date="$date" />
+                @endif
                 <x-spans.partials.leadership-at-date :leadership="$leadership ?? ['prime_minister' => null, 'president' => null]" :displayDate="$displayDate" :precision="$precision" />
             </div>
             @if($precision === 'day' && Auth::check())

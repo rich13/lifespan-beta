@@ -106,6 +106,7 @@ import './photos/show';
 import './places/celestial';
 import './explore/echo';
 import './explore/echolocation';
+import './date-explore-echoes';
 import './collections/show';
 import './echoes/show';
 import './spans/improve-connection';
