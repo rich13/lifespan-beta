@@ -8,32 +8,31 @@ $(function () {
         this.style.setProperty('--echolocation-landing', $(this).attr('data-landing') + '%');
     });
 
-    const $input = $('#echolocationPlaceName');
-    const $placeId = $('#echolocationPlaceId');
-    const $results = $('#echolocationPlaceResults');
-    let searchTimer = null;
-
-    function hideResults() {
+    function hideResults($results) {
         $results.addClass('d-none').empty();
     }
 
-    function choosePlace(id, name) {
-        $placeId.val(id);
-        $input.val(name);
-        hideResults();
+    function hideAllResults() {
+        $page.find('.echolocation-place-results').each(function () {
+            hideResults($(this));
+        });
     }
 
-    $input.on('input', function () {
+    $page.on('input', '.echolocation-place-name', function () {
+        const $input = $(this);
+        const $form = $input.closest('.echolocation-answer-form');
+        const $placeId = $form.find('.echolocation-place-id');
+        const $results = $form.find('.echolocation-place-results');
         $placeId.val('');
         const query = $.trim($input.val());
-        window.clearTimeout(searchTimer);
+        window.clearTimeout($input.data('searchTimer'));
 
         if (query.length < 2) {
-            hideResults();
+            hideResults($results);
             return;
         }
 
-        searchTimer = window.setTimeout(function () {
+        const searchTimer = window.setTimeout(function () {
             $.ajax({
                 url: '/explore/echolocation/places',
                 method: 'GET',
@@ -44,7 +43,7 @@ $(function () {
                 $results.empty();
 
                 if (!places.length) {
-                    hideResults();
+                    hideResults($results);
                     return;
                 }
 
@@ -52,21 +51,25 @@ $(function () {
                     const $item = $('<button type="button" class="list-group-item list-group-item-action"></button>');
                     $item.text(place.name);
                     $item.on('click', function () {
-                        choosePlace(place.id, place.name);
+                        $placeId.val(place.id);
+                        $input.val(place.name);
+                        hideResults($results);
                     });
                     $results.append($item);
                 });
 
                 $results.removeClass('d-none');
             }).fail(function () {
-                hideResults();
+                hideResults($results);
             });
         }, 200);
+
+        $input.data('searchTimer', searchTimer);
     });
 
     $(document).on('click', function (event) {
         if (!$(event.target).closest('.echolocation-answer-form').length) {
-            hideResults();
+            hideAllResults();
         }
     });
 });

@@ -455,9 +455,117 @@ class EcholocationExploreTest extends TestCase
             ->assertSee('id="timeline-seed-'.$user->personalSpan->id.'"', false)
             ->assertSee('Leeds')
             ->assertDontSee('Places so far')
-            ->assertDontSee('Where were you living?')
+            ->assertDontSee($bounce['sentence'])
             ->assertDontSee('Were you already living in Leeds')
             ->assertDontSee('The ends stay open until we know when you arrived and left.');
+
+        Carbon::setTestNow();
+    }
+
+    public function test_page_offers_many_moments_at_once(): void
+    {
+        Carbon::setTestNow('2026-12-30');
+
+        $this->seedStarterAlbum();
+        $owner = User::factory()->create();
+        $laterAlbum = Span::query()
+            ->where('name', 'Kid A')
+            ->where('metadata->subtype', 'album')
+            ->first();
+        if (! $laterAlbum) {
+            $laterAlbum = Span::create([
+                'name' => 'Kid A',
+                'type_id' => 'thing',
+                'start_year' => 2000,
+                'start_month' => 8,
+                'start_day' => 3,
+                'owner_id' => $owner->id,
+                'updater_id' => $owner->id,
+                'access_level' => 'public',
+                'state' => 'complete',
+                'metadata' => ['subtype' => 'album'],
+            ]);
+        }
+        $this->addToStarterCollection($laterAlbum, $owner);
+
+        $user = User::factory()->create();
+        $user->personalSpan->update([
+            'start_year' => 1976,
+            'start_month' => 2,
+            'start_day' => 13,
+        ]);
+
+        $bounces = app(EcholocationService::class)->offeredBounces($user, $user->personalSpan->fresh());
+        $this->assertGreaterThan(1, $bounces->count());
+
+        $page = $this->actingAs($user)
+            ->get(route('explore.echolocation'))
+            ->assertOk()
+            ->assertSee('container-fluid py-4 explore-echolocation-page', false)
+            ->assertSee('Where were you living?')
+            ->assertSee('Skip this moment');
+
+        foreach ($bounces->take(2) as $bounce) {
+            $page->assertSee($bounce['sentence']);
+        }
+
+        Carbon::setTestNow();
+    }
+
+    public function test_a_later_moment_can_be_answered_without_taking_the_first(): void
+    {
+        Carbon::setTestNow('2026-12-30');
+
+        $this->seedStarterAlbum();
+        $owner = User::factory()->create();
+        $laterAlbum = Span::query()
+            ->where('name', 'Kid A')
+            ->where('metadata->subtype', 'album')
+            ->first();
+        if (! $laterAlbum) {
+            $laterAlbum = Span::create([
+                'name' => 'Kid A',
+                'type_id' => 'thing',
+                'start_year' => 2000,
+                'start_month' => 8,
+                'start_day' => 3,
+                'owner_id' => $owner->id,
+                'updater_id' => $owner->id,
+                'access_level' => 'public',
+                'state' => 'complete',
+                'metadata' => ['subtype' => 'album'],
+            ]);
+        }
+        $this->addToStarterCollection($laterAlbum, $owner);
+
+        $user = User::factory()->create();
+        $user->personalSpan->update([
+            'start_year' => 1976,
+            'start_month' => 2,
+            'start_day' => 13,
+        ]);
+
+        $service = app(EcholocationService::class);
+        $first = $service->nextBounce($user, $user->personalSpan->fresh());
+        $later = $service->offeredBounces($user, $user->personalSpan->fresh())
+            ->first(fn (array $bounce) => $bounce['key'] !== $first['key']);
+
+        $this->assertNotNull($first);
+        $this->assertNotNull($later);
+
+        $this->actingAs($user)->post(route('explore.echolocation.answer'), [
+            'moment_key' => $later['key'],
+            'place_name' => 'York',
+        ])->assertRedirect(route('explore.echolocation'));
+
+        $this->assertTrue(
+            $service->offeredBounces($user, $user->personalSpan->fresh())
+                ->contains(fn (array $bounce) => $bounce['key'] === $first['key'])
+        );
+        $this->assertFalse(
+            $service->offeredBounces($user, $user->personalSpan->fresh())
+                ->contains(fn (array $bounce) => $bounce['key'] === $later['key'])
+        );
 
         Carbon::setTestNow();
     }

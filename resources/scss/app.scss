@@ -2621,7 +2621,8 @@ $admin-tool-groups: (
   background: #ced4da;
 }
 
-.echolocation-line-you .echolocation-line-track {
+.echolocation-line-you .echolocation-line-track,
+.echolocation-line-you-track {
   background: #6c757d;
 }
 
@@ -2691,8 +2692,63 @@ $admin-tool-groups: (
   overflow: auto;
 }
 
+.echolocation-moments {
+  align-items: stretch;
+}
+
+.echolocation-moment .card-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.echolocation-moment-sentence {
+  font-size: 0.95rem;
+}
+
+.echolocation-lines-compact {
+  gap: 0.35rem;
+}
+
+.echolocation-compact-caption {
+  font-size: 0.8rem;
+  color: #495057;
+}
+
+.echolocation-lines-compact .echolocation-line-track {
+  height: 0.3rem;
+}
+
+.echolocation-lines-compact .echolocation-drop {
+  height: 2.4rem;
+  margin-left: 0;
+}
+
+.echolocation-lines-compact .echolocation-drop-label {
+  top: 0.3rem;
+  max-width: calc(100% - 0.5rem);
+  white-space: normal;
+  text-align: center;
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+
+.echolocation-lines-compact .echolocation-landing-mark {
+  width: 0.7rem;
+  height: 0.7rem;
+}
+
+.echolocation-lines-compact .echolocation-line-ends {
+  margin-left: 0;
+  font-size: 0.75rem;
+}
+
+.echolocation-edge-card .echolocation-lines-compact {
+  max-width: 36rem;
+}
+
 @media (max-width: 576px) {
-  .echolocation-line {
+  .echolocation-line,
+  .echolocation-lines-compact .echolocation-line {
     grid-template-columns: 1fr;
   }
 

@@ -22,42 +22,25 @@ class EcholocationService
         $answers = $this->answers($user, $personalSpan, $birth);
         $answer = $this->latestAnswer($user, $personalSpan, $birth);
         $edge = $birth ? $this->currentEdgeQuestion($user, $personalSpan, $birth) : null;
-        $bounce = null;
-        if ($birth && ! $edge) {
-            $bounce = $this->nextBounce($user, $personalSpan, $birth);
-        }
+        $bounces = $birth ? $this->offeredBounces($user, $personalSpan, $birth) : collect();
+        $bounce = $birth ? $this->nextBounce($user, $personalSpan, $birth) : null;
 
         return [
             'personalSpan' => $personalSpan,
             'birth' => $birth,
             'bounce' => $bounce,
+            'bounces' => $bounces,
             'edge' => $edge,
             'answer' => $answer,
             'answers' => $answers,
-            'deferred' => ($birth && ! $edge && ! $bounce) ? $this->deferredStayOffer($user, $personalSpan) : null,
+            'deferred' => ($birth && ! $edge && $bounces->isEmpty()) ? $this->deferredStayOffer($user, $personalSpan) : null,
             'needs_birth_date' => $birth === null,
         ];
     }
 
     public function nextBounce(User $user, Span $personalSpan, ?Carbon $birth = null): ?array
     {
-        $birth ??= $this->fullBirthDate($personalSpan);
-        if (! $birth) {
-            return null;
-        }
-
-        $today = DateHelper::getCurrentDate()->copy()->startOfDay();
-        $latestLanding = $today->copy()->subYear();
-        $used = $this->usedKeys($user);
-        $skipped = $this->skippedKeys($user);
-        $blocked = array_values(array_unique(array_merge($used, $skipped)));
-
-        $candidates = $this->starterMoments()
-            ->map(fn (array $moment) => $this->landMoment($moment, $birth, $today, $latestLanding))
-            ->filter()
-            ->reject(fn (array $bounce) => in_array($bounce['key'], $blocked, true))
-            ->reject(fn (array $bounce) => $this->residenceKnownForWindow($personalSpan, $bounce['window_from'], $bounce['window_to']))
-            ->values();
+        $candidates = $this->candidateBounces($user, $personalSpan, $birth);
 
         $sameDate = $candidates
             ->filter(fn (array $bounce) => $bounce['kind'] === 'same_date' && $bounce['age_years'] >= 10 && $bounce['age_years'] <= 30)
@@ -80,6 +63,42 @@ class EcholocationService
         return $candidates
             ->sortBy(fn (array $bounce) => abs($bounce['age_years'] - 20))
             ->first();
+    }
+
+    /**
+     * Every unused moment that can still land in this life, in the order they land.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function offeredBounces(User $user, Span $personalSpan, ?Carbon $birth = null): Collection
+    {
+        return $this->candidateBounces($user, $personalSpan, $birth)
+            ->sortBy(fn (array $bounce) => $bounce['landing']->timestamp)
+            ->values();
+    }
+
+    /**
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function candidateBounces(User $user, Span $personalSpan, ?Carbon $birth = null): Collection
+    {
+        $birth ??= $this->fullBirthDate($personalSpan);
+        if (! $birth) {
+            return collect();
+        }
+
+        $today = DateHelper::getCurrentDate()->copy()->startOfDay();
+        $latestLanding = $today->copy()->subYear();
+        $used = $this->usedKeys($user);
+        $skipped = $this->skippedKeys($user);
+        $blocked = array_values(array_unique(array_merge($used, $skipped)));
+
+        return $this->starterMoments()
+            ->map(fn (array $moment) => $this->landMoment($moment, $birth, $today, $latestLanding))
+            ->filter()
+            ->reject(fn (array $bounce) => in_array($bounce['key'], $blocked, true))
+            ->reject(fn (array $bounce) => $this->residenceKnownForWindow($personalSpan, $bounce['window_from'], $bounce['window_to']))
+            ->values();
     }
 
     public function starterMoments(): Collection
@@ -287,7 +306,7 @@ class EcholocationService
         ];
     }
 
-    public function landMoment(array $moment, Carbon $birth, Carbon $today, Carbon $latestLanding): ?array
+    public function landMoment(array $moment, Carbon $birth, Carbon $today, Carbon $latestLanding, bool $allowUpcoming = false): ?array
     {
         $precise = $this->momentHasFullDate($moment);
         $window = $this->momentWindow($moment);
@@ -340,7 +359,7 @@ class EcholocationService
         }
 
         if ($precise) {
-            if ($landing->lt($birth) || $landing->gt($latestLanding) || $landing->gte($today)) {
+            if ($landing->lt($birth) || $landing->gt($latestLanding) || (! $allowUpcoming && $landing->gte($today))) {
                 return null;
             }
         } else {
@@ -399,9 +418,10 @@ class EcholocationService
 
     public function answer(User $user, Span $personalSpan, array $input): Span
     {
-        $bounce = $this->nextBounce($user, $personalSpan);
-        if (! $bounce || $bounce['key'] !== ($input['moment_key'] ?? null)) {
-            throw new \InvalidArgumentException('That moment is no longer the current bounce.');
+        $bounce = $this->offeredBounces($user, $personalSpan)
+            ->first(fn (array $offered) => $offered['key'] === ($input['moment_key'] ?? null));
+        if (! $bounce) {
+            throw new \InvalidArgumentException('That moment is no longer available.');
         }
 
         $place = $this->resolvePlace($user, $input['place_id'] ?? null, (string) ($input['place_name'] ?? ''));
@@ -451,12 +471,156 @@ class EcholocationService
 
     public function skip(User $user, Span $personalSpan, string $momentKey): void
     {
-        $bounce = $this->nextBounce($user, $personalSpan);
-        if (! $bounce || $bounce['key'] !== $momentKey) {
-            throw new \InvalidArgumentException('That moment is no longer the current bounce.');
+        $bounce = $this->offeredBounces($user, $personalSpan)
+            ->first(fn (array $offered) => $offered['key'] === $momentKey);
+        if (! $bounce) {
+            throw new \InvalidArgumentException('That moment is no longer available.');
         }
 
         $this->rememberSkipped($user, $momentKey);
+    }
+
+    /**
+     * Record that the viewer was living somewhere during a known window.
+     *
+     * @param  array{place_id?: ?string, place_name?: string, window_from: string, window_to?: string, via?: string}  $input
+     */
+    public function recordStay(User $user, Span $personalSpan, array $input): Span
+    {
+        $place = $this->resolvePlace($user, $input['place_id'] ?? null, (string) ($input['place_name'] ?? ''));
+        $windowFrom = Carbon::parse($input['window_from'])->toDateString();
+        $windowTo = Carbon::parse($input['window_to'] ?? $input['window_from'])->toDateString();
+        $via = (string) ($input['via'] ?? 'echo');
+
+        $connectionSpan = DB::transaction(function () use ($user, $personalSpan, $place, $windowFrom, $windowTo, $via) {
+            $connectionSpan = Span::create([
+                'name' => $personalSpan->name.' lived in '.$place->name,
+                'type_id' => 'connection',
+                'owner_id' => $user->id,
+                'updater_id' => $user->id,
+                'access_level' => 'private',
+                'state' => 'placeholder',
+                'metadata' => [
+                    'echolocation' => [
+                        'there' => [[
+                            'from' => $windowFrom,
+                            'to' => $windowTo,
+                            'via' => $via,
+                        ]],
+                        'not_there' => [],
+                        'start' => null,
+                        'end' => null,
+                        'always' => false,
+                        'still' => false,
+                        'start_left' => false,
+                        'end_left' => false,
+                    ],
+                ],
+            ]);
+
+            Connection::create([
+                'type_id' => 'residence',
+                'parent_id' => $personalSpan->id,
+                'child_id' => $place->id,
+                'connection_span_id' => $connectionSpan->id,
+            ]);
+
+            return $connectionSpan;
+        });
+
+        return $connectionSpan->fresh(['connectionsAsSubject']);
+    }
+
+    /**
+     * Open start and end questions for unfinished stays.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function stayQuestions(User $user, Span $personalSpan): Collection
+    {
+        $birth = $this->fullBirthDate($personalSpan);
+        if (! $birth) {
+            return collect();
+        }
+
+        return Connection::query()
+            ->where('parent_id', $personalSpan->id)
+            ->where('type_id', 'residence')
+            ->whereHas('connectionSpan', function ($query) use ($user) {
+                $query->where('owner_id', $user->id)
+                    ->whereNotNull('metadata->echolocation');
+            })
+            ->with(['child', 'connectionSpan'])
+            ->oldest('created_at')
+            ->get()
+            ->flatMap(function (Connection $connection) use ($birth) {
+                $meta = $this->stayMeta($connection->connectionSpan);
+                $questions = collect();
+
+                if ($this->startIsOpen($meta) || $this->startWasLeftUnfinished($meta)) {
+                    $question = $this->edgeQuestionForStay($connection, $birth, ! $this->startIsOpen($meta));
+                    if ($question && $question['side'] === 'before') {
+                        $questions->push($question);
+                    }
+                }
+
+                if (! $this->startIsOpen($meta) && ($this->endIsOpen($meta) || $this->endWasLeftUnfinished($meta))) {
+                    $known = $this->knownStayLabel($meta);
+                    $placeName = $connection->child?->name ?? 'that place';
+                    $questions->push([
+                        'kind' => 'date',
+                        'side' => 'after',
+                        'connection_span_id' => $connection->connection_span_id,
+                        'place_name' => $placeName,
+                        'question' => 'You were living in '.$placeName.' on '.$known.'. When did you leave?',
+                        'known' => $known,
+                    ]);
+                }
+
+                return $questions;
+            })
+            ->values();
+    }
+
+    /**
+     * @param  array{year?: mixed, month?: mixed, day?: mixed, still?: mixed}  $input
+     */
+    public function answerStay(User $user, Span $personalSpan, Span $connectionSpan, string $side, array $input): void
+    {
+        $birth = $this->fullBirthDate($personalSpan);
+        if (! $birth) {
+            throw new \InvalidArgumentException('A full date of birth is needed to save this stay.');
+        }
+
+        $connection = Connection::query()
+            ->where('connection_span_id', $connectionSpan->id)
+            ->where('parent_id', $personalSpan->id)
+            ->where('type_id', 'residence')
+            ->with(['connectionSpan', 'child', 'parent'])
+            ->first();
+
+        if (! $connection?->connectionSpan || $connection->connectionSpan->owner_id !== $user->id) {
+            throw new \InvalidArgumentException('That stay could not be found.');
+        }
+
+        $span = $connection->connectionSpan;
+        $meta = $this->stayMeta($span);
+        $today = DateHelper::getCurrentDate()->copy()->startOfDay();
+
+        if (! empty($input['still']) && $side === 'after') {
+            $meta['still'] = true;
+        } else {
+            $date = $this->parseEdgeDate($input);
+            $this->assertEdgeDateFits($date, $side, $meta, $birth, $today);
+            $meta[$side === 'before' ? 'start' : 'end'] = $date;
+        }
+
+        $metadata = $span->metadata ?? [];
+        $metadata['echolocation'] = $meta;
+        $span->metadata = $metadata;
+        $span->save();
+
+        $this->writeIdentifiedDates($span->fresh(), $connection->fresh(['parent', 'connectionSpan']), $birth, $today);
     }
 
     public function answers(User $user, Span $personalSpan, ?Carbon $birth = null): Collection
@@ -696,17 +860,81 @@ class EcholocationService
         $this->writeIdentifiedDates($span->fresh(), $connection->fresh(['parent', 'connectionSpan']), $birth, $today);
     }
 
-    private function residenceKnownForWindow(Span $personalSpan, Carbon $from, Carbon $to): bool
+    public function residenceKnownForWindow(Span $personalSpan, Carbon $from, Carbon $to): bool
     {
-        return Connection::query()
+        if ($from->copy()->startOfDay()->gt($to->copy()->startOfDay())) {
+            return false;
+        }
+
+        return $this->uncoveredResidenceGaps($personalSpan, $from, $to)->isEmpty();
+    }
+
+    public function datedResidenceKnownForWindow(Span $personalSpan, Carbon $from, Carbon $to): bool
+    {
+        if ($from->copy()->startOfDay()->gt($to->copy()->startOfDay())) {
+            return false;
+        }
+
+        return $this->uncoveredResidenceGaps($personalSpan, $from, $to, true)->isEmpty();
+    }
+
+    /**
+     * Contiguous days in the window that no stay covers.
+     *
+     * @return Collection<int, array{from: Carbon, to: Carbon}>
+     */
+    public function uncoveredResidenceGaps(Span $personalSpan, Carbon $from, Carbon $to, bool $datedOnly = false): Collection
+    {
+        $from = $from->copy()->startOfDay();
+        $to = $to->copy()->startOfDay();
+        if ($from->gt($to)) {
+            return collect();
+        }
+
+        $connections = Connection::query()
             ->where('parent_id', $personalSpan->id)
             ->where('type_id', 'residence')
             ->with('connectionSpan')
-            ->get()
-            ->contains(fn (Connection $connection) => $this->residenceCoversDate($connection, $from) && $this->residenceCoversDate($connection, $to));
+            ->get();
+
+        $gaps = collect();
+        $gapStart = null;
+        $day = $from->copy();
+
+        while ($day->lte($to)) {
+            $covered = $connections->contains(
+                fn (Connection $connection) => $this->residenceCoversDate($connection, $day, $datedOnly)
+            );
+
+            if (! $covered) {
+                $gapStart ??= $day->copy();
+            } elseif ($gapStart) {
+                $gaps->push([
+                    'from' => $gapStart,
+                    'to' => $day->copy()->subDay(),
+                ]);
+                $gapStart = null;
+            }
+
+            $day->addDay();
+        }
+
+        if ($gapStart) {
+            $gaps->push([
+                'from' => $gapStart,
+                'to' => $to->copy(),
+            ]);
+        }
+
+        return $gaps;
     }
 
-    private function residenceCoversDate(Connection $connection, Carbon $date): bool
+    public function knownStayWindowForSpan(Span $connectionSpan): ?array
+    {
+        return $this->knownStayWindow($this->stayMeta($connectionSpan));
+    }
+
+    private function residenceCoversDate(Connection $connection, Carbon $date, bool $datedOnly = false): bool
     {
         $span = $connection->connectionSpan;
         if (! $span) {
@@ -715,6 +943,10 @@ class EcholocationService
 
         if ($span->start_year || $span->end_year) {
             return $connection->isActiveAt($date);
+        }
+
+        if ($datedOnly) {
+            return false;
         }
 
         return $connection->echolocationActiveAt($date) === true;
