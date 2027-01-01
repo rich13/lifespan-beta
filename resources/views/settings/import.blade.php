@@ -96,6 +96,20 @@
                                     </div>
                                 </div>
                             </div>
+
+                            <div class="col-md-4 mb-3">
+                                <div class="card h-100">
+                                    <div class="card-body">
+                                        <h6 class="card-title">
+                                            <i class="bi bi-music-note-beamed me-2"></i>Playlist Import
+                                        </h6>
+                                        <p class="card-text text-muted">Paste an Apple Music or Spotify playlist URL to import its tracks, artists, and albums from Wikidata and the playlist source where possible, reusing catalogue spans, then add them to a set.</p>
+                                        <a href="{{ route('settings.import.apple-music.index') }}" class="btn btn-outline-primary btn-sm">
+                                            <i class="bi bi-arrow-right me-1"></i>Import Playlist
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                         
 

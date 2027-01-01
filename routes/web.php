@@ -1351,6 +1351,14 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                 Route::post('/upload', [\App\Http\Controllers\Settings\ImportController::class, 'uploadTwitter'])->name('upload');
                 Route::post('/import-tweet', [\App\Http\Controllers\Settings\ImportController::class, 'importTweet'])->name('import-tweet');
             });
+
+            // Apple Music playlist import routes
+            Route::prefix('import/apple-music')->name('import.apple-music.')->group(function () {
+                Route::get('/', [\App\Http\Controllers\AppleMusicPlaylistImportController::class, 'index'])->name('index');
+                Route::post('/preview', [\App\Http\Controllers\AppleMusicPlaylistImportController::class, 'preview'])->name('preview');
+                Route::post('/start', [\App\Http\Controllers\AppleMusicPlaylistImportController::class, 'start'])->name('start');
+                Route::post('/import-track', [\App\Http\Controllers\AppleMusicPlaylistImportController::class, 'importTrack'])->name('import-track');
+            });
         });
 
         // Image Proxy routes (must be at root level for public access)
