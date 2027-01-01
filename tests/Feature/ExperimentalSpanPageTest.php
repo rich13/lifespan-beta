@@ -834,6 +834,50 @@ class ExperimentalSpanPageTest extends TestCase
         );
     }
 
+    public function test_band_sees_members_without_inverse_lookups(): void
+    {
+        $band = Span::factory()->create([
+            'type_id' => 'band',
+            'access_level' => 'public',
+            'name' => 'Fleetwood Mac',
+        ]);
+        $member = Span::factory()->create([
+            'type_id' => 'person',
+            'access_level' => 'public',
+            'name' => 'Stevie Nicks',
+            'start_year' => 1948,
+        ]);
+        Connection::factory()->create([
+            'parent_id' => $member->id,
+            'child_id' => $band->id,
+            'type_id' => 'membership',
+        ]);
+
+        $inverseLookups = 0;
+        DB::listen(function ($query) use (&$inverseLookups, $band) {
+            $bindings = array_map('strval', $query->bindings);
+            if (! in_array((string) $band->id, $bindings, true)) {
+                return;
+            }
+            if (in_array('membership', $bindings, true)) {
+                $inverseLookups++;
+            }
+        });
+
+        $response = $this->get(route('spans.experimental.show', ['spanSlug' => $band->slug]));
+
+        $response->assertOk();
+        $response->assertSee('data-band-members-card', false);
+        $response->assertSee('Stevie Nicks');
+        $response->assertSee('data-card-id="band-members"', false);
+        $response->assertSee('story, timeline, band-members');
+        $this->assertSame(
+            0,
+            $inverseLookups,
+            'Inverse membership should come from the dump, not extra type-filtered queries.'
+        );
+    }
+
     public function test_place_sees_residents_without_inverse_lookups(): void
     {
         $place = Span::factory()->create([

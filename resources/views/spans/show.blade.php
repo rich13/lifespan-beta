@@ -211,6 +211,11 @@
                 
                 <!-- Image Gallery -->
                 <x-spans.partials.image-gallery :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+
+                <!-- Band members card (inverse of person membership) -->
+                @if($span->type_id === 'band')
+                    <x-spans.cards.band-members-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+                @endif
                 
                 <!-- Episodes list for programme spans -->
                 @if($span->type_id === 'thing' && ($span->metadata['subtype'] ?? null) === 'programme')

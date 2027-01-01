@@ -79,6 +79,14 @@ final class SpanShowCardCatalogue
                 'notes' => 'Created albums sliced from dump; cover art still deferred',
             ],
             [
+                'id' => 'band-members',
+                'name' => 'Band members',
+                'status' => 'shared',
+                'span_types' => ['band'],
+                'in_lab' => true,
+                'notes' => 'Inverse membership sliced from dump; photos one batched lookup',
+            ],
+            [
                 'id' => 'aka',
                 'name' => 'AKA',
                 'status' => 'shared',

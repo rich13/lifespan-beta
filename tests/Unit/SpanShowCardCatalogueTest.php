@@ -17,6 +17,8 @@ class SpanShowCardCatalogueTest extends TestCase
 
         $this->assertSame('shared', $byId['musician-discography']['status']);
         $this->assertSame('shared', $byId['band-discography']['status']);
+        $this->assertSame('shared', $byId['band-members']['status']);
+        $this->assertTrue($byId['band-members']['in_lab']);
         $this->assertSame('shared', $byId['employment']['status']);
         $this->assertSame('shared', $byId['places-lived']['status']);
         $this->assertSame('shared', $byId['image-gallery']['status']);
@@ -126,6 +128,23 @@ class SpanShowCardCatalogueTest extends TestCase
         $this->assertFalse($orgRows['album-tracks']['in_lab']);
         $this->assertFalse($orgRows['track-album']['on_this_span']);
         $this->assertFalse($orgRows['track-album']['in_lab']);
+        $this->assertFalse($orgRows['band-members']['on_this_span']);
+        $this->assertFalse($orgRows['band-members']['in_lab']);
+
+        $band = Span::factory()->create([
+            'type_id' => 'band',
+            'access_level' => 'public',
+            'name' => 'Fleetwood Mac',
+        ]);
+        $bandRows = collect(SpanShowCardCatalogue::inventory(
+            $band,
+            new SpanShowContext(new PrecomputedSpanConnections(collect(), collect()))
+        ))->keyBy('id');
+
+        $this->assertTrue($bandRows['band-members']['on_this_span']);
+        $this->assertTrue($bandRows['band-members']['in_lab']);
+        $this->assertTrue($bandRows['band-discography']['on_this_span']);
+        $this->assertFalse($bandRows['employee']['on_this_span']);
     }
 
     public function test_musician_role_in_the_dump_makes_discography_eligible(): void

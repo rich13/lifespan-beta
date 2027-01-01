@@ -14,7 +14,7 @@
 
 @section('content')
     <div class="container-fluid">
-        <p class="text-muted small mb-2">Experimental span page — app chrome, span row, display title, story + names + family + education + employment + places lived + photos + discography + comparison + desert island discs + employees + students + lived here + collections + album tracks + track album + programme episodes + plaque featured + people in a film + related films + related connections + time relationships + timeline cards (facts loaded once into SpanShowContext; persistent cache bypassed). Card inventory below lists every main-page card, including ones this span cannot show.</p>
+        <p class="text-muted small mb-2">Experimental span page — app chrome, span row, display title, story + names + family + education + employment + places lived + photos + discography + band members + comparison + desert island discs + employees + students + lived here + collections + album tracks + track album + programme episodes + plaque featured + people in a film + related films + related connections + time relationships + timeline cards (facts loaded once into SpanShowContext; persistent cache bypassed). Card inventory below lists every main-page card, including ones this span cannot show.</p>
 
         <h1 class="h2 mb-3">{{ $displayTitleWithDates }}</h1>
 
@@ -55,6 +55,7 @@
                 :desertIslandDiscsTracks="$spanShowContext->desertIslandDiscsCardData['tracks'] ?? null"
             />
         @elseif($span->type_id === 'band')
+            <x-spans.cards.band-members-card :span="$span" :precomputedConnections="$spanShowContext->connections" />
             <x-spans.cards.band-discography :span="$span" :precomputedConnections="$spanShowContext->connections" />
         @elseif($span->type_id === 'organisation')
             <x-spans.cards.employee-card :span="$span" :precomputedConnections="$spanShowContext->connections" />

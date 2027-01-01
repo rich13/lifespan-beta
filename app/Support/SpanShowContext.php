@@ -65,6 +65,9 @@ final class SpanShowContext
         if ($this->connections->getChildByType('education')->isNotEmpty()) {
             $connectionUsers[] = 'students';
         }
+        if ($this->connections->getChildByType('membership')->isNotEmpty()) {
+            $connectionUsers[] = 'band-members';
+        }
         if ($this->connections->getChildByTypes(['residence', 'located'])->isNotEmpty()) {
             $connectionUsers[] = 'lived-here';
         }
