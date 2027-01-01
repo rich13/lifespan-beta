@@ -1131,6 +1131,7 @@ main {
   margin-bottom: 0.15rem;
 
   a {
+    color: inherit;
     text-decoration: none;
 
     &:hover {
@@ -1308,7 +1309,6 @@ main {
   margin-bottom: 0.25rem;
 
   a {
-    color: inherit;
     text-decoration: none;
 
     &:hover {
