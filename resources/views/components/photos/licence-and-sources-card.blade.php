@@ -2,12 +2,17 @@
 
 @php
     $meta = $photo->metadata ?? [];
-    $hasLicence = !empty($meta['license']) || !empty($meta['license_url']);
+    $importSource = \App\Support\PhotoImportSource::forSpan($photo);
+    $licence = $meta['license'] ?? null;
+    $hasLicence = (!empty($licence) && !is_numeric($licence)) || !empty($meta['license_url']);
     $hasAttribution = isset($meta['requires_attribution']) || !empty($meta['author']);
-    $hasSourceMeta = !empty($meta['source']) || !empty($meta['data_source']) || !empty($meta['external_id']);
-    $sources = $photo->sources ?? [];
-    $hasSources = !empty($sources);
-    $showCard = $hasLicence || $hasAttribution || $hasSourceMeta || $hasSources;
+    $hasImportSource = $importSource['label'] || $importSource['url'] || !empty($importSource['extra_links']);
+    $isDirectUpload = \App\Support\PhotoImportSource::isDirectUpload($photo);
+    $uploaderSpan = $isDirectUpload ? \App\Support\PhotoImportSource::uploaderSpan($photo) : null;
+    $uploaderName = $isDirectUpload ? \App\Support\PhotoImportSource::uploaderName($photo) : null;
+    $hasUploader = $isDirectUpload && !empty($uploaderName);
+    $uploaderAccessible = $uploaderSpan && ($uploaderSpan->isPublic() || (auth()->check() && $uploaderSpan->isAccessibleBy(auth()->user())));
+    $showCard = $hasLicence || $hasAttribution || $hasImportSource || $hasUploader;
 @endphp
 
 @if($showCard)
@@ -20,16 +25,16 @@
         <div class="card-body">
             <dl class="row mb-0">
 
-                @if(!empty($meta['license']) || !empty($meta['license_url']))
+                @if($hasLicence)
                     <dt class="col-sm-5">Licence</dt>
                     <dd class="col-sm-7">
                         @if(!empty($meta['license_url']))
                             <a href="{{ $meta['license_url'] }}" target="_blank" rel="noopener noreferrer" class="text-break">
-                                {{ $meta['license'] ?? 'View licence' }}
-                                <i class="bi bi-box-arrow-up-right ms-1" style="font-size: 0.75rem;"></i>
+                                {{ (!empty($licence) && !is_numeric($licence)) ? $licence : 'View licence' }}
+                                <i class="bi bi-box-arrow-up-right ms-1 photo-source-external-icon"></i>
                             </a>
                         @else
-                            <span class="text-break">{{ $meta['license'] }}</span>
+                            <span class="text-break">{{ $licence }}</span>
                         @endif
                     </dd>
                 @endif
@@ -48,38 +53,42 @@
                     <dd class="col-sm-7"><span class="text-break">{{ $meta['author'] }}</span></dd>
                 @endif
 
-                @if(!empty($meta['source']))
-                    <dt class="col-sm-5">Source</dt>
-                    <dd class="col-sm-7"><span class="text-break">{{ $meta['source'] }}</span></dd>
+                @if($hasUploader)
+                    <dt class="col-sm-5">Uploaded by</dt>
+                    <dd class="col-sm-7">
+                        @if($uploaderAccessible)
+                            <x-span-link :span="$uploaderSpan" />
+                        @else
+                            <span class="text-break">{{ $uploaderName }}</span>
+                        @endif
+                    </dd>
                 @endif
 
-                @if(!empty($meta['data_source']))
-                    <dt class="col-sm-5">Data source</dt>
-                    <dd class="col-sm-7"><span class="text-break">{{ $meta['data_source'] }}</span></dd>
+                @if($importSource['label'] || $importSource['url'])
+                    <dt class="col-sm-5">Imported from</dt>
+                    <dd class="col-sm-7">
+                        @if($importSource['url'])
+                            <a href="{{ $importSource['url'] }}" target="_blank" rel="noopener noreferrer" class="text-break">
+                                {{ $importSource['label'] ?: 'Original photo' }}
+                                <i class="bi bi-box-arrow-up-right ms-1 photo-source-external-icon"></i>
+                            </a>
+                        @else
+                            <span class="text-break">{{ $importSource['label'] }}</span>
+                        @endif
+                    </dd>
                 @endif
 
-                @if(!empty($meta['external_id']))
-                    <dt class="col-sm-5">External ID</dt>
-                    <dd class="col-sm-7"><span class="text-break">{{ $meta['external_id'] }}</span></dd>
-                @endif
-
-                @if(!empty($sources))
+                @if(!empty($importSource['extra_links']))
                     <dt class="col-sm-5">Source links</dt>
                     <dd class="col-sm-7">
                         <ul class="list-unstyled mb-0">
-                            @foreach($sources as $source)
-                                @php
-                                    $url = is_array($source) ? ($source['url'] ?? null) : $source;
-                                    $title = is_array($source) ? ($source['title'] ?? $source['label'] ?? null) : null;
-                                @endphp
-                                @if($url)
-                                    <li class="mb-1">
-                                        <a href="{{ $url }}" target="_blank" rel="noopener noreferrer" class="text-break">
-                                            {{ $title ?: $url }}
-                                            <i class="bi bi-box-arrow-up-right ms-1" style="font-size: 0.75rem;"></i>
-                                        </a>
-                                    </li>
-                                @endif
+                            @foreach($importSource['extra_links'] as $link)
+                                <li class="mb-1">
+                                    <a href="{{ $link['url'] }}" target="_blank" rel="noopener noreferrer" class="text-break">
+                                        {{ $link['label'] }}
+                                        <i class="bi bi-box-arrow-up-right ms-1 photo-source-external-icon"></i>
+                                    </a>
+                                </li>
                             @endforeach
                         </ul>
                     </dd>
