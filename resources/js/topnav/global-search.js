@@ -46,13 +46,25 @@ if (typeof $ === 'function') {
                 case 'ArrowDown':
                     e.preventDefault();
                     if (panelVisible && searchResults.length > 0) {
-                        selectNext();
+                        selectVertical(1);
                     }
                     break;
                 case 'ArrowUp':
                     e.preventDefault();
                     if (panelVisible && searchResults.length > 0) {
-                        selectPrevious();
+                        selectVertical(-1);
+                    }
+                    break;
+                case 'ArrowRight':
+                    if (panelVisible && searchResults.length > 0) {
+                        e.preventDefault();
+                        selectHorizontal(1);
+                    }
+                    break;
+                case 'ArrowLeft':
+                    if (panelVisible && searchResults.length > 0) {
+                        e.preventDefault();
+                        selectHorizontal(-1);
                     }
                     break;
                 case 'Enter':
@@ -143,10 +155,10 @@ if (typeof $ === 'function') {
                     header.append(document.createTextNode(group.type_name || typeId));
                     card.append(header);
 
-                    group.results.forEach(result => {
+                    group.results.forEach((result, withinGroupIndex) => {
                         const index = searchResults.length;
                         searchResults.push(result);
-                        card.append(buildResultRow(result, index));
+                        card.append(buildResultRow(result, index, typeId, withinGroupIndex % 2));
                     });
 
                     panel.append(card);
@@ -158,10 +170,12 @@ if (typeof $ === 'function') {
             searchInput.removeAttr('aria-activedescendant');
         }
 
-        function buildResultRow(result, index) {
+        function buildResultRow(result, index, typeId, column) {
             const row = $('<a class="global-search-result"></a>')
                 .attr('href', '/spans/' + encodeURIComponent(result.id))
                 .attr('data-index', index)
+                .attr('data-group', typeId)
+                .attr('data-column', column)
                 .attr('id', 'global-search-result-' + index)
                 .attr('role', 'option')
                 .attr('aria-selected', 'false')
@@ -235,26 +249,68 @@ if (typeof $ === 'function') {
             return '';
         }
 
-        function selectNext() {
+        function selectVertical(direction) {
             if (searchResults.length === 0) return;
 
-            if (selectedIndex < searchResults.length - 1) {
-                selectedIndex++;
-            } else {
-                selectedIndex = 0;
+            if (selectedIndex < 0) {
+                selectedIndex = direction > 0 ? 0 : searchResults.length - 1;
+                updateSelection();
+                searchInput.focus();
+                return;
             }
+
+            const current = panel.find('.global-search-result[data-index="' + selectedIndex + '"]');
+            const column = current.attr('data-column') || '0';
+            const columnResults = panel.find('.global-search-result[data-column="' + column + '"]');
+            const currentPos = columnResults.index(current);
+
+            if (currentPos < 0 || columnResults.length === 0) {
+                return;
+            }
+
+            let nextPos;
+            if (direction > 0) {
+                nextPos = currentPos < columnResults.length - 1 ? currentPos + 1 : 0;
+            } else {
+                nextPos = currentPos > 0 ? currentPos - 1 : columnResults.length - 1;
+            }
+
+            selectedIndex = parseInt(columnResults.eq(nextPos).attr('data-index'), 10);
             updateSelection();
             searchInput.focus();
         }
 
-        function selectPrevious() {
+        function selectHorizontal(direction) {
             if (searchResults.length === 0) return;
 
-            if (selectedIndex > 0) {
-                selectedIndex--;
-            } else {
-                selectedIndex = searchResults.length - 1;
+            if (selectedIndex < 0) {
+                selectedIndex = 0;
+                updateSelection();
+                searchInput.focus();
+                return;
             }
+
+            const current = panel.find('.global-search-result[data-index="' + selectedIndex + '"]');
+            const groupId = current.attr('data-group');
+            const column = parseInt(current.attr('data-column') || '0', 10);
+            const targetColumn = column + direction;
+
+            if (!current.length || targetColumn < 0 || targetColumn > 1) {
+                return;
+            }
+
+            const groupResults = panel.find('.global-search-result[data-group="' + groupId + '"]');
+            const withinGroupIndex = groupResults.index(current);
+            if (withinGroupIndex < 0) {
+                return;
+            }
+
+            const targetWithinGroup = (Math.floor(withinGroupIndex / 2) * 2) + targetColumn;
+            if (targetWithinGroup >= groupResults.length) {
+                return;
+            }
+
+            selectedIndex = parseInt(groupResults.eq(targetWithinGroup).attr('data-index'), 10);
             updateSelection();
             searchInput.focus();
         }
