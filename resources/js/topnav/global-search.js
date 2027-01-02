@@ -39,7 +39,7 @@ if (typeof $ === 'function') {
             }, 300);
         });
 
-        searchInput.on('keydown', function (e) {
+        searchContainer.on('keydown', function (e) {
             const panelVisible = panel.hasClass('is-open');
 
             switch (e.key) {
@@ -133,7 +133,9 @@ if (typeof $ === 'function') {
                         return a.name.localeCompare(b.name);
                     });
 
-                    const card = $('<section class="global-search-type-card"></section>');
+                    const card = $('<section class="global-search-type-card"></section>')
+                        .attr('role', 'group')
+                        .attr('aria-label', group.type_name || typeId);
                     const header = $('<div class="global-search-type-header"></div>');
                     header.append(
                         $('<i class="text-muted"></i>').addClass('bi bi-' + window.lifespanSpanTypeIconSuffix(typeId))
@@ -153,12 +155,17 @@ if (typeof $ === 'function') {
 
             showPanel();
             selectedIndex = -1;
+            searchInput.removeAttr('aria-activedescendant');
         }
 
         function buildResultRow(result, index) {
             const row = $('<a class="global-search-result"></a>')
                 .attr('href', '/spans/' + encodeURIComponent(result.id))
-                .attr('data-index', index);
+                .attr('data-index', index)
+                .attr('id', 'global-search-result-' + index)
+                .attr('role', 'option')
+                .attr('aria-selected', 'false')
+                .attr('tabindex', '-1');
 
             if (result.thumbnail_url) {
                 const thumb = $('<img class="global-search-result-thumb" alt="">')
@@ -237,6 +244,7 @@ if (typeof $ === 'function') {
                 selectedIndex = 0;
             }
             updateSelection();
+            searchInput.focus();
         }
 
         function selectPrevious() {
@@ -248,16 +256,36 @@ if (typeof $ === 'function') {
                 selectedIndex = searchResults.length - 1;
             }
             updateSelection();
+            searchInput.focus();
         }
 
         function updateSelection() {
-            panel.find('.global-search-result').removeClass('active');
+            const rows = panel.find('.global-search-result');
+            rows.removeClass('active').attr('aria-selected', 'false');
+            searchInput.removeAttr('aria-activedescendant');
+
             if (selectedIndex >= 0 && selectedIndex < searchResults.length) {
                 const active = panel.find('.global-search-result[data-index="' + selectedIndex + '"]');
-                active.addClass('active');
+                active.addClass('active').attr('aria-selected', 'true');
                 if (active.length) {
-                    active[0].scrollIntoView({ block: 'nearest' });
+                    searchInput.attr('aria-activedescendant', active.attr('id'));
+                    scrollResultIntoView(active[0]);
                 }
+            }
+        }
+
+        function scrollResultIntoView(resultEl) {
+            const panelEl = panel[0];
+            const card = resultEl.closest('.global-search-type-card');
+            const header = card ? card.querySelector('.global-search-type-header') : null;
+            const headerHeight = header ? header.offsetHeight : 0;
+            const panelRect = panelEl.getBoundingClientRect();
+            const resultRect = resultEl.getBoundingClientRect();
+
+            if (resultRect.top < panelRect.top + headerHeight) {
+                panelEl.scrollTop -= (panelRect.top + headerHeight - resultRect.top);
+            } else if (resultRect.bottom > panelRect.bottom) {
+                panelEl.scrollTop += (resultRect.bottom - panelRect.bottom);
             }
         }
 
@@ -267,10 +295,12 @@ if (typeof $ === 'function') {
 
         function showPanel() {
             panel.removeAttr('hidden').addClass('is-open');
+            searchInput.attr('aria-expanded', 'true');
         }
 
         function hidePanel() {
             panel.removeClass('is-open').attr('hidden', true);
+            searchInput.attr('aria-expanded', 'false').removeAttr('aria-activedescendant');
             selectedIndex = -1;
         }
     });
