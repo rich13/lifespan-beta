@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\ImageStorageException;
 use Illuminate\Http\File;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -33,6 +34,7 @@ class ImageStorageService
         }
         
         $temporaryJpeg = null;
+        $storedFilename = null;
 
         try {
             $prepared = $this->ensureJpeg($file);
@@ -41,6 +43,7 @@ class ImageStorageService
             $sourceMime = $prepared['source_mime'];
 
             $filename = $filename ?: $this->generateFilename($file);
+            $storedFilename = $filename;
             $originalPath = $this->basePath . '/original/' . $filename;
 
             \Log::info('Storing image', [
@@ -50,18 +53,15 @@ class ImageStorageService
                 'original_mime_type' => $sourceMime,
             ]);
 
-            $originalUrl = Storage::disk($this->disk)->putFileAs(
-                dirname($originalPath),
-                $file,
-                basename($originalPath)
-            );
+            $this->putUploadedFileOrFail($originalPath, $file);
 
-            \Log::info('Original file stored', ['url' => $originalUrl]);
+            \Log::info('Original file stored', ['path' => $originalPath]);
 
             // Derivatives are stored beside the original. Display URLs are the
             // image proxy, built once the span id exists, so nothing expiring
             // is written onto the span.
             $this->generateImageSizes($file, $filename);
+            $this->assertAllSizesReadable($filename);
 
             return [
                 'filename' => $filename,
@@ -75,6 +75,11 @@ class ImageStorageService
                 'error' => $e->getMessage(),
                 'trace' => $e->getTraceAsString()
             ]);
+
+            if (is_string($storedFilename)) {
+                $this->deleteImageQuietly($storedFilename);
+            }
+
             throw $e;
         } finally {
             if (is_string($temporaryJpeg) && is_file($temporaryJpeg)) {
@@ -99,6 +104,7 @@ class ImageStorageService
 
         $tempHeic = tempnam(sys_get_temp_dir(), 'heic-src-');
         $jpegPath = null;
+        $newFilename = null;
 
         try {
             file_put_contents($tempHeic, $disk->get($originalPath));
@@ -106,20 +112,26 @@ class ImageStorageService
             $newFilename = $this->heicConverter->jpegFilename($filename);
             $jpegSize = filesize($jpegPath) ?: 0;
 
-            $disk->putFileAs(
-                $this->basePath.'/original',
-                new File($jpegPath),
-                $newFilename
+            $this->putUploadedFileOrFail(
+                $this->basePath.'/original/'.$newFilename,
+                new File($jpegPath)
             );
 
             $uploaded = new UploadedFile($jpegPath, $newFilename, 'image/jpeg', null, true);
             $this->generateImageSizes($uploaded, $newFilename);
+            $this->assertAllSizesReadable($newFilename);
 
             return [
                 'filename' => $newFilename,
                 'file_size' => $jpegSize,
                 'mime_type' => 'image/jpeg',
             ];
+        } catch (\Exception $e) {
+            if (is_string($newFilename) && $newFilename !== $filename) {
+                $this->deleteImageQuietly($newFilename);
+            }
+
+            throw $e;
         } finally {
             if (is_string($tempHeic) && is_file($tempHeic)) {
                 @unlink($tempHeic);
@@ -214,10 +226,12 @@ class ImageStorageService
                 $resized = $image->scaleDown($dimensions[0], $dimensions[1]);
 
                 $path = $this->basePath . '/' . $size . '/' . $filename;
-                Storage::disk($this->disk)->put($path, $resized->encode());
+                $this->putContentsOrFail($path, (string) $resized->encode());
 
                 \Log::info('Size processed', ['size' => $size, 'path' => $path]);
             }
+        } catch (ImageStorageException $e) {
+            throw $e;
         } catch (\Exception $e) {
             \Log::error('Image size generation failed', [
                 'filename' => $filename,
@@ -237,11 +251,70 @@ class ImageStorageService
 
         foreach ($sizes as $size) {
             $path = $this->basePath . '/' . $size . '/' . $filename;
-            Storage::disk($this->disk)->putFileAs(
+            $this->putUploadedFileOrFail($path, $file);
+        }
+    }
+
+    /**
+     * Write an uploaded file and refuse to continue if R2 rejects the store.
+     */
+    protected function putUploadedFileOrFail(string $path, UploadedFile|File $file): void
+    {
+        try {
+            $stored = Storage::disk($this->disk)->putFileAs(
                 dirname($path),
                 $file,
                 basename($path)
             );
+        } catch (\Throwable $e) {
+            throw new ImageStorageException('The photo could not be saved to image storage.', 0, $e);
+        }
+
+        if ($stored === false || $stored === '') {
+            throw new ImageStorageException('The photo could not be saved to image storage.');
+        }
+
+        $this->assertReadable($path);
+    }
+
+    /**
+     * Write image bytes and refuse to continue if R2 rejects the store.
+     */
+    protected function putContentsOrFail(string $path, string $contents): void
+    {
+        try {
+            $stored = Storage::disk($this->disk)->put($path, $contents);
+        } catch (\Throwable $e) {
+            throw new ImageStorageException('The photo could not be saved to image storage.', 0, $e);
+        }
+
+        if ($stored === false) {
+            throw new ImageStorageException('The photo could not be saved to image storage.');
+        }
+
+        $this->assertReadable($path);
+    }
+
+    /**
+     * Confirm the stored object is actually present, matching the image proxy check.
+     */
+    protected function assertReadable(string $path): void
+    {
+        try {
+            $exists = Storage::disk($this->disk)->exists($path);
+        } catch (\Throwable $e) {
+            throw new ImageStorageException('The photo could not be confirmed in image storage.', 0, $e);
+        }
+
+        if (! $exists) {
+            throw new ImageStorageException('The photo could not be confirmed in image storage.');
+        }
+    }
+
+    protected function assertAllSizesReadable(string $filename): void
+    {
+        foreach (['original', 'large', 'medium', 'thumbnail'] as $size) {
+            $this->assertReadable($this->basePath.'/'.$size.'/'.$filename);
         }
     }
 
@@ -270,6 +343,18 @@ class ImageStorageService
         }
 
         return $deleted;
+    }
+
+    protected function deleteImageQuietly(string $filename): void
+    {
+        try {
+            $this->deleteImage($filename);
+        } catch (\Throwable $e) {
+            \Log::warning('Could not clean up a failed photo store', [
+                'filename' => $filename,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**
