@@ -99,7 +99,12 @@ class WikimediaCommonsApiServiceSearchTest extends TestCase
         $this->assertSame('File:Donald Trump Jr. crop.jpg', $first['data'][1]['title']);
         $this->assertSame($first, $second);
         Http::assertSentCount(2);
-        $this->assertTrue(Cache::has('wikimedia_search_v4_Donald Trump Jr._0_192'));
+        Http::assertSent(function ($request) {
+            return ($request['generator'] ?? null) === 'search'
+                && (int) ($request['gsrlimit'] ?? 0) === 48
+                && (int) ($request['gsroffset'] ?? -1) === 0;
+        });
+        $this->assertTrue(Cache::has('wikimedia_search_v5_Donald Trump Jr._0_48'));
     }
 
     public function test_a_genuine_empty_search_is_cached(): void
@@ -169,7 +174,7 @@ class WikimediaCommonsApiServiceSearchTest extends TestCase
             $this->assertSame('Search is currently too busy. Please try again later.', $e->getMessage());
         }
 
-        $this->assertFalse(Cache::has('wikimedia_search_v4_Donald Trump Jr._0_192'));
+        $this->assertFalse(Cache::has('wikimedia_search_v5_Donald Trump Jr._0_48'));
 
         $retry = $service->searchImages('Donald Trump Jr.', 1, 48);
 
@@ -217,7 +222,7 @@ class WikimediaCommonsApiServiceSearchTest extends TestCase
             $this->assertSame('Wikimedia Commons search failed with HTTP 503', $e->getMessage());
         }
 
-        $this->assertFalse(Cache::has('wikimedia_search_v4_Example_0_192'));
+        $this->assertFalse(Cache::has('wikimedia_search_v5_Example_0_48'));
 
         $retry = $service->searchImages('Example', 1, 48);
 
@@ -300,11 +305,11 @@ class WikimediaCommonsApiServiceSearchTest extends TestCase
         $this->assertNull($results['data'][2]['date_label']);
     }
 
-    public function test_pages_in_the_same_relevance_window_share_one_cached_fetch(): void
+    public function test_each_results_page_is_fetched_with_one_search_request(): void
     {
-        $pages = [];
-        for ($i = 1; $i <= 50; $i++) {
-            $pages[] = $this->commonsImagePage(
+        $firstPage = [];
+        for ($i = 1; $i <= 48; $i++) {
+            $firstPage[] = $this->commonsImagePage(
                 $i,
                 'File:Example '.$i.'.jpg',
                 $i,
@@ -313,29 +318,43 @@ class WikimediaCommonsApiServiceSearchTest extends TestCase
             );
         }
 
-        Http::fake([
-            'https://commons.wikimedia.org/w/api.php*' => Http::sequence()
-                ->push($this->commonsSearchResponse($pages, 60), 200)
-                ->push($this->commonsSearchResponse([
-                    $this->commonsImagePage(
-                        51,
-                        'File:Example 51.jpg',
-                        1,
-                        'https://thumb.wikimedia.org/example-51.jpg',
-                        '2019-07-24'
-                    ),
-                ], 60), 200),
-        ]);
+        $secondPage = [];
+        for ($i = 49; $i <= 51; $i++) {
+            $secondPage[] = $this->commonsImagePage(
+                $i,
+                'File:Example '.$i.'.jpg',
+                $i - 48,
+                'https://thumb.wikimedia.org/example-'.$i.'.jpg',
+                '2019-07-24'
+            );
+        }
+
+        Http::fake(function ($request) use ($firstPage, $secondPage) {
+            $offset = (int) ($request['gsroffset'] ?? 0);
+
+            return Http::response(
+                $this->commonsSearchResponse($offset === 0 ? $firstPage : $secondPage, 51),
+                200
+            );
+        });
 
         $service = app(WikimediaCommonsApiService::class);
         $first = $service->searchImages('Example', 1, 48);
+        $cachedFirst = $service->searchImages('Example', 1, 48);
         $second = $service->searchImages('Example', 2, 48);
 
         $this->assertCount(48, $first['data']);
         $this->assertSame('File:Example 1.jpg', $first['data'][0]['title']);
+        $this->assertSame($first, $cachedFirst);
         $this->assertCount(3, $second['data']);
         $this->assertSame('File:Example 49.jpg', $second['data'][0]['title']);
         Http::assertSentCount(2);
-        $this->assertTrue(Cache::has('wikimedia_search_v4_Example_0_192'));
+        Http::assertSent(function ($request) {
+            return ($request['generator'] ?? null) === 'search'
+                && (int) ($request['gsroffset'] ?? -1) === 48
+                && (int) ($request['gsrlimit'] ?? 0) === 48;
+        });
+        $this->assertTrue(Cache::has('wikimedia_search_v5_Example_0_48'));
+        $this->assertTrue(Cache::has('wikimedia_search_v5_Example_48_48'));
     }
 }

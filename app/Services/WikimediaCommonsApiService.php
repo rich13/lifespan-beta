@@ -13,8 +13,8 @@ class WikimediaCommonsApiService
 {
     protected string $baseUrl = 'https://commons.wikimedia.org/w/api.php';
     protected array $headers;
-    protected int $searchChunkSize = 48;
-    protected int $searchWindowPages = 4;
+    protected int $dateLookupChunkSize = 50;
+    protected int $tooBusyRetryDelayMicroseconds = 2000000;
 
     public function __construct(
         protected WikimediaPhotoDateParser $photoDateParser
@@ -30,59 +30,33 @@ class WikimediaCommonsApiService
      */
     public function searchImages(string $query, int $page = 1, int $perPage = 48): array
     {
-        $perPage = max($perPage, 1);
+        $perPage = min(max($perPage, 1), 50);
         $page = max($page, 1);
-        $windowSize = $perPage * $this->searchWindowPages;
-        $windowOffset = intdiv(($page - 1) * $perPage, $windowSize) * $windowSize;
+        $offset = ($page - 1) * $perPage;
 
-        // v4 stores taken dates and a reordered relevance window.
-        $cacheKey = "wikimedia_search_v4_{$query}_{$windowOffset}_{$windowSize}";
+        // v5 fetches one result page, then puts dated images first on that page.
+        $cacheKey = "wikimedia_search_v5_{$query}_{$offset}_{$perPage}";
 
-        $window = Cache::remember($cacheKey, 3600, function () use ($query, $windowOffset, $windowSize) {
-            return $this->fetchPrioritisedSearchWindow($query, $windowOffset, $windowSize);
+        $pageResults = Cache::remember($cacheKey, 3600, function () use ($query, $offset, $perPage) {
+            $chunk = $this->fetchSearchChunk($query, $offset, $perPage);
+
+            return [
+                'data' => $this->prioritiseDatedResults($this->attachMissingTakenDates($chunk['data'])),
+                'meta' => [
+                    'total' => $chunk['total'],
+                ],
+            ];
         });
 
-        $indexInWindow = (($page - 1) * $perPage) - $windowOffset;
-        $totalHits = (int) ($window['meta']['total'] ?? 0);
+        $totalHits = (int) ($pageResults['meta']['total'] ?? 0);
 
         return [
-            'data' => array_slice($window['data'] ?? [], $indexInWindow, $perPage),
+            'data' => $pageResults['data'] ?? [],
             'meta' => [
                 'total' => $totalHits,
                 'current_page' => $page,
                 'per_page' => $perPage,
                 'last_page' => (int) ceil($totalHits / $perPage),
-            ],
-        ];
-    }
-
-    /**
-     * Fetch a relevance window, resolve taken dates, and put dated images first.
-     *
-     * @return array{data: list<array<string, mixed>>, meta: array{total: int}}
-     */
-    protected function fetchPrioritisedSearchWindow(string $query, int $windowOffset, int $windowSize): array
-    {
-        $results = [];
-        $totalHits = 0;
-        $fetched = 0;
-
-        while ($fetched < $windowSize) {
-            $limit = min($this->searchChunkSize, $windowSize - $fetched);
-            $chunk = $this->fetchSearchChunk($query, $windowOffset + $fetched, $limit);
-            $totalHits = $chunk['total'];
-            $results = array_merge($results, $chunk['data']);
-            $fetched += $limit;
-
-            if ($chunk['received'] < $limit) {
-                break;
-            }
-        }
-
-        return [
-            'data' => $this->prioritiseDatedResults($this->attachMissingTakenDates($results)),
-            'meta' => [
-                'total' => $totalHits,
             ],
         ];
     }
@@ -137,7 +111,7 @@ class WikimediaCommonsApiService
 
             if ($tooBusy && $attempt < 3) {
                 if (! app()->runningUnitTests()) {
-                    usleep(500000);
+                    usleep($this->tooBusyRetryDelayMicroseconds);
                 }
                 continue;
             }
@@ -235,7 +209,7 @@ class WikimediaCommonsApiService
         }
 
         $datesById = [];
-        foreach (array_chunk($missingIds, 20) as $chunk) {
+        foreach (array_chunk($missingIds, $this->dateLookupChunkSize) as $chunk) {
             $response = $this->commonsGet([
                 'action' => 'query',
                 'pageids' => implode('|', $chunk),
