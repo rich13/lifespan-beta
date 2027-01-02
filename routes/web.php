@@ -182,6 +182,13 @@ Route::post('/sentry-test', function() {
 Route::get('/_/spans/{spanSlug}', [ExperimentalSpanController::class, 'show'])
     ->name('spans.experimental.show');
 
+Route::middleware(['auth', 'profile.complete'])->group(function () {
+    Route::get('/_/home', [App\Http\Controllers\ExperimentalHomeController::class, 'show'])
+        ->name('home.experimental');
+    Route::get('/_/home/echoes', [App\Http\Controllers\ExperimentalHomeController::class, 'echoes'])
+        ->name('home.experimental.echoes');
+});
+
 Route::get('/modals/new-span', [NewSpanModalController::class, 'show'])
     ->middleware('auth')
     ->name('modals.new-span');

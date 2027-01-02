@@ -109,6 +109,7 @@ import './places/celestial';
 import './explore/echo';
 import './explore/echolocation';
 import './date-explore-echoes';
+import './home-experimental';
 import './collections/show';
 import './echoes/show';
 import './spans/improve-connection';
