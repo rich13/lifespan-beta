@@ -7,6 +7,7 @@ export default defineConfig({
         laravel({
             input: [
                 'resources/scss/app.scss',
+                'resources/css/app.css',
                 'resources/js/app.js',
                 'resources/js/routes.js',
                 'resources/js/tools-button-functions.js',
