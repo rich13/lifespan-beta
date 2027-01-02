@@ -2681,6 +2681,40 @@ $admin-tool-groups: (
   object-fit: contain;
 }
 
+.photo-edit-preview-card {
+  position: sticky;
+  top: 4.5rem;
+}
+
+body.has-span-status-bar .photo-edit-preview-card {
+  top: calc(4.5rem + var(--span-status-bar-min-height));
+}
+
+.photo-edit-preview-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 16rem;
+  padding: 0.75rem;
+  background: var(--bs-secondary-bg);
+}
+
+.photo-edit-preview-image {
+  display: block;
+  width: 100%;
+  max-height: min(70vh, 36rem);
+  object-fit: contain;
+}
+
+.photo-edit-preview-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--bs-secondary-color);
+  font-size: 2.5rem;
+}
+
 .photo-show-missing-image {
   font-size: 4rem;
 }

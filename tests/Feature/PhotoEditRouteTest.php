@@ -18,6 +18,51 @@ class PhotoEditRouteTest extends TestCase
         $response->assertOk();
         $response->assertViewIs('photos.edit');
         $response->assertSee('Thatcher portrait');
+        $response->assertSee('photo-edit-form', false);
+        $response->assertSee('photo-edit-page', false);
+        $response->assertDontSee('Photo Preview');
+        $response->assertDontSee('Photo Details');
+        $response->assertDontSee('Back to Photo');
+        $response->assertSee('data-span-status-bar', false);
+        $response->assertDontSee('id="access_level"', false);
+        $response->assertDontSee('id="photographer"', false);
+        $response->assertDontSee('id="location"', false);
+        $response->assertDontSee('id="tags"', false);
+    }
+
+    public function test_photo_edit_save_keeps_the_existing_access_level(): void
+    {
+        $user = User::factory()->create();
+        $photo = $this->datedPhoto($user, 'Shared portrait', 1996, 3, 8);
+        $photo->forceFill(['access_level' => 'shared'])->save();
+
+        $this->actingAs($user)
+            ->put(route('photos.update', $photo), $this->datePayload($photo, '8', '3', '1996'))
+            ->assertRedirect(route('photos.show', $photo));
+
+        $this->assertSame('shared', $photo->fresh()->access_level);
+    }
+
+    public function test_photo_edit_save_keeps_import_metadata_that_is_not_on_the_form(): void
+    {
+        $user = User::factory()->create();
+        $photo = $this->datedPhoto($user, 'Imported portrait', 2011, 6, 7);
+        $photo->forceFill([
+            'metadata' => array_merge($photo->metadata ?? [], [
+                'photographer' => 'Studio',
+                'location' => 'Lewisham',
+                'tags' => ['family', 'visit'],
+            ]),
+        ])->save();
+
+        $this->actingAs($user)
+            ->put(route('photos.update', $photo), $this->datePayload($photo->fresh(), '7', '6', '2011'))
+            ->assertRedirect(route('photos.show', $photo));
+
+        $metadata = $photo->fresh()->metadata;
+        $this->assertSame('Studio', $metadata['photographer']);
+        $this->assertSame('Lewisham', $metadata['location']);
+        $this->assertSame(['family', 'visit'], $metadata['tags']);
     }
 
     public function test_photo_edit_date_fields_follow_the_stored_precision(): void
@@ -203,7 +248,7 @@ class PhotoEditRouteTest extends TestCase
             'start_month' => $month,
             'start_year' => $year,
             'metadata' => [
-                'photographer' => 'Studio',
+                'camera' => 'Leica',
             ],
         ];
     }

@@ -111,6 +111,12 @@ class SpanStatusBarTest extends TestCase
             ->assertSee('data-span-status-bar', false)
             ->assertDontSee('Photo Status');
 
+        $this->get(route('photos.edit', $photo))
+            ->assertOk()
+            ->assertSee('data-span-status-bar', false)
+            ->assertSee('data-component="status-buttons"', false)
+            ->assertDontSee('id="access_level"', false);
+
         $this->get(route('stories.show', $story))
             ->assertOk()
             ->assertSee('data-span-status-bar', false)

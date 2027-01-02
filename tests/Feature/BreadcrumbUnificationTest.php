@@ -116,6 +116,27 @@ class BreadcrumbUnificationTest extends TestCase
         $this->assertBreadcrumbStartsWith($response->getContent(), 'Notes');
     }
 
+    public function test_photo_edit_uses_the_shared_breadcrumb(): void
+    {
+        $user = User::factory()->create();
+        $photo = Span::factory()->create([
+            'name' => 'Breadcrumb Photo',
+            'type_id' => 'thing',
+            'metadata' => ['subtype' => 'photo'],
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'access_level' => 'private',
+        ]);
+
+        $response = $this->actingAs($user)->get(route('photos.edit', $photo));
+
+        $response->assertOk();
+        $this->assertSame(1, substr_count($response->getContent(), 'aria-label="breadcrumb"'));
+        $this->assertBreadcrumbStartsWith($response->getContent(), 'Photos');
+        $response->assertSee('Breadcrumb Photo');
+        $response->assertSee('Edit');
+    }
+
     public function test_twitter_import_uses_the_settings_breadcrumb(): void
     {
         $user = User::factory()->create();

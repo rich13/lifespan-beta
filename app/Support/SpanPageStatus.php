@@ -36,7 +36,7 @@ final class SpanPageStatus
                 : null;
         }
 
-        if (request()->routeIs('photos.show')) {
+        if (request()->routeIs('photos.show', 'photos.edit')) {
             $photo = $viewData['photo'] ?? null;
 
             return $photo instanceof Span
