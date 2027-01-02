@@ -142,6 +142,7 @@
         cursor: pointer;
         transition: all 0.15s ease;
         border-bottom: none;
+        white-space: normal;
     }
     
     #mobileRightNav #mobile-global-search-dropdown .dropdown-item:hover {
@@ -162,6 +163,37 @@
     #mobileRightNav #mobile-global-search-dropdown .dropdown-item.active small {
         color: rgba(255, 255, 255, 0.8) !important;
     }
+
+    #mobileRightNav .mobile-search-subtype {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+    }
+
+    #mobileRightNav .mobile-search-snippet {
+        display: block;
+        margin-top: 0.15rem;
+        color: #6c757d;
+        font-size: 0.8rem;
+        line-height: 1.3;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    #mobileRightNav #mobile-global-search-dropdown .dropdown-item.active .mobile-search-snippet {
+        color: rgba(255, 255, 255, 0.85);
+    }
+
+    #mobileRightNav .mobile-search-match {
+        padding: 0;
+        background: #ffe08a;
+        color: inherit;
+    }
+
+    #mobileRightNav #mobile-global-search-dropdown .dropdown-item.active .mobile-search-match {
+        background: rgba(255, 255, 255, 0.28);
+        color: #fff;
+    }
     
     #mobileRightNav #mobile-global-search-dropdown .dropdown-item.active i {
         color: rgba(255, 255, 255, 0.9) !important;
@@ -174,6 +206,8 @@
         z-index: 1;
         border-top: 1px solid rgba(0, 0, 0, 0.1);
         margin-top: 0;
+        font-size: 0.75rem;
+        background-color: #f8f9fa;
     }
     
     #mobileRightNav #mobile-global-search-dropdown .dropdown-header:first-child {
@@ -304,7 +338,7 @@ $(document).ready(function() {
         $.ajax({
             url: '/spans/search',
             method: 'GET',
-            data: { q: query },
+            data: { q: query, mode: 'advanced' },
             headers: {
                 'X-CSRF-TOKEN': csrfToken,
                 'Accept': 'application/json'
@@ -323,6 +357,83 @@ $(document).ready(function() {
         });
     }
 
+    function mobileDisplayGroups(results) {
+        const typeGroups = [];
+        const typeIndex = {};
+
+        results.forEach(result => {
+            if (typeIndex[result.type_id] === undefined) {
+                typeIndex[result.type_id] = typeGroups.length;
+                typeGroups.push({
+                    type_id: result.type_id,
+                    type_name: result.type_name,
+                    results: []
+                });
+            }
+            typeGroups[typeIndex[result.type_id]].results.push(result);
+        });
+
+        const groups = [];
+        typeGroups.forEach(typeGroup => {
+            if (typeGroup.type_id !== 'thing' && typeGroup.type_id !== 'person') {
+                groups.push({
+                    label: typeGroup.type_name || typeGroup.type_id,
+                    iconSuffix: window.lifespanSpanTypeIconSuffix(typeGroup.type_id),
+                    results: typeGroup.results
+                });
+                return;
+            }
+
+            mobileSubtypeGroups(typeGroup).forEach(subtypeGroup => {
+                groups.push({
+                    label: mobileSubtypeLabel(subtypeGroup.subtype, typeGroup.type_name),
+                    iconSuffix: subtypeGroup.subtype
+                        ? window.lifespanBootstrapIconSuffix('subtype', subtypeGroup.subtype, typeGroup.type_id)
+                        : window.lifespanSpanTypeIconSuffix(typeGroup.type_id),
+                    results: subtypeGroup.results
+                });
+            });
+        });
+
+        return groups;
+    }
+
+    function mobileSubtypeGroups(typeGroup) {
+        const groups = [];
+        const index = {};
+
+        typeGroup.results.forEach(result => {
+            const subtype = mobileGroupSubtype(result);
+            if (index[subtype] === undefined) {
+                index[subtype] = groups.length;
+                groups.push({
+                    subtype: subtype,
+                    results: []
+                });
+            }
+            groups[index[subtype]].results.push(result);
+        });
+
+        return groups;
+    }
+
+    function mobileGroupSubtype(result) {
+        if (result.type_id === 'person') {
+            return result.subtype === 'public_figure' ? 'public_figure' : 'private_individual';
+        }
+
+        return result.subtype || '';
+    }
+
+    function mobileSubtypeLabel(subtype, typeName) {
+        if (!subtype) {
+            return typeName || 'Thing';
+        }
+
+        const label = subtype.replace(/_/g, ' ');
+        return label.charAt(0).toUpperCase() + label.slice(1);
+    }
+
     // Display search results
     function displayResults(results) {
         const dropdown = $('#mobile-global-search-dropdown');
@@ -333,68 +444,47 @@ $(document).ready(function() {
         if (results.length === 0) {
             dropdown.append('<div class="dropdown-item text-muted">No results found</div>');
         } else {
-            // Group results by type
-            const groupedResults = {};
-            results.forEach(result => {
-                if (!groupedResults[result.type_id]) {
-                    groupedResults[result.type_id] = {
-                        type_name: result.type_name,
-                        results: []
-                    };
-                }
-                groupedResults[result.type_id].results.push(result);
-            });
+            const query = searchInput.val().trim();
 
-            // Sort type keys to prioritize 'person' first, then alphabetically
-            const sortedTypeKeys = Object.keys(groupedResults).sort((a, b) => {
-                if (a === 'person') return -1;
-                if (b === 'person') return 1;
-                return a.localeCompare(b);
-            });
-            
-            // Display each type group
-            sortedTypeKeys.forEach(typeId => {
-                const group = groupedResults[typeId];
-                
-                // Sort results by subtype within this type group
-                // Put results with subtypes first (sorted alphabetically), then results without subtypes
-                group.results.sort((a, b) => {
-                    if (a.subtype && !b.subtype) return -1;
-                    if (!a.subtype && b.subtype) return 1;
-                    if (a.subtype && b.subtype) {
-                        return a.subtype.localeCompare(b.subtype);
-                    }
-                    return a.name.localeCompare(b.name);
-                });
-                
-                // Add type header
-                const header = $(`
-                    <div class="dropdown-header d-flex align-items-center gap-2 py-1 px-3 text-uppercase fw-bold" style="font-size: 0.75rem; background-color: #f8f9fa;">
-                        <i class="bi bi-${window.lifespanSpanTypeIconSuffix(typeId)} text-muted"></i>
-                        ${group.type_name}
-                    </div>
-                `);
+            // Type groups follow ranked order. Thing results are then split by subtype.
+            mobileDisplayGroups(results).forEach(group => {
+                const header = $('<div class="dropdown-header d-flex align-items-center gap-2 py-1 px-3 text-uppercase fw-bold"></div>');
+                header.append($('<i class="text-muted"></i>').addClass('bi bi-' + group.iconSuffix));
+                header.append(document.createTextNode(group.label));
                 dropdown.append(header);
-                
-                // Add results for this type
+
                 group.results.forEach(result => {
                     const index = searchResults.length;
                     searchResults.push(result);
-                    
-                    // Format subtype display if present (without repeating the type)
-                    let subtypeDisplay = '';
+
+                    const item = $('<div class="dropdown-item d-flex align-items-center gap-2 ps-4"></div>')
+                        .attr('data-index', index);
+                    const body = $('<div class="flex-grow-1"></div>');
+                    const title = $('<div class="fw-medium"></div>');
+                    appendMobileHighlighted(title, result.name || '', query);
+
                     if (result.subtype) {
-                        const subtypeCapitalized = result.subtype.charAt(0).toUpperCase() + result.subtype.slice(1);
-                        subtypeDisplay = `<small class="text-muted">${subtypeCapitalized}</small>`;
+                        const subtypeCapitalized = mobileSubtypeLabel(result.subtype, '');
+                        const subtypeMeta = $('<small class="text-muted mobile-search-subtype"></small>');
+                        subtypeMeta.append(
+                            $('<i aria-hidden="true"></i>').addClass(
+                                'bi bi-' + window.lifespanBootstrapIconSuffix('subtype', result.subtype, result.type_id)
+                            )
+                        );
+                        subtypeMeta.append(document.createTextNode(subtypeCapitalized));
+                        title.append(document.createTextNode(' '));
+                        title.append(subtypeMeta);
                     }
-                    
-                    const item = $(`
-                        <div class="dropdown-item d-flex align-items-center gap-2 ps-4" data-index="${index}">
-                            <div class="flex-grow-1">
-                                <div class="fw-medium">${result.name} ${subtypeDisplay}</div>
-                            </div>
-                        </div>
-                    `);
+
+                    body.append(title);
+
+                    if ((result.match_field === 'description' || result.match_field === 'connection') && result.match_snippet) {
+                        const snippet = $('<small class="mobile-search-snippet"></small>');
+                        appendMobileHighlighted(snippet, result.match_snippet, query);
+                        body.append(snippet);
+                    }
+
+                    item.append(body);
                     
                     item.on('click', function() {
                         selectResult(result);
@@ -431,6 +521,13 @@ $(document).ready(function() {
     function selectPrevious() {
         if (searchResults.length === 0) return;
         
+        if (selectedIndex === 0) {
+            selectedIndex = -1;
+            updateSelection();
+            searchInput.focus();
+            return;
+        }
+
         if (selectedIndex > 0) {
             selectedIndex--;
         } else {
@@ -445,6 +542,67 @@ $(document).ready(function() {
         $('#mobile-global-search-dropdown .dropdown-item').removeClass('active');
         if (selectedIndex >= 0 && selectedIndex < searchResults.length) {
             $(`#mobile-global-search-dropdown .dropdown-item[data-index="${selectedIndex}"]`).addClass('active');
+        }
+    }
+
+    function mobileHighlightTerms(query) {
+        return String(query || '')
+            .split('+')
+            .map(term => term.trim())
+            .filter(term => term.length > 0)
+            .sort((left, right) => right.length - left.length);
+    }
+
+    function appendMobileHighlighted(target, text, query) {
+        const source = String(text || '');
+        const terms = mobileHighlightTerms(query);
+        if (terms.length === 0) {
+            target.text(source);
+            return;
+        }
+
+        const lowerSource = source.toLowerCase();
+        const ranges = [];
+        terms.forEach(term => {
+            const needle = term.toLowerCase();
+            let cursor = 0;
+            let matchAt = lowerSource.indexOf(needle, cursor);
+            while (matchAt !== -1) {
+                ranges.push([matchAt, matchAt + needle.length]);
+                cursor = matchAt + needle.length;
+                matchAt = lowerSource.indexOf(needle, cursor);
+            }
+        });
+
+        if (ranges.length === 0) {
+            target.text(source);
+            return;
+        }
+
+        ranges.sort((left, right) => left[0] - right[0] || right[1] - left[1]);
+        const merged = [];
+        ranges.forEach(range => {
+            const last = merged[merged.length - 1];
+            if (last && range[0] <= last[1]) {
+                last[1] = Math.max(last[1], range[1]);
+                return;
+            }
+            merged.push(range.slice());
+        });
+
+        let cursor = 0;
+        merged.forEach(range => {
+            if (range[0] > cursor) {
+                target.append(document.createTextNode(source.slice(cursor, range[0])));
+            }
+            target.append(
+                $('<mark class="mobile-search-match"></mark>').text(source.slice(range[0], range[1]))
+            );
+            cursor = range[1];
+        });
+
+        if (cursor < source.length) {
+            target.append(document.createTextNode(source.slice(cursor)));
         }
     }
 

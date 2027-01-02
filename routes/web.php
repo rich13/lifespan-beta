@@ -28,6 +28,7 @@ use App\Http\Controllers\Admin\BookImportController;
 use App\Http\Controllers\Admin\NasaSpaceflightImportController;
 use App\Http\Controllers\AdminModeController;
 use App\Http\Controllers\FriendsController;
+use App\Http\Controllers\MomentSearchController;
 use App\Http\Controllers\NewSpanController;
 use App\Http\Controllers\NewSpanModalController;
 use App\Http\Controllers\CollectionsController;
@@ -354,6 +355,10 @@ Route::middleware('web')->group(function () {
         Route::get('/{subject}', [SpanController::class, 'showTimeline'])
             ->name('spans.timeline-view');
     });
+
+    Route::get('/moments/search', [MomentSearchController::class, 'search'])
+        ->middleware('throttle:expensive-guest')
+        ->name('moments.search');
 
     // Span routes
     Route::prefix('spans')->group(function () {

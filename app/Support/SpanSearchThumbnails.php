@@ -9,7 +9,9 @@ use Illuminate\Support\Collection;
 /**
  * Batch-loads a thumbnail URL for each span in a search result set.
  *
- * Featured photo, then collection cover, then a stored thumbnail or image URL.
+ * A photo uses its own image. Other spans use album cover art, then a featured
+ * photo, then a track's album cover, then a collection cover, then a stored
+ * thumbnail or image URL.
  */
 final class SpanSearchThumbnails
 {
@@ -25,6 +27,7 @@ final class SpanSearchThumbnails
 
         $spanIds = $spans->pluck('id')->all();
         $featuredUrls = SpanShowLookups::firstFeaturedPhotoUrlBySpanId($spanIds);
+        $albumCoverUrls = self::albumCoverUrlsBySpanId($spans);
 
         $collectionIds = $spans
             ->filter(fn (Span $span) => $span->isCollection())
@@ -34,9 +37,63 @@ final class SpanSearchThumbnails
 
         $urls = [];
         foreach ($spans as $span) {
-            $urls[$span->id] = $featuredUrls->get($span->id)
+            $urls[$span->id] = self::photoUrl($span)
+                ?? $albumCoverUrls[$span->id]
+                ?? $featuredUrls->get($span->id)
                 ?? $coverUrls[$span->id]
                 ?? self::metadataUrl($span);
+        }
+
+        return $urls;
+    }
+
+    /**
+     * Album results use their own cover. Tracks use the containing album cover.
+     *
+     * @param  Collection<int, Span>  $spans
+     * @return array<string, string>
+     */
+    private static function albumCoverUrlsBySpanId(Collection $spans): array
+    {
+        $urls = [];
+        $trackIds = [];
+
+        foreach ($spans as $span) {
+            if ($span->type_id !== 'thing') {
+                continue;
+            }
+
+            if ($span->subtype === 'album') {
+                $url = $span->storedCoverArtUrl('small');
+                if ($url) {
+                    $urls[$span->id] = $url;
+                }
+            } elseif ($span->subtype === 'track') {
+                $trackIds[] = $span->id;
+            }
+        }
+
+        if ($trackIds === []) {
+            return $urls;
+        }
+
+        $albumsByTrackId = Connection::query()
+            ->without('connectionSpan')
+            ->where('type_id', 'contains')
+            ->whereIn('child_id', $trackIds)
+            ->whereHas('parent', function ($query) {
+                $query->where('type_id', 'thing')
+                    ->whereJsonContains('metadata->subtype', 'album');
+            })
+            ->with('parent')
+            ->get()
+            ->groupBy('child_id');
+
+        foreach ($albumsByTrackId as $trackId => $connections) {
+            $url = $connections->first()?->parent?->storedCoverArtUrl('small');
+            if ($url) {
+                $urls[$trackId] = $url;
+            }
         }
 
         return $urls;
@@ -97,6 +154,15 @@ final class SpanSearchThumbnails
         }
 
         return $urls;
+    }
+
+    private static function photoUrl(Span $span): ?string
+    {
+        if ($span->type_id !== 'thing' || $span->subtype !== 'photo') {
+            return null;
+        }
+
+        return StoredImageUrl::forSpan($span, 'thumbnail');
     }
 
     private static function metadataUrl(Span $span): ?string

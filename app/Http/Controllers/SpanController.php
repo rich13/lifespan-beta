@@ -33,6 +33,7 @@ use App\Services\SpreadsheetValidationService;
 use App\Services\DesertIslandDiscsExploreService;
 use App\Services\PlaqueVirtualPlaqueService;
 use App\Services\Lifespan\UrlDateParser;
+use App\Services\SpanSearchService;
 use App\Services\SpanTimelineSeedService;
 
 use InvalidArgumentException;
@@ -3743,40 +3744,8 @@ class SpanController extends Controller
     /**
      * Search for spans (JSON API for autocomplete)
      */
-    public function search(Request $request)
+    public function search(Request $request, SpanSearchService $spanSearch)
     {
-        $query = $request->get('q');
-        $type = $request->get('type');
-        $user = Auth::user();
-
-        // Start with spans the user can see, excluding connections
-        $spans = Span::query()->whereNot('type_id', 'connection');
-        $spans->viewableBy($user);
-
-        // Add type restriction if specified
-        if ($type) {
-            $spans->where('type_id', $type);
-        }
-        
-        // Support multiple types (comma-separated)
-        $types = $request->get('types');
-        if ($types) {
-            $typeArray = explode(',', $types);
-            $spans->whereIn('type_id', $typeArray);
-        }
-
-        // Search by name
-        if ($query) {
-            $spans->where('name', 'ilike', "%{$query}%");
-        }
-
-        // Order by connection count (richer spans first)
-        $spans->withCount(['connectionsAsSubject', 'connectionsAsObject'])
-            ->orderByRaw(
-                '(SELECT COUNT(*) FROM connections WHERE connections.parent_id = spans.id) + ' .
-                '(SELECT COUNT(*) FROM connections WHERE connections.child_id = spans.id) DESC'
-            );
-
         $limit = $request->integer('limit', 10);
         if ($limit < 1) {
             $limit = 10;
@@ -3784,14 +3753,15 @@ class SpanController extends Controller
         $limit = min($limit, 30);
 
         // Get results with type information
-        $matches = $spans->with('type')
-            ->limit($limit)
-            ->get();
+        $matches = $spanSearch->search($request, Auth::user(), $limit);
 
         $thumbnailUrls = SpanSearchThumbnails::urlsBySpanId($matches);
 
-        $results = $matches->map(function ($span) use ($thumbnailUrls) {
-            return [
+        $advanced = $request->get('mode') === SpanSearchService::MODE_ADVANCED;
+        $queryText = trim((string) $request->get('q', ''));
+
+        $results = $matches->map(function ($span) use ($thumbnailUrls, $spanSearch, $advanced, $queryText) {
+            $payload = [
                 'id' => $span->id,
                 'name' => $span->name,
                 'type_id' => $span->type_id,
@@ -3802,6 +3772,12 @@ class SpanController extends Controller
                 'end_year' => $span->end_year,
                 'thumbnail_url' => $thumbnailUrls[$span->id] ?? null,
             ];
+
+            if ($advanced) {
+                $payload = array_merge($payload, $spanSearch->explain($span, $queryText));
+            }
+
+            return $payload;
         });
 
         return response()->json([
