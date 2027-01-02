@@ -978,6 +978,37 @@ body.has-span-status-bar .app-topnav-stack > :first-child {
     font-size: 0.8125rem;
 }
 
+.photos-subnav {
+    justify-content: flex-end;
+}
+
+.photos-subnav-filters {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-left: auto;
+}
+
+.photos-subnav-search {
+    width: 10rem;
+    flex-shrink: 0;
+}
+
+.photos-subnav .btn-group {
+    margin-left: 0;
+}
+
+.photos-subnav-filters .photos-filter-btn-group .btn {
+    padding: 0.2rem 0.5rem;
+    font-size: 0.8rem;
+}
+
+.photos-subnav-filters .photos-filter-btn-group label.btn {
+    white-space: nowrap;
+}
+
 .page-title {
     align-self: stretch;
     flex-shrink: 1;

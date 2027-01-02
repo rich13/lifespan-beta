@@ -28,6 +28,7 @@ $spanPageStatus = \App\Support\SpanPageStatus::fromViewData([
     'photo' => $photo ?? null,
     'story' => $story ?? null,
 ]);
+$hasSubnav = view()->hasSection('subnav');
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['sidebar-collapsed' => $sidebarCollapsed])>
@@ -509,7 +510,7 @@ $spanPageStatus = \App\Support\SpanPageStatus::fromViewData([
         })();
         </script>
     </head>
-    <body class="bg-light{{ $spanPageStatus ? ' has-span-status-bar' : '' }}" data-tour-audience="{{ auth()->check() ? 'user' : 'guest' }}">
+    <body class="bg-light{{ ($spanPageStatus || $hasSubnav) ? ' has-span-status-bar' : '' }}" data-tour-audience="{{ auth()->check() ? 'user' : 'guest' }}">
         <div class="row">
             @auth
                 @if(request()->routeIs('profile.complete') || request()->routeIs('profile.complete.store'))
@@ -563,7 +564,7 @@ $spanPageStatus = \App\Support\SpanPageStatus::fromViewData([
                             <!-- Top Navigation Actions (Search, New, Improve) -->
                             <x-topnav.topnav-actions :span="$span ?? null" class="d-none d-md-flex" />
                             <!-- Page Tools (Edit, Delete, History) -->
-                            <x-topnav.page-tools class="d-none d-md-flex" :group="!request()->routeIs('photos.index') && !request()->routeIs('photos.of') && !request()->routeIs('photos.of.in') && !request()->routeIs('photos.of.from') && !request()->routeIs('photos.of.from.to') && !request()->routeIs('photos.from') && !request()->routeIs('photos.from.to') && !request()->routeIs('photos.during') && !request()->routeIs('photos.in')" />
+                            <x-topnav.page-tools class="d-none d-md-flex" />
                             <!-- User Profile -->
                             <x-topnav.user-profile :span="$span ?? null" class="d-none d-md-flex" />
                             
@@ -579,6 +580,10 @@ $spanPageStatus = \App\Support\SpanPageStatus::fromViewData([
                                 :access-url="$spanPageStatus['accessUrl']"
                                 :groups-url="$spanPageStatus['groupsUrl']"
                             />
+                        @elseif($hasSubnav)
+                            <x-topnav.photos-subnav>
+                                @yield('subnav')
+                            </x-topnav.photos-subnav>
                         @endif
                         </div>
                         
@@ -610,6 +615,10 @@ $spanPageStatus = \App\Support\SpanPageStatus::fromViewData([
                         :access-url="$spanPageStatus['accessUrl']"
                         :groups-url="$spanPageStatus['groupsUrl']"
                     />
+                @elseif($hasSubnav)
+                    <x-topnav.photos-subnav>
+                        @yield('subnav')
+                    </x-topnav.photos-subnav>
                 @endif
                 </div>
                 

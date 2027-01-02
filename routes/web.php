@@ -1169,6 +1169,7 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
             // Use plain slug strings to allow graceful handling of non-existent spans (show empty results instead of 404)
             Route::get('/during/{slug}', [PhotoController::class, 'indexDuring'])->name('photos.during');
             // Photos featuring a specific span (must be before /{photo} so "of" is not captured as photo slug)
+            Route::redirect('/of', '/photos', 301);
             Route::get('/of/{slug}/from/{fromDate}/to/{toDate}', [PhotoController::class, 'indexOfFromTo'])
                 ->where(['fromDate' => $datePattern, 'toDate' => $datePattern])
                 ->name('photos.of.from.to');

@@ -8,6 +8,17 @@ use Tests\TestCase;
 
 class PhotoRedirectTest extends TestCase
 {
+    public function test_photos_of_without_a_slug_redirects_to_the_photos_index(): void
+    {
+        $this->get('/photos/of')
+            ->assertRedirect('/photos')
+            ->assertStatus(301);
+
+        $this->get('/photos/of/')
+            ->assertRedirect('/photos')
+            ->assertStatus(301);
+    }
+
     public function test_photo_span_redirects_to_photos_route(): void
     {
         // Create a photo span
