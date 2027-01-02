@@ -95,6 +95,7 @@ import './admin-numbered-slug-renames';
 import './admin-echolocation-starter';
 import './admin-nasa-import';
 import './admin-film-import';
+import './admin-programme-import';
 import './admin-book-import';
 import './admin-wikimedia-commons-import';
 import './admin-convert-heic-photos';

@@ -274,7 +274,7 @@
                 @endif
                 
                 <!-- Episodes list for programme spans -->
-                @if($span->type_id === 'thing' && ($span->metadata['subtype'] ?? null) === 'programme')
+                @if($span->type_id === 'thing' && in_array($span->metadata['subtype'] ?? null, ['programme', 'series'], true))
                     <x-spans.cards.programme-episodes-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
                 @endif
 

@@ -183,6 +183,7 @@ class RouteHealthTest extends \Tests\TestCase
             '/admin/import/prime-ministers/recent',
             '/admin/import/simple-desert-island-discs',
             '/admin/import/nasa',
+            '/admin/import/programme',
             '/admin/data-export',
             '/admin/data-export/export-all',
             '/admin/data-export/stats',

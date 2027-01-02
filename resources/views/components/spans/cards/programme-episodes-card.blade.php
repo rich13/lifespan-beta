@@ -6,7 +6,7 @@
     }
 
     $subtype = $span->subtype ?? ($span->metadata['subtype'] ?? null);
-    if ($subtype !== 'programme') {
+    if (!in_array($subtype, ['programme', 'series'], true)) {
         return;
     }
 
@@ -63,7 +63,7 @@
     <div class="card-body p-2">
         @if($episodes->isEmpty())
             <p class="mb-0 text-muted small">
-                No episodes imported yet. Once episodes are connected to this programme, they will be listed here.
+                No episodes imported yet. Once episodes are connected to this programme or series, they will be listed here.
             </p>
         @else
             <div class="list-group list-group-flush">
@@ -100,10 +100,12 @@
                             <div class="text-end">
                                 @php
                                     $url = $episodeSpan->metadata['url'] ?? null;
+                                    $sourceLabel = $episodeSpan->metadata['source_name']
+                                        ?? (($episodeSpan->metadata['data_source'] ?? null) === 'braggoscope_episodes' ? 'Braggoscope' : 'Source');
                                 @endphp
                                 @if($url)
                                     <a href="{{ $url }}" target="_blank" rel="noopener noreferrer" class="badge bg-light text-muted text-decoration-none">
-                                        <i class="bi bi-box-arrow-up-right me-1"></i>Braggoscope
+                                        <i class="bi bi-box-arrow-up-right me-1"></i>{{ $sourceLabel }}
                                     </a>
                                 @endif
                             </div>

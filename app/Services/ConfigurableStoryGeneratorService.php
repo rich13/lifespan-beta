@@ -1159,6 +1159,7 @@ class ConfigurableStoryGeneratorService
             'isRole' => $span->type_id === 'role',
             'hasTotalRoleHolders' => $span->type_id === 'role', // Always true for roles so we can show "hasn't been held" message
             'isProgramme' => $this->isProgramme($span),
+            'isSeries' => $this->isSeries($span),
             'isEpisode' => $this->isEpisode($span),
             default => false,
         };
@@ -2446,6 +2447,9 @@ class ConfigurableStoryGeneratorService
         if (isset($data['total_count']) && $data['total_count'] === 0) {
             return true;
         }
+        if (isset($data['episode_count']) && (int) $data['episode_count'] === 0) {
+            return true;
+        }
         return false;
     }
 
@@ -2457,6 +2461,9 @@ class ConfigurableStoryGeneratorService
         }
         // Check for single total role holders count
         if (isset($data['total_count']) && $data['total_count'] === 1) {
+            return true;
+        }
+        if (isset($data['episode_count']) && (int) $data['episode_count'] === 1) {
             return true;
         }
         return false;
@@ -2769,11 +2776,25 @@ class ConfigurableStoryGeneratorService
     }
 
     /**
-     * Count episodes contained by this programme (thing/programme → thing/episode connections).
+     * Check if span is a series (thing with subtype series).
+     */
+    protected function isSeries(Span $span): bool
+    {
+        if ($span->type_id !== 'thing') {
+            return false;
+        }
+
+        $subtype = $span->subtype ?? ($span->metadata['subtype'] ?? null);
+
+        return $subtype === 'series';
+    }
+
+    /**
+     * Count episodes contained by this programme or series.
      */
     protected function getProgrammeEpisodeCount(Span $span): int
     {
-        if (!$this->isProgramme($span)) {
+        if (!$this->isProgramme($span) && !$this->isSeries($span)) {
             return 0;
         }
 

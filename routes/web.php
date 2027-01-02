@@ -1622,6 +1622,18 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                         ->name('stats');
                 });
 
+                // Programme Importer
+                Route::prefix('programme')->name('programme.')->group(function () {
+                    Route::get('/', [App\Http\Controllers\Admin\ProgrammeImportController::class, 'index'])
+                        ->name('index');
+                    Route::post('/search', [App\Http\Controllers\Admin\ProgrammeImportController::class, 'search'])
+                        ->name('search');
+                    Route::post('/preview', [App\Http\Controllers\Admin\ProgrammeImportController::class, 'preview'])
+                        ->name('preview');
+                    Route::post('/import', [App\Http\Controllers\Admin\ProgrammeImportController::class, 'import'])
+                        ->name('import');
+                });
+
                 // Braggoscope episodes import
                 Route::prefix('braggoscope')->name('braggoscope.')->group(function () {
                     Route::get('/', [App\Http\Controllers\Admin\BraggoscopeImportController::class, 'index'])

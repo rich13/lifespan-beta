@@ -3555,6 +3555,17 @@ body.has-span-status-bar .photo-edit-preview-card {
   }
 }
 
+.admin-programme-import-page {
+  .programme-import-episode-table {
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+
+  .programme-import-select-col {
+    width: 2.5rem;
+  }
+}
+
 .admin-book-import-page {
   .book-cover {
     max-width: 100px;

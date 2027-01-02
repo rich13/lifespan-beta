@@ -257,6 +257,15 @@
         </x-admin.tool-card>
 
         <x-admin.tool-card
+            title="Programme Importer"
+            :url="route('admin.import.programme.index')"
+            icon="collection-play"
+            button="Import"
+        >
+            Search a catalogue, preview episodes, and import a programme or series
+        </x-admin.tool-card>
+
+        <x-admin.tool-card
             title="Braggoscope Episodes"
             :url="route('admin.import.braggoscope.index')"
             icon="broadcast"

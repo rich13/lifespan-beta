@@ -287,6 +287,21 @@ return [
             ],
         ],
     ],
+    'thing_series' => [
+        'story_template' => '{series_overview}',
+        'sentences' => [
+            'series_overview' => [
+                'template' => '{name} is a series with {episode_count} episodes.',
+                'single_template' => '{name} is a series with one episode.',
+                'empty_template' => '{name} is a series. We have not imported any episodes yet.',
+                'data_methods' => [
+                    'name' => 'getName',
+                    'episode_count' => 'getProgrammeEpisodeCount',
+                ],
+                'condition' => 'isSeries',
+            ],
+        ],
+    ],
     'thing_episode' => [
         'story_template' => '{episode_overview}',
         'sentences' => [

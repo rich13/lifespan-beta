@@ -248,7 +248,7 @@ final class SpanShowCardCatalogue
                 'name' => 'Programme episodes',
                 'status' => 'shared',
                 'span_types' => ['thing'],
-                'only_subtypes' => ['programme'],
+                'only_subtypes' => ['programme', 'series'],
                 'in_lab' => true,
                 'notes' => 'Contains episodes sliced from dump',
             ],
