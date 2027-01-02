@@ -54,6 +54,7 @@
      data-show-url="{{ route('spans.show', $span) }}"
      data-date-explore-base="{{ url('/date') }}">
     <script type="application/json" id="improve-existing-yaml">@json($yamlContent ?? '')</script>
+    <script type="application/json" id="improve-span-context">@json($improveContext)</script>
 
     <div class="row g-3">
         <div class="col-lg-8">
@@ -241,6 +242,10 @@
                         <dd>{{ $span->name }}</dd>
                         <dt>Type</dt>
                         <dd><span class="badge bg-secondary">{{ $span->type_id }}</span></dd>
+                        @if($span->subtype)
+                            <dt>Subtype</dt>
+                            <dd><span class="badge bg-secondary">{{ $span->subtype }}</span></dd>
+                        @endif
                         <dt>Hint</dt>
                         <dd id="context-hint">None</dd>
                         <dt>State</dt>

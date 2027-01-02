@@ -6598,6 +6598,12 @@ class SpanController extends Controller
         return view('spans.improve', [
             'span' => $span,
             'yamlContent' => $yamlContent,
+            'improveContext' => [
+                'type' => $span->type_id,
+                'subtype' => $span->subtype,
+                'description' => $span->description,
+                'sources' => $span->sources ?? [],
+            ],
             'approach' => $approach,
             'classicAvailable' => $classicAvailable,
             'schemaAvailable' => $schemaAvailable,

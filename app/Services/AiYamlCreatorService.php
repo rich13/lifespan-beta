@@ -146,11 +146,16 @@ class AiYamlCreatorService
      *
      * @return array{success: bool, suggestion?: array<string, string>, alternatives?: array<int, array<string, string>>, error?: string, usage?: array<string, int>}
      */
-    public function identifySpan(string $query, ?string $hint = null): array
+    /**
+     * @param  array{span_type?: ?string, subtype?: ?string, description?: ?string, sources?: list<string>}|null  $existing
+     */
+    public function identifySpan(string $query, ?string $hint = null, ?array $existing = null): array
     {
+        $existing = $this->normaliseExistingIdentifyContext($existing);
         $cacheKey = 'ai_identify_' . md5(
             mb_strtolower(trim($query))
             . '|' . mb_strtolower(trim((string) $hint))
+            . '|' . json_encode($existing)
             . '|' . implode(',', self::relationshipAiSpanTypes())
         );
 
@@ -165,7 +170,7 @@ class AiYamlCreatorService
                 messages: [
                     [
                         'role' => 'user',
-                        'content' => $this->buildIdentifyPrompt($query, $hint)
+                        'content' => $this->buildIdentifyPrompt($query, $hint, $existing)
                     ]
                 ],
                 maxTokens: 1024
@@ -175,6 +180,8 @@ class AiYamlCreatorService
             if (!$parsed['success']) {
                 return $parsed;
             }
+
+            $parsed = $this->preferExistingSpanIdentity($parsed, $existing);
 
             $parsed['usage'] = [
                 'prompt_tokens' => $response->usage->inputTokens,
@@ -274,11 +281,50 @@ class AiYamlCreatorService
         ];
     }
 
-    private function buildIdentifyPrompt(string $query, ?string $hint): string
+    /**
+     * @param  array{span_type?: ?string, subtype?: ?string, description?: ?string, sources?: list<string>}|null  $existing
+     */
+    private function buildIdentifyPrompt(string $query, ?string $hint, ?array $existing = null): string
     {
         $hintLine = $hint ? "\nDisambiguation hint from the user: {$hint}" : '';
         $typeIds = implode(', ', self::relationshipAiSpanTypes());
         $typeGuide = $this->identifyTypeGuide();
+        $existing = $this->normaliseExistingIdentifyContext($existing);
+        $existingBlock = $this->existingIdentifyContextBlock($existing);
+
+        if ($existingBlock !== '') {
+            return <<<PROMPT
+The user is improving an existing span. Keep this identity.
+
+{$existingBlock}
+
+Query name:
+{$query}{$hintLine}
+
+Decide which real-world identity this existing span already describes. Reply with JSON only, no markdown, in this shape:
+{
+  "suggestion": {
+    "name": "canonical name",
+    "type": "one of: {$typeIds}",
+    "summary": "one sentence on why this is the match",
+    "disambiguation": "short hint that pins this identity, such as the Radiohead guitarist"
+  },
+  "alternatives": []
+}
+
+Rules:
+- type must be one of: {$typeIds}.
+- Use these meanings:
+{$typeGuide}
+- Keep the existing span type. Do not switch to a more famous namesake of a different type.
+- Use the subtype, description, and sources to pin the identity.
+- A Wikipedia source, when present, is strong evidence for the intended article, even if the page title later changed.
+- A named voyage, flight, or spaceflight is a journey. An organised effort towards a stated goal is a project. A happening at a time and place is an event.
+- Put other plausible matches of the same type in alternatives (up to 3).
+- Use an empty alternatives array when the match is unambiguous.
+- If nothing fits those types, pick the closest type and say so in the summary.
+PROMPT;
+        }
 
         return <<<PROMPT
 The user wants to create a span for this query:
@@ -305,6 +351,109 @@ Rules:
 - Use an empty alternatives array when the match is unambiguous.
 - If nothing fits those types, pick the closest type and say so in the summary.
 PROMPT;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $existing
+     * @return array{span_type: ?string, subtype: ?string, description: ?string, sources: list<string>}|null
+     */
+    private function normaliseExistingIdentifyContext(?array $existing): ?array
+    {
+        if ($existing === null) {
+            return null;
+        }
+
+        $spanType = strtolower(trim((string) ($existing['span_type'] ?? '')));
+        $subtype = trim((string) ($existing['subtype'] ?? ''));
+        $description = trim((string) ($existing['description'] ?? ''));
+        $sources = [];
+        foreach ($existing['sources'] ?? [] as $source) {
+            if (is_string($source)) {
+                $url = trim($source);
+            } elseif (is_array($source) && isset($source['url']) && is_string($source['url'])) {
+                $url = trim($source['url']);
+            } else {
+                continue;
+            }
+            if ($url !== '') {
+                $sources[] = mb_substr($url, 0, 500);
+            }
+        }
+
+        if ($spanType === '' && $subtype === '' && $description === '' && $sources === []) {
+            return null;
+        }
+
+        return [
+            'span_type' => $spanType !== '' ? $spanType : null,
+            'subtype' => $subtype !== '' ? mb_substr($subtype, 0, 100) : null,
+            'description' => $description !== '' ? mb_substr($description, 0, 2000) : null,
+            'sources' => array_values(array_unique($sources)),
+        ];
+    }
+
+    /**
+     * @param  array{span_type: ?string, subtype: ?string, description: ?string, sources: list<string>}|null  $existing
+     */
+    private function existingIdentifyContextBlock(?array $existing): string
+    {
+        if ($existing === null) {
+            return '';
+        }
+
+        $lines = ['Existing span:'];
+        if ($existing['span_type']) {
+            $lines[] = '- type: ' . $existing['span_type'];
+        }
+        if ($existing['subtype']) {
+            $lines[] = '- subtype: ' . $existing['subtype'];
+        }
+        if ($existing['description']) {
+            $lines[] = '- description: ' . $existing['description'];
+        }
+        if ($existing['sources'] !== []) {
+            $lines[] = '- sources:';
+            foreach ($existing['sources'] as $source) {
+                $lines[] = '  - ' . $source;
+            }
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Keep an improve identification on the existing span type when a matching candidate exists.
+     *
+     * @param  array{success: bool, suggestion?: array<string, string>, alternatives?: array<int, array<string, string>>}  $parsed
+     * @param  array{span_type: ?string, subtype: ?string, description: ?string, sources: list<string>}|null  $existing
+     * @return array{success: bool, suggestion?: array<string, string>, alternatives?: array<int, array<string, string>>}
+     */
+    private function preferExistingSpanIdentity(array $parsed, ?array $existing): array
+    {
+        $spanType = $existing['span_type'] ?? null;
+        if (!$parsed['success'] || !is_string($spanType) || $spanType === '' || !isset($parsed['suggestion'])) {
+            return $parsed;
+        }
+
+        $candidates = array_merge([$parsed['suggestion']], $parsed['alternatives'] ?? []);
+        $matching = [];
+        $others = [];
+        foreach ($candidates as $candidate) {
+            if (($candidate['type'] ?? '') === $spanType) {
+                $matching[] = $candidate;
+            } else {
+                $others[] = $candidate;
+            }
+        }
+
+        if ($matching === []) {
+            return $parsed;
+        }
+
+        $parsed['suggestion'] = $matching[0];
+        $parsed['alternatives'] = array_slice(array_merge(array_slice($matching, 1), $others), 0, 3);
+
+        return $parsed;
     }
 
     private function identifyTypeGuide(): string

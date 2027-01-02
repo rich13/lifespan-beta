@@ -353,12 +353,33 @@ class AiYamlController extends Controller
         $validated = $request->validate([
             'query' => 'required|string|max:255',
             'hint' => 'nullable|string|max:500',
+            'span_type' => 'nullable|string|max:100',
+            'subtype' => 'nullable|string|max:100',
+            'description' => 'nullable|string|max:2000',
+            'sources' => 'nullable|array|max:20',
+            'sources.*' => 'nullable|string|max:500',
         ]);
 
         try {
+            $existing = null;
+            if (
+                filled($validated['span_type'] ?? null)
+                || filled($validated['subtype'] ?? null)
+                || filled($validated['description'] ?? null)
+                || !empty($validated['sources'])
+            ) {
+                $existing = [
+                    'span_type' => $validated['span_type'] ?? null,
+                    'subtype' => $validated['subtype'] ?? null,
+                    'description' => $validated['description'] ?? null,
+                    'sources' => array_values(array_filter($validated['sources'] ?? [])),
+                ];
+            }
+
             $result = $this->getAiService()->identifySpan(
                 $validated['query'],
-                $validated['hint'] ?? null
+                $validated['hint'] ?? null,
+                $existing
             );
 
             if (!$result['success']) {

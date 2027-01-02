@@ -334,7 +334,7 @@ YAML;
         $mock = \Mockery::mock(AiYamlCreatorService::class);
         $mock->shouldReceive('identifySpan')
             ->once()
-            ->with('Ada', 'mathematician')
+            ->with('Ada', 'mathematician', null)
             ->andReturn([
                 'success' => true,
                 'suggestion' => [

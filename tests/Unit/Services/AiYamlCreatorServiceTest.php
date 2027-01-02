@@ -416,6 +416,62 @@ JSON);
         $this->assertStringContainsString('well-known namesakes', $prompt);
     }
 
+    public function test_identify_prompt_for_an_existing_span_keeps_type_subtype_and_sources(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        $service = new AiYamlCreatorService();
+        $prompt = (new \ReflectionMethod(AiYamlCreatorService::class, 'buildIdentifyPrompt'))
+            ->invoke($service, 'Parkinson', null, [
+                'span_type' => 'thing',
+                'subtype' => 'series',
+                'description' => 'A British television talk show hosted by Michael Parkinson.',
+                'sources' => ['https://en.wikipedia.org/wiki/Parkinson_(TV_series)'],
+            ]);
+
+        $this->assertStringContainsString('improving an existing span', $prompt);
+        $this->assertStringContainsString('Keep the existing span type', $prompt);
+        $this->assertStringContainsString('- type: thing', $prompt);
+        $this->assertStringContainsString('- subtype: series', $prompt);
+        $this->assertStringContainsString('British television talk show', $prompt);
+        $this->assertStringContainsString('https://en.wikipedia.org/wiki/Parkinson_(TV_series)', $prompt);
+        $this->assertStringNotContainsString('Prefer the best-known match', $prompt);
+    }
+
+    public function test_identify_prefers_a_candidate_of_the_existing_span_type(): void
+    {
+        Config::set('services.anthropic.api_key', 'test-key');
+        $service = new AiYamlCreatorService();
+        $parsed = [
+            'success' => true,
+            'suggestion' => [
+                'name' => 'Michael Parkinson',
+                'type' => 'person',
+                'summary' => 'The presenter',
+                'disambiguation' => 'British TV host',
+            ],
+            'alternatives' => [
+                [
+                    'name' => 'Parkinson',
+                    'type' => 'thing',
+                    'summary' => 'The television series',
+                    'disambiguation' => 'Parkinson TV series',
+                ],
+            ],
+        ];
+
+        $preferred = (new \ReflectionMethod(AiYamlCreatorService::class, 'preferExistingSpanIdentity'))
+            ->invoke($service, $parsed, [
+                'span_type' => 'thing',
+                'subtype' => 'series',
+                'description' => null,
+                'sources' => [],
+            ]);
+
+        $this->assertSame('thing', $preferred['suggestion']['type']);
+        $this->assertSame('Parkinson', $preferred['suggestion']['name']);
+        $this->assertSame('person', $preferred['alternatives'][0]['type']);
+    }
+
     public function test_improve_prompts_use_the_disambiguation_hint_to_pin_the_namesake(): void
     {
         Config::set('services.anthropic.api_key', 'test-key');

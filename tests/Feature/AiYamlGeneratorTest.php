@@ -1239,6 +1239,7 @@ YAML;
             ->assertSee('data-ai-improve-url="' . route('ai-yaml-generator.improve-relationships') . '"', false)
             ->assertSee('data-identify-url="' . route('ai-yaml-generator.identify') . '"', false)
             ->assertSee('data-wikipedia-url="' . route('wikipedia.search') . '"', false)
+            ->assertSee('id="improve-span-context"', false)
             ->assertDontSee(route('ai-yaml-generator.improve-schema'), false)
             ->assertDontSee('Other ways to improve', false)
             ->assertDontSee('Prefer to edit by hand', false);
@@ -1335,6 +1336,67 @@ YAML;
         $this->actingAs($otherUser);
 
         $this->get(route('spans.improve', $span))->assertStatus(403);
+    }
+
+    public function test_improve_page_includes_the_existing_subtype_description_and_sources(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $span = Span::factory()->create([
+            'name' => 'Parkinson Context Xk7',
+            'type_id' => 'thing',
+            'owner_id' => $user->id,
+            'updater_id' => $user->id,
+            'state' => 'complete',
+            'description' => 'A British television talk show.',
+            'metadata' => ['subtype' => 'series'],
+            'sources' => ['https://en.wikipedia.org/wiki/Parkinson_(TV_series)'],
+        ]);
+
+        $this->get(route('spans.improve', $span))
+            ->assertOk()
+            ->assertSee('Subtype', false)
+            ->assertSee('series', false)
+            ->assertSee('A British television talk show.', false)
+            ->assertSee('Parkinson_(TV_series)', false);
+    }
+
+    public function test_identify_for_improve_receives_the_existing_span_context(): void
+    {
+        $user = User::factory()->create();
+
+        $mock = \Mockery::mock(AiYamlCreatorService::class);
+        $mock->shouldReceive('identifySpan')
+            ->once()
+            ->with('Parkinson', null, [
+                'span_type' => 'thing',
+                'subtype' => 'series',
+                'description' => 'A British television talk show.',
+                'sources' => ['https://en.wikipedia.org/wiki/Parkinson_(TV_series)'],
+            ])
+            ->andReturn([
+                'success' => true,
+                'suggestion' => [
+                    'name' => 'Parkinson',
+                    'type' => 'thing',
+                    'summary' => 'The television series',
+                    'disambiguation' => 'Parkinson TV series',
+                ],
+                'alternatives' => [],
+            ]);
+        $this->app->instance(AiYamlCreatorService::class, $mock);
+
+        $this->actingAs($user)->postJson(route('ai-yaml-generator.identify'), [
+            'query' => 'Parkinson',
+            'span_type' => 'thing',
+            'subtype' => 'series',
+            'description' => 'A British television talk show.',
+            'sources' => ['https://en.wikipedia.org/wiki/Parkinson_(TV_series)'],
+        ])
+            ->assertOk()
+            ->assertJsonPath('suggestion.type', 'thing')
+            ->assertJsonPath('suggestion.name', 'Parkinson');
     }
 
     public function test_preview_orients_band_members_with_the_person_as_subject(): void

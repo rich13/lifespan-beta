@@ -14,6 +14,15 @@ $(function () {
     } catch (e) {
         existingYaml = '';
     }
+    let spanContext = {};
+    try {
+        spanContext = JSON.parse($('#improve-span-context').text() || '{}') || {};
+    } catch (e) {
+        spanContext = {};
+    }
+    const spanSubtype = (spanContext.subtype || '').toString().trim();
+    const spanDescription = (spanContext.description || '').toString().trim();
+    const spanSources = Array.isArray(spanContext.sources) ? spanContext.sources : [];
     const aiImproveUrl = $page.data('ai-improve-url');
     const identifyUrl = $page.data('identify-url');
     const wikipediaUrl = $page.data('wikipedia-url');
@@ -78,6 +87,75 @@ $(function () {
             return title.slice(0, 500);
         }
         return title.slice(0, 500);
+    }
+
+    function wikipediaTitlesFromSources(sources) {
+        const titles = [];
+        (sources || []).forEach(function (source) {
+            const url = typeof source === 'string'
+                ? source
+                : ((source && source.url) ? String(source.url) : '');
+            const match = url.match(/wikipedia\.org\/wiki\/([^?#]+)/i);
+            if (!match) {
+                return;
+            }
+            const title = decodeURIComponent(match[1]).replace(/_/g, ' ').trim();
+            if (title) {
+                titles.push(title);
+            }
+        });
+        return titles;
+    }
+
+    function wikipediaQueries(hint) {
+        const queries = [];
+        wikipediaTitlesFromSources(spanSources).forEach(function (title) {
+            queries.push(title);
+        });
+        if (spanSubtype) {
+            queries.push([spanName, spanSubtype, hint].filter(Boolean).join(' '));
+        }
+        queries.push([spanName, hint].filter(Boolean).join(' '));
+
+        const seen = {};
+        return queries.filter(function (query) {
+            const key = query.toLowerCase();
+            if (!query || seen[key]) {
+                return false;
+            }
+            seen[key] = true;
+            return true;
+        });
+    }
+
+    function searchWikipedia(hint, done) {
+        const queries = wikipediaQueries(hint);
+
+        function tryQuery(index) {
+            if (index >= queries.length) {
+                done([]);
+                return;
+            }
+
+            $.ajax({
+                url: wikipediaUrl,
+                method: 'GET',
+                data: { query: queries[index], limit: 5 },
+                success: function (response) {
+                    const results = (response && response.success && response.results) ? response.results : [];
+                    if (results.length) {
+                        done(results);
+                        return;
+                    }
+                    tryQuery(index + 1);
+                },
+                error: function () {
+                    tryQuery(index + 1);
+                }
+            });
+        }
+
+        tryQuery(0);
     }
 
     function displayPreviewContent(previewData) {
@@ -189,10 +267,32 @@ $(function () {
 
         if (suggestion) {
             candidates = [suggestion].concat(aiResponse.alternatives || []);
+            const matching = candidates.filter(function (candidate) {
+                return String(candidate.type || '') === String(spanType || '');
+            });
+            if (matching.length) {
+                candidates = matching.concat(candidates.filter(function (candidate) {
+                    return String(candidate.type || '') !== String(spanType || '');
+                }));
+            }
             renderCandidates();
             renderWikipediaMatches();
-            setHint(suggestion.disambiguation || suggestion.summary || '');
-            $('#confirm-summary').text(suggestion.summary || '');
+            const chosen = candidates[0] || suggestion;
+            if (String(chosen.type || '') !== String(spanType || '') && wikipedia.length) {
+                const firstWiki = wikipedia.find(function (result) {
+                    return (result.title || '').trim() !== '';
+                });
+                if (firstWiki) {
+                    setHint(wikipediaHint(firstWiki));
+                    $('#confirm-summary').text(firstWiki.description || firstWiki.title || '');
+                    $('#wikipedia-match-list .improve-candidate').first().addClass('selected');
+                    $('#candidate-list .improve-candidate').removeClass('selected');
+                    showStage('confirm');
+                    return;
+                }
+            }
+            setHint(chosen.disambiguation || chosen.summary || '');
+            $('#confirm-summary').text(chosen.summary || '');
             showStage('confirm');
             return;
         }
@@ -219,7 +319,6 @@ $(function () {
         setHint(hint);
         showStage('identifying');
 
-        const wikiQuery = [spanName, hint].filter(Boolean).join(' ');
         let pending = 2;
         let aiResponse = null;
         let wikiResults = [];
@@ -238,6 +337,10 @@ $(function () {
             data: {
                 query: spanName,
                 hint: hint,
+                span_type: spanType,
+                subtype: spanSubtype,
+                description: spanDescription.slice(0, 2000),
+                sources: spanSources,
                 _token: csrfToken
             },
             success: function (response) {
@@ -254,16 +357,9 @@ $(function () {
             complete: finishIdentification
         });
 
-        $.ajax({
-            url: wikipediaUrl,
-            method: 'GET',
-            data: { query: wikiQuery, limit: 5 },
-            success: function (response) {
-                if (response.success && response.results) {
-                    wikiResults = response.results;
-                }
-            },
-            complete: finishIdentification
+        searchWikipedia(hint, function (results) {
+            wikiResults = results;
+            finishIdentification();
         });
     }
 
