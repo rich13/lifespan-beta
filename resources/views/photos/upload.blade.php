@@ -1,5 +1,19 @@
 @extends('layouts.app')
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        [
+            'text' => 'Photos',
+            'url' => route('photos.index'),
+            'icon' => 'image',
+            'icon_category' => 'action',
+        ],
+        [
+            'text' => 'Upload',
+        ],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container">
     <div class="row justify-content-center">

@@ -1,7 +1,29 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Import Twitter Archive
+    @php
+        $breadcrumbItems = [
+            [
+                'text' => 'Settings',
+                'url' => route('settings.index'),
+                'icon' => 'gear',
+                'icon_category' => 'action',
+            ],
+            [
+                'text' => 'Import Settings',
+                'url' => route('settings.import'),
+                'icon' => 'upload',
+                'icon_category' => 'action',
+            ],
+            [
+                'text' => 'Twitter Import',
+                'icon' => 'twitter',
+                'icon_category' => 'brand',
+            ],
+        ];
+    @endphp
+
+    <x-breadcrumb :items="$breadcrumbItems" />
 @endsection
 
 @section('content')

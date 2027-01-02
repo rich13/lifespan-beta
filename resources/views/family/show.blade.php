@@ -3,12 +3,6 @@
 @section('page_title')
     <x-breadcrumb :items="[
         [
-            'text' => 'Spans',
-            'icon' => 'view',
-            'icon_category' => 'action',
-            'url' => route('spans.index')
-        ],
-        [
             'text' => $span->name,
             'icon' => 'person',
             'icon_category' => 'action',

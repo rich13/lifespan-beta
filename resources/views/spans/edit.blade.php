@@ -1,7 +1,20 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Edit <x-span-link :span="$span" />
+    <x-breadcrumb :items="[
+        [
+            'text' => $span->getDisplayTitle(),
+            'url' => route('spans.show', $span),
+            'icon' => $span->type_id,
+            'icon_category' => 'span',
+            'span' => $span,
+        ],
+        [
+            'text' => 'Edit',
+            'icon' => $span->type_id,
+            'icon_category' => 'span',
+        ],
+    ]" />
 @endsection
 
 @section('page_tools')

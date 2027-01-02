@@ -7,11 +7,7 @@
 @section('page_title')
     <x-breadcrumb :items="[
         [
-            'text' => 'Spans',
-            'url' => route('spans.index'),
-        ],
-        [
-            'text' => 'New',
+            'text' => 'New Span',
         ]
     ]" />
 @endsection

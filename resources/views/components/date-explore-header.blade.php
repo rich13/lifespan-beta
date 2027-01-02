@@ -11,8 +11,11 @@
     $monthSelected = $precision === 'month' || $precision === 'day';
 @endphp
 
-<nav class="date-explore-header" aria-label="Date navigation">
+<nav class="date-explore-header" aria-label="breadcrumb">
     <ol class="breadcrumb mb-0 d-flex flex-wrap align-items-center gap-2">
+        <li class="breadcrumb-item">
+            <a href="{{ route('explore.index') }}" class="text-decoration-none">Explore</a>
+        </li>
         {{-- Year dropdown --}}
         <li class="breadcrumb-item d-flex align-items-center">
             <div class="dropdown">

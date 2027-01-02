@@ -2,6 +2,12 @@
 
 @section('title', 'Create New Span')
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'New Span'],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container py-4">
     <div class="d-flex justify-content-between align-items-center mb-3">

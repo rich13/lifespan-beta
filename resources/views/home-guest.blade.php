@@ -1,7 +1,9 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Welcome to Lifespan
+    <x-breadcrumb :items="[
+        ['text' => 'Welcome to Lifespan'],
+    ]" />
 @endsection
 
 @section('scripts')

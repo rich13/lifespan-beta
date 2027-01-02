@@ -1,11 +1,13 @@
 @extends('layouts.app')
 
 @section('page_title')
-    @if($personalSpan)
-        {{ $personalSpan->name }}
-    @else
-        Your Lifespan
-    @endif
+    <x-breadcrumb :items="[
+        [
+            'text' => $personalSpan ? $personalSpan->getDisplayTitle() : 'Your Lifespan',
+            'url' => $personalSpan ? route('spans.show', $personalSpan) : null,
+            'span' => $personalSpan,
+        ],
+    ]" />
 @endsection
 
 <x-shared.interactive-card-styles />

@@ -17,12 +17,6 @@
     $filtersSelectedTypes = (isset($spanType) && $spanType) ? [$spanType->type_id] : [];
     $breadcrumbItems = [
         [
-            'text' => 'Spans',
-            'url' => route('spans.index'),
-            'icon' => 'view',
-            'icon_category' => 'action',
-        ],
-        [
             'text' => 'Types',
             'url' => route('spans.types'),
             'icon' => 'view',

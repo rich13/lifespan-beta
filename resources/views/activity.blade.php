@@ -1,7 +1,9 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Recent activity
+    <x-breadcrumb :items="[
+        ['text' => 'Recent activity'],
+    ]" />
 @endsection
 
 <x-shared.interactive-card-styles />

@@ -2,6 +2,27 @@
 
 @section('title', 'Story: ' . $photo->name)
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        [
+            'text' => 'Photos',
+            'url' => route('photos.index'),
+            'icon' => 'image',
+            'icon_category' => 'action',
+        ],
+        [
+            'text' => $photo->name,
+            'url' => route('photos.show', $photo),
+            'icon' => 'image',
+            'icon_category' => 'span',
+            'span' => $photo,
+        ],
+        [
+            'text' => 'Story',
+        ],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container-fluid">
     <div class="row">

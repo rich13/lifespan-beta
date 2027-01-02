@@ -2,6 +2,12 @@
 
 @section('title', 'Friends & Relationships')
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Friends & Relationships'],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container-fluid">
     <div class="row">

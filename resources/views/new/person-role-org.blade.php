@@ -2,6 +2,12 @@
 
 @section('title', 'Create Person Role Organisation Connection')
 
+@section('page_title')
+    <x-breadcrumb :items="[
+        ['text' => 'Create Person → Role → Organisation'],
+    ]" />
+@endsection
+
 @section('content')
 <div class="container py-4">
     <div class="row justify-content-center">

@@ -1,7 +1,9 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Your Information
+    <x-breadcrumb :items="[
+        ['text' => 'Your Information'],
+    ]" />
 @endsection
 
 <x-shared.interactive-card-styles />

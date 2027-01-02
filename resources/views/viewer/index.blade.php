@@ -3,7 +3,9 @@
 @section('title', 'Timeline Viewer - Lifespan')
 
 @section('page_title')
-    Timeline Viewer (<i>very</i> experimental...)
+    <x-breadcrumb :items="[
+        ['text' => 'Timeline Viewer'],
+    ]" />
 @endsection
 
 @section('page_filters')

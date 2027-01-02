@@ -4,7 +4,6 @@
 
 @section('page_title')
     <x-breadcrumb :items="[
-        ['text' => 'Spans', 'url' => route('spans.index')],
         ['text' => $span->getDisplayTitle(), 'url' => route('spans.show', $span), 'span' => $span],
         ['text' => 'Connection Types', 'url' => route('spans.connection-types.index', $span)],
         ['text' => $connectionType->forward_predicate],

@@ -1,10 +1,12 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Your Account
-    @if(Auth::user()->is_admin)
-        <span class="badge bg-primary ms-2">Administrator</span>
-    @endif
+    <x-breadcrumb :items="[]">
+        Your Account
+        @if(Auth::user()->is_admin)
+            <span class="badge bg-primary ms-2">Administrator</span>
+        @endif
+    </x-breadcrumb>
 @endsection
 
 @push('styles')

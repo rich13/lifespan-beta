@@ -1,7 +1,18 @@
 @extends('layouts.app')
 
 @section('page_title')
-    You and {{ $span->name }}
+    <x-breadcrumb :items="[
+        [
+            'text' => $span->getDisplayTitle(),
+            'url' => route('spans.show', $span),
+            'icon' => $span->type_id,
+            'icon_category' => 'span',
+            'span' => $span,
+        ],
+        [
+            'text' => 'Compare',
+        ],
+    ]" />
 @endsection
 
 <x-shared.interactive-card-styles />

@@ -5,7 +5,9 @@ use Illuminate\Support\Str;
 @endphp
 
 @section('page_title')
-    Component Showcase
+    <x-breadcrumb :items="[
+        ['text' => 'Component Showcase'],
+    ]" />
 @endsection
 
 @section('content')

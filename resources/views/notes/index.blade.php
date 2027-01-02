@@ -1,7 +1,9 @@
 @extends('layouts.app')
 
 @section('page_title')
-    Notes
+    <x-breadcrumb :items="[
+        ['text' => 'Notes'],
+    ]" />
 @endsection
 
 @section('content')

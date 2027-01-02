@@ -35,11 +35,13 @@
     @php
         $currentDate = \App\Helpers\DateHelper::getCurrentDate();
     @endphp
-    @if(request()->cookie('time_travel_date'))
-        Time Travel: {{ $currentDate->format('F j, Y') }}
-    @else
-        <span id="home-title-datetime"></span>
-    @endif
+    <x-breadcrumb :items="[]">
+        @if(request()->cookie('time_travel_date'))
+            Time Travel: {{ $currentDate->format('F j, Y') }}
+        @else
+            <span id="home-title-datetime"></span>
+        @endif
+    </x-breadcrumb>
 @endsection
 
 <x-shared.interactive-card-styles />
