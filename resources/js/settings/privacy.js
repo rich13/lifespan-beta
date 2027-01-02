@@ -5,6 +5,7 @@ $(function () {
     }
 
     let audience = 'you';
+    let overviewFilter = null;
     let groupId = $page.find('input[name="privacy-group"]:checked').val() || null;
 
     function spanVisible(visibility) {
@@ -99,8 +100,97 @@ $(function () {
         return String($row.attr('data-subtype') || 'no_subtype');
     }
 
+    function rowMatchesOverview($row) {
+        if (!overviewFilter || $row.data('overviewKeep')) {
+            return true;
+        }
+        if (overviewFilter.sharedWith) {
+            return ($row.data('sharedWith') || []).indexOf(overviewFilter.sharedWith) !== -1;
+        }
+        return String($row.attr('data-access') || '') === overviewFilter.access;
+    }
+
+    function overviewFilterFromButton($button) {
+        return {
+            access: String($button.attr('data-access') || ''),
+            sharedWith: String($button.attr('data-shared-with') || ''),
+            label: String($button.attr('data-label') || '')
+        };
+    }
+
+    function selectSpanType(spanType) {
+        $page.find('.privacy-span-type-toggle').prop('checked', false).filter(function () {
+            return String($(this).val()) === spanType;
+        }).prop('checked', true);
+    }
+
+    function syncOverview() {
+        $page.find('#privacy-overview .privacy-overview-filter').each(function () {
+            const $button = $(this);
+            const filter = overviewFilterFromButton($button);
+            const spanType = String($button.attr('data-span-type') || '');
+            const pressed = !!overviewFilter
+                && filter.access === overviewFilter.access
+                && filter.sharedWith === overviewFilter.sharedWith
+                && (!spanType || spanType === selectedSpanType());
+            $button.attr('aria-pressed', pressed ? 'true' : 'false').toggleClass('active', pressed && $button.hasClass('btn'));
+        });
+
+        const counts = {};
+        $page.find('.privacy-connection').each(function () {
+            const $row = $(this);
+            if (rowMatchesOverview($row)) {
+                const spanType = String($row.attr('data-span-type') || '');
+                counts[spanType] = (counts[spanType] || 0) + 1;
+            }
+        });
+        $page.find('.privacy-span-type-toggle').each(function () {
+            $(this).next('label').find('.privacy-span-type-count').text(counts[String($(this).val())] || 0);
+        });
+
+        const $clear = $page.find('#privacy-overview-clear');
+        $clear.toggleClass('d-none', !overviewFilter);
+        $clear.find('.privacy-overview-clear-label').text(overviewFilter ? overviewFilter.label : '');
+
+        return counts;
+    }
+
+    function setOverviewFilter(filter, spanType) {
+        overviewFilter = filter;
+        $page.find('.privacy-connection').removeData('overviewKeep');
+        if (spanType) {
+            selectSpanType(spanType);
+        }
+
+        const counts = syncOverview();
+        if (!counts[selectedSpanType()]) {
+            const $available = $page.find('.privacy-span-type-toggle').filter(function () {
+                return counts[String($(this).val())] > 0;
+            });
+            if ($available.length) {
+                selectSpanType(String($available.first().val()));
+            }
+        }
+
+        syncSubtypeToggles();
+        syncConnectionTypeToggles();
+        apply();
+    }
+
     function restoreFiltersFromUrl() {
         const params = new URLSearchParams(window.location.search);
+        const requestedAccess = params.get('access') || '';
+        const requestedSharedWith = params.get('shared_with') || '';
+        if (requestedAccess || requestedSharedWith) {
+            const $button = $page.find('#privacy-overview .privacy-overview-filter').filter(function () {
+                const filter = overviewFilterFromButton($(this));
+                return !this.disabled && filter.access === requestedAccess && filter.sharedWith === requestedSharedWith;
+            });
+            if ($button.length) {
+                overviewFilter = overviewFilterFromButton($button.first());
+            }
+        }
+
         const requestedAudience = params.get('audience');
         if (requestedAudience === 'you' || requestedAudience === 'guest' || requestedAudience === 'group') {
             const $audience = $page.find('input[name="privacy-audience"]').filter(function () {
@@ -176,6 +266,12 @@ $(function () {
             params.set('group', groupId);
         }
 
+        if (overviewFilter && overviewFilter.sharedWith) {
+            params.set('shared_with', overviewFilter.sharedWith);
+        } else if (overviewFilter) {
+            params.set('access', overviewFilter.access);
+        }
+
         const spanType = selectedSpanType();
         if (spanType) {
             params.set('span_type', spanType);
@@ -211,7 +307,7 @@ $(function () {
 
         $page.find('.privacy-connection').each(function () {
             const $row = $(this);
-            if (spanType && String($row.attr('data-span-type') || '') !== spanType) {
+            if (!rowMatchesOverview($row) || (spanType && String($row.attr('data-span-type') || '') !== spanType)) {
                 return;
             }
             const subtype = rowSubtype($row);
@@ -265,7 +361,7 @@ $(function () {
 
         $page.find('.privacy-connection').each(function () {
             const $row = $(this);
-            if (spanType && String($row.attr('data-span-type') || '') !== spanType) {
+            if (!rowMatchesOverview($row) || (spanType && String($row.attr('data-span-type') || '') !== spanType)) {
                 return;
             }
             if (subtype && rowSubtype($row) !== subtype) {
@@ -324,7 +420,7 @@ $(function () {
             $row.toggleClass('privacy-connection-hidden', !isVisible);
             $row.toggleClass('privacy-connection-visible', isVisible);
 
-            const shown = matchesQuery && matchesTypes;
+            const shown = matchesQuery && matchesTypes && rowMatchesOverview($row);
             $row.toggleClass('d-none', !shown);
             if (shown) {
                 shownCount += 1;
@@ -340,6 +436,7 @@ $(function () {
         });
 
         syncSharedSubjects();
+        syncOverview();
 
         $page.find('.privacy-span-card').each(function () {
             const $card = $(this);
@@ -357,6 +454,25 @@ $(function () {
         $page.find('input[name="privacy-group"]').prop('disabled', audience !== 'group');
         writeFiltersToUrl();
     }
+
+    $page.on('click', '.privacy-overview-filter', function () {
+        const $button = $(this);
+        if ($button.attr('aria-pressed') === 'true') {
+            setOverviewFilter(null);
+            return;
+        }
+
+        setOverviewFilter(overviewFilterFromButton($button), String($button.attr('data-span-type') || ''));
+
+        const connections = $page.find('#privacy-connections').get(0);
+        if (connections && connections.getBoundingClientRect().top > window.innerHeight * 0.6) {
+            connections.scrollIntoView({ block: 'start' });
+        }
+    });
+
+    $page.on('click', '#privacy-overview-clear', function () {
+        setOverviewFilter(null);
+    });
 
     $page.on('change', 'input[name="privacy-audience"]', function () {
         audience = $(this).val();
@@ -600,6 +716,8 @@ $(function () {
             return;
         }
 
+        $page.find('#privacy-overview').replaceWith(dashboard.overview_html);
+
         const spans = spanSummariesFromDashboard(dashboard);
         const rowsById = {};
         (dashboard.connections || []).forEach(function (row) {
@@ -612,6 +730,17 @@ $(function () {
             if (!row) {
                 return;
             }
+
+            // Keep a row in view while it is being edited, even if it no longer matches the overview filter.
+            if (overviewFilter && !$row.hasClass('d-none')) {
+                $row.data('overviewKeep', true);
+            }
+            const sharedWith = row.reach.shared_with.map(function (audienceItem) {
+                return audienceItem.key;
+            });
+            $row.attr('data-access', row.reach.access);
+            $row.data('sharedWith', sharedWith);
+            $row.attr('data-shared-with', JSON.stringify(sharedWith));
 
             $row.data('audiences', row.audiences || {});
             $row.attr('data-audiences', JSON.stringify(row.audiences || {}));
@@ -640,6 +769,8 @@ $(function () {
             syncAccessControls($card, item);
         });
 
+        syncSubtypeToggles();
+        syncConnectionTypeToggles();
         apply();
 
         if (popoverButton && !$popover.hasClass('d-none')) {
@@ -868,6 +999,7 @@ $(function () {
     });
 
     restoreFiltersFromUrl();
+    syncOverview();
     syncSubtypeToggles();
     syncConnectionTypeToggles();
     apply();

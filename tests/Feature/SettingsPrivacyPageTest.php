@@ -444,6 +444,102 @@ class SettingsPrivacyPageTest extends TestCase
         $this->assertSame('private', $span->fresh()->access_level);
     }
 
+    public function test_overview_counts_a_connection_as_public_only_when_all_three_spans_are_public(): void
+    {
+        [$user, $personal] = $this->makeEducationConnection('public', 'public', 'public');
+
+        $this->assertSame(['public' => 1, 'shared' => 0, 'private' => 0], $this->organisationCounts($this->overviewFor($user)));
+        $this->assertNull($this->overviewFor($user)['personal_limit']);
+
+        $personal->update(['access_level' => 'private']);
+        $overview = $this->overviewFor($user);
+
+        $this->assertSame(3, $overview['totals']['private'], 'The two default sets are connected and private too.');
+        $this->assertSame(['public' => 0, 'shared' => 0, 'private' => 1], $this->organisationCounts($overview));
+        $this->assertSame(1, $overview['personal_limit']['public_if_changed']);
+
+        $this->actingAs($user)->get(route('settings.privacy'))
+            ->assertOk()
+            ->assertSee('because your personal span is private')
+            ->assertSee('Making it public would show 1 connection to everyone.');
+    }
+
+    public function test_overview_lists_groups_the_user_is_not_in_and_people_given_direct_access(): void
+    {
+        [$user, , , $connectionSpan] = $this->makeEducationConnection('public', 'public', 'shared');
+        $this->assertSame(1, $this->organisationCounts($this->overviewFor($user))['private'], 'Shared with nobody is still private.');
+
+        $member = User::factory()->create();
+        $group = Group::factory()->create(['name' => 'Book club', 'owner_id' => $member->id]);
+        $group->addMember($member);
+        $connectionSpan->grantGroupPermission($group, 'view');
+        $connectionSpan->grantPermission($member, 'view');
+        $friend = User::factory()->create();
+        $connectionSpan->grantPermission($friend, 'edit');
+
+        $overview = $this->overviewFor($user);
+
+        $this->assertSame(['public' => 0, 'shared' => 1, 'private' => 0], $this->organisationCounts($overview));
+        $this->assertEqualsCanonicalizing(
+            ['group:'.$group->id, 'user:'.$friend->id],
+            array_column($overview['shared_with'], 'key'),
+            'A person already covered by a listed group is not listed again.'
+        );
+    }
+
+    public function test_overview_requires_one_audience_to_see_all_three_spans(): void
+    {
+        [$user, , $place, $connectionSpan] = $this->makeEducationConnection('public', 'shared', 'shared');
+        $family = Group::factory()->create(['name' => 'Family', 'owner_id' => $user->id]);
+        $flatmates = Group::factory()->create(['name' => 'Flatmates', 'owner_id' => $user->id]);
+        $place->grantGroupPermission($family, 'view');
+        $connectionSpan->grantGroupPermission($flatmates, 'view');
+        $family->addMember($user);
+        $flatmates->addMember($user);
+
+        $this->assertSame(1, $this->organisationCounts($this->overviewFor($user))['private']);
+
+        $both = User::factory()->create();
+        $family->addMember($both);
+        $flatmates->addMember($both);
+        $overview = $this->overviewFor($user);
+
+        $this->assertSame(1, $this->organisationCounts($overview)['shared']);
+        $this->assertSame(['user:'.$both->id], array_column($overview['shared_with'], 'key'));
+        $this->assertTrue($connectionSpan->fresh()->hasPermission($both, 'view') && $place->fresh()->hasPermission($both, 'view'));
+    }
+
+    public function test_changing_access_returns_an_updated_overview(): void
+    {
+        [$user, , , $connectionSpan] = $this->makeEducationConnection('public', 'public', 'public');
+
+        $response = $this->actingAs($user)->putJson(
+            route('settings.privacy.access.update', $connectionSpan->id),
+            ['access_level' => 'private']
+        );
+
+        $response->assertOk();
+        $this->assertSame('private', $response->json('dashboard.connections.0.reach.access'));
+        $this->assertStringContainsString('id="privacy-overview"', $response->json('dashboard.overview_html'));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function overviewFor(User $user): array
+    {
+        return app(\App\Services\PersonalSpanPrivacyService::class)->dashboardFor($user->fresh())['overview'];
+    }
+
+    /**
+     * @param  array<string, mixed>  $overview
+     * @return array{public: int, shared: int, private: int}
+     */
+    private function organisationCounts(array $overview): array
+    {
+        return collect($overview['types'])->firstWhere('id', 'organisation')['counts'];
+    }
+
     /**
      * @return array{0: User, 1: Span, 2: Span, 3: Span}
      */

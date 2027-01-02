@@ -62,11 +62,15 @@
                                 ->countBy(fn (array $row) => $subtypeKey($row['other']['subtype'] ?? null));
                             $showSubtypeFilters = !empty($defaultSpanSubtype);
                         @endphp
-                        <div class="card mb-4">
+                        <x-settings.privacy-overview :overview="$overview" />
+                        <div class="card mb-4" id="privacy-connections">
                             <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                                 <h5 class="card-title mb-0">
                                     <i class="bi bi-diagram-3 me-2"></i>Connections
                                 </h5>
+                                <button type="button" class="btn btn-sm btn-secondary me-auto d-none" id="privacy-overview-clear" title="Show all connections">
+                                    Only <span class="privacy-overview-clear-label"></span><i class="bi bi-x-lg ms-2" aria-hidden="true"></i><span class="visually-hidden">, show all</span>
+                                </button>
                                 <div class="d-flex flex-wrap align-items-center gap-2">
                                     <span class="small text-muted">Viewing as</span>
                                     <div class="btn-group btn-group-sm" role="group" aria-label="Viewing as">
@@ -99,7 +103,7 @@
                                                     <input type="radio" class="btn-check privacy-span-type-toggle" name="privacy-span-type" id="privacy-span-type-{{ $spanType['id'] }}" value="{{ $spanType['id'] }}" @checked($spanType['id'] === $defaultSpanType) autocomplete="off">
                                                     <label class="btn btn-sm btn-outline-{{ $spanType['id'] }}" for="privacy-span-type-{{ $spanType['id'] }}">
                                                         <x-icon type="{{ $spanType['id'] }}" category="span" class="me-1" />{{ $spanType['name'] }}
-                                                        <span class="badge bg-secondary ms-1">{{ $spanType['count'] }}</span>
+                                                        <span class="badge bg-secondary ms-1 privacy-span-type-count">{{ $spanType['count'] }}</span>
                                                     </label>
                                                 @endforeach
                                             </div>
@@ -163,6 +167,8 @@
                                                          data-subtype="{{ $subtypeKey($row['other']['subtype'] ?? null) }}"
                                                          data-connection-type="{{ $row['connection_type'] }}"
                                                          data-subject-id="{{ $row['subject']['id'] }}"
+                                                         data-access="{{ $row['reach']['access'] }}"
+                                                         data-shared-with="{{ json_encode(array_column($row['reach']['shared_with'], 'key')) }}"
                                                          data-audiences="{{ json_encode($row['audiences']) }}"
                                                          data-labels="{{ json_encode($row['labels']) }}"
                                                          title="{{ $row['labels']['you'] }}">

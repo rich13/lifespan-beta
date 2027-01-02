@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\SpanShowLookups;
 use App\Support\StoredImageUrl;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class PersonalSpanPrivacyService
 {
@@ -28,7 +29,8 @@ class PersonalSpanPrivacyService
      *     defaultSpanSubtype: ?string,
      *     defaultConnectionType: ?string,
      *     connectionCount: int,
-     *     guestVisibleCount: int
+     *     guestVisibleCount: int,
+     *     overview: ?array
      * }
      */
     public function dashboardFor(User $user): array
@@ -51,6 +53,7 @@ class PersonalSpanPrivacyService
                 'defaultConnectionType' => null,
                 'connectionCount' => 0,
                 'guestVisibleCount' => 0,
+                'overview' => null,
             ];
         }
 
@@ -87,6 +90,7 @@ class PersonalSpanPrivacyService
             'defaultConnectionType' => $this->defaultConnectionType($connections, $defaultSpanType, $defaultSpanSubtype),
             'connectionCount' => count($connections),
             'guestVisibleCount' => collect($connections)->where('audiences.guest', true)->count(),
+            'overview' => $this->overview($personal, $connections, $spanTypes),
         ];
     }
 
@@ -95,7 +99,8 @@ class PersonalSpanPrivacyService
      *
      * @return array{
      *     personal: ?array,
-     *     connections: array<int, array>
+     *     connections: array<int, array>,
+     *     overview_html: string
      * }
      */
     public function dashboardStateFor(User $user): array
@@ -105,7 +110,147 @@ class PersonalSpanPrivacyService
         return [
             'personal' => $dashboard['personal'],
             'connections' => $dashboard['connections'],
+            'overview_html' => $dashboard['overview']
+                ? view('components.settings.privacy-overview', ['overview' => $dashboard['overview']])->render()
+                : '',
         ];
+    }
+
+    /**
+     * Count connections by who can really see them: everyone, some groups or people, or only the user.
+     *
+     * @param  array<string, mixed>  $personal
+     * @param  array<int, array<string, mixed>>  $connections
+     * @param  array<int, array{id: string, name: string, count: int}>  $spanTypes
+     * @return array<string, mixed>
+     */
+    private function overview(array $personal, array $connections, array $spanTypes): array
+    {
+        $empty = ['public' => 0, 'shared' => 0, 'private' => 0];
+        $totals = $empty;
+        $types = [];
+        foreach ($spanTypes as $spanType) {
+            $types[$spanType['id']] = [
+                'id' => $spanType['id'],
+                'name' => $spanType['name'],
+                'total' => $spanType['count'],
+                'counts' => $empty,
+            ];
+        }
+
+        $sharedWith = [];
+        $publicIfPersonalWere = 0;
+        foreach ($connections as $row) {
+            $access = $row['reach']['access'];
+            $totals[$access]++;
+            if (isset($types[$row['other']['type_id']])) {
+                $types[$row['other']['type_id']]['counts'][$access]++;
+            }
+            foreach ($row['reach']['shared_with'] as $audience) {
+                $sharedWith[$audience['key']] ??= $audience + ['count' => 0];
+                $sharedWith[$audience['key']]['count']++;
+            }
+            if (($row['connection_span']['visible']['guest'] ?? false) && $row['other']['visible']['guest']) {
+                $publicIfPersonalWere++;
+            }
+        }
+
+        usort($sharedWith, fn (array $left, array $right) => [$right['count'], $left['name']] <=> [$left['count'], $right['name']]);
+
+        return [
+            'total' => count($connections),
+            'totals' => $totals,
+            'types' => array_values($types),
+            'shared_with' => $sharedWith,
+            'personal_limit' => $personal['visible']['guest'] || $connections === [] ? null : [
+                'access' => $personal['access_level'] === 'private' ? 'private' : 'shared',
+                'group_names' => $personal['group_names'] === [] ? null : $this->joinNames($personal['group_names']),
+                'public_if_changed' => $publicIfPersonalWere,
+            ],
+        ];
+    }
+
+    /**
+     * Add who can see each connection, looking at every group and person with access,
+     * not only the groups this user belongs to. Follows Span::hasPermission for viewing,
+     * so a connection needs all three of its spans to be visible. Admins are left out.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @param  array<string, Connection>  $connectionsById
+     * @return array<int, array<string, mixed>>
+     */
+    private function withReach(array $rows, array $connectionsById, User $user): array
+    {
+        $grants = [];
+        $groupNames = [];
+        $userIds = [];
+        foreach ($connectionsById as $connection) {
+            foreach ([$connection->parent, $connection->child, $connection->connectionSpan] as $span) {
+                if (!$span || isset($grants[$span->id])) {
+                    continue;
+                }
+                $viewGrants = $span->isShared()
+                    ? $span->spanPermissions->whereIn('permission_type', ['view', 'edit'])
+                    : collect();
+                $grants[$span->id] = [
+                    'public' => $span->isPublic(),
+                    'owner' => $span->owner_id,
+                    'groups' => $viewGrants->whereNotNull('group_id')->pluck('group_id')->unique()->values()->all(),
+                    'users' => $viewGrants->whereNotNull('user_id')->pluck('user_id')->unique()->values()->all(),
+                ];
+                $groupNames += $viewGrants->whereNotNull('group')->pluck('group.name', 'group_id')->all();
+                $userIds = array_merge($userIds, $grants[$span->id]['users'], [$span->owner_id]);
+            }
+        }
+
+        $groupsByUser = [];
+        foreach (DB::table('group_user')->whereIn('group_id', array_keys($groupNames))->get(['group_id', 'user_id']) as $membership) {
+            $groupsByUser[$membership->user_id][] = $membership->group_id;
+            $userIds[] = $membership->user_id;
+        }
+        $userIds = array_values(array_diff(array_unique(array_filter($userIds)), [$user->id]));
+
+        $peopleById = [];
+        foreach ($rows as &$row) {
+            $connection = $connectionsById[$row['id']];
+            if ($row['audiences']['guest'] || !$connection->connectionSpan) {
+                $row['reach'] = ['access' => $row['audiences']['guest'] ? 'public' : 'private', 'shared_with' => []];
+
+                continue;
+            }
+
+            $limits = array_values(array_filter(
+                [$grants[$connection->parent_id], $grants[$connection->child_id], $grants[$connection->connection_span_id]],
+                fn (array $grant) => !$grant['public']
+            ));
+
+            $visibleGroupIds = array_values(array_intersect(...array_column($limits, 'groups'), ...[array_keys($groupNames)]));
+            $sharedWith = [];
+            foreach ($visibleGroupIds as $groupId) {
+                $sharedWith[] = ['key' => 'group:'.$groupId, 'kind' => 'group', 'name' => $groupNames[$groupId]];
+            }
+
+            foreach ($userIds as $userId) {
+                $memberOf = $groupsByUser[$userId] ?? [];
+                if (array_intersect($memberOf, $visibleGroupIds) !== []) {
+                    continue;
+                }
+                foreach ($limits as $grant) {
+                    if ($grant['owner'] !== $userId
+                        && !in_array($userId, $grant['users'], true)
+                        && array_intersect($memberOf, $grant['groups']) === []) {
+                        continue 2;
+                    }
+                }
+                $peopleById[$userId] ??= User::find($userId)?->name ?? 'Unknown User';
+                $sharedWith[] = ['key' => 'user:'.$userId, 'kind' => 'person', 'name' => $peopleById[$userId]];
+            }
+
+            $row['reach'] = ['access' => $sharedWith === [] ? 'private' : 'shared', 'shared_with' => $sharedWith];
+        }
+        unset($row);
+
+        return $rows;
     }
 
     public function userCanChangeAccess(User $user, Span $span): bool
@@ -223,7 +368,7 @@ class PersonalSpanPrivacyService
             return strcasecmp($left['object']['name'], $right['object']['name']);
         });
 
-        return $rows;
+        return $this->withReach($rows, $asSubject->concat($asObject)->keyBy('id')->all(), $user);
     }
 
     /**
