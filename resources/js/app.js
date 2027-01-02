@@ -80,6 +80,7 @@ import './timeline/timeline-manager';
 // Import shared components first
 import './shared/user-switcher';
 import './mobile-right-nav';
+import './topnav/global-search';
 
 // Import admin mode toggle
 import './admin-mode-toggle';

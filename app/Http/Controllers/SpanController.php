@@ -43,6 +43,7 @@ use App\Services\WikipediaImportService;
 use App\Services\WikipediaOnThisDayService;
 use App\Models\ConnectionVersion;
 use App\Support\PrecomputedSpanConnections;
+use App\Support\SpanSearchThumbnails;
 use App\Support\SpanShowPageLoader;
 use App\Support\ApiEnvelope;
 use App\Support\SpanApiPayload;
@@ -3786,20 +3787,32 @@ class SpanController extends Controller
                 '(SELECT COUNT(*) FROM connections WHERE connections.child_id = spans.id) DESC'
             );
 
+        $limit = $request->integer('limit', 10);
+        if ($limit < 1) {
+            $limit = 10;
+        }
+        $limit = min($limit, 30);
+
         // Get results with type information
-        $results = $spans->with('type')
-            ->limit(10)
-            ->get()
-            ->map(function ($span) {
-                return [
-                    'id' => $span->id,
-                    'name' => $span->name,
-                    'type_id' => $span->type_id,
-                    'type_name' => $span->type->name,
-                    'state' => $span->state,
-                    'subtype' => $span->subtype
-                ];
-            });
+        $matches = $spans->with('type')
+            ->limit($limit)
+            ->get();
+
+        $thumbnailUrls = SpanSearchThumbnails::urlsBySpanId($matches);
+
+        $results = $matches->map(function ($span) use ($thumbnailUrls) {
+            return [
+                'id' => $span->id,
+                'name' => $span->name,
+                'type_id' => $span->type_id,
+                'type_name' => $span->type->name,
+                'state' => $span->state,
+                'subtype' => $span->subtype,
+                'start_year' => $span->start_year,
+                'end_year' => $span->end_year,
+                'thumbnail_url' => $thumbnailUrls[$span->id] ?? null,
+            ];
+        });
 
         return response()->json([
             'spans' => $results

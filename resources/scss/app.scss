@@ -4,6 +4,7 @@
 // @use "bootstrap-icons/font/bootstrap-icons.css" as icons;
 @use "user-dropdown" as dropdown;
 @use "tours";
+@use "global-search";
 
 // Bootstrap Icons: loaded from CDN in layout (app.blade.php). Do not @import here
 // or Vite will resolve font URLs to the dev server (localhost:5173) and they 404.
