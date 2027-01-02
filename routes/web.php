@@ -1318,6 +1318,8 @@ Route::post('/{span}/spanner/preview', [SpanController::class, 'previewSpreadshe
                 Route::post('/test-connection', [\App\Http\Controllers\FlickrImportController::class, 'testConnection'])->name('test-connection');
                 Route::post('/import-photos', [\App\Http\Controllers\FlickrImportController::class, 'importPhotos'])->name('import-photos');
                 Route::get('/get-imported-photos', [\App\Http\Controllers\FlickrImportController::class, 'getImportedPhotos'])->name('get-imported-photos');
+                Route::get('/preview-photos', [\App\Http\Controllers\FlickrImportController::class, 'previewPhotos'])->name('preview-photos');
+                Route::get('/preview-photoset', [\App\Http\Controllers\FlickrImportController::class, 'previewPhotoset'])->name('preview-photoset');
                 
                 // OAuth routes
                 Route::get('/authorize', [\App\Http\Controllers\FlickrImportController::class, 'startOAuth'])->name('authorize');

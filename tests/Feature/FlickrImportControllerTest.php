@@ -268,4 +268,432 @@ class FlickrImportControllerTest extends TestCase
             ->first();
         $this->assertNotNull($newConnection);
     }
+
+    public function test_get_imported_photos_returns_only_flickr_photos()
+    {
+        $flickrPhoto = Span::factory()->create([
+            'name' => 'Flickr Photo',
+            'type_id' => 'thing',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'start_year' => 2023,
+            'start_month' => 1,
+            'start_day' => 15,
+            'end_year' => 2023,
+            'end_month' => 1,
+            'end_day' => 15,
+            'metadata' => [
+                'subtype' => 'photo',
+                'flickr_id' => '123456789',
+                'flickr_url' => 'https://www.flickr.com/photos/test/123456789/',
+            ],
+        ]);
+
+        $uploadedPhoto = Span::factory()->create([
+            'name' => 'Uploaded Photo',
+            'type_id' => 'thing',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'start_year' => 2024,
+            'start_month' => 2,
+            'start_day' => 1,
+            'end_year' => 2024,
+            'end_month' => 2,
+            'end_day' => 1,
+            'metadata' => [
+                'subtype' => 'photo',
+                'upload_source' => 'direct_upload',
+            ],
+        ]);
+
+        $response = $this->actingAs($this->user)
+            ->getJson('/settings/import/flickr/get-imported-photos');
+
+        $response->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+            ]);
+
+        $photoIds = collect($response->json('photos'))->pluck('id');
+
+        $this->assertTrue($photoIds->contains($flickrPhoto->id));
+        $this->assertFalse($photoIds->contains($uploadedPhoto->id));
+        $this->assertCount(1, $photoIds);
+    }
+
+    public function test_index_page_shows_condensed_browse_layout()
+    {
+        $response = $this->actingAs($this->user)
+            ->get('/settings/import/flickr');
+
+        $response->assertOk()
+            ->assertSee('flickr-import-page', false)
+            ->assertSee('Photos')
+            ->assertSee('Albums')
+            ->assertSee('Imported')
+            ->assertSee('Import selected')
+            ->assertSee('Click photos to select them for import. Already imported photos are hidden here and shown in the Imported tab.')
+            ->assertSee('flickrPhotosImportProgress', false)
+            ->assertSee('flickrAlbumImportProgress', false)
+            ->assertDontSee('Import up to');
+    }
+
+    public function test_preview_photos_hides_already_imported_photos()
+    {
+        $importedPhoto = Span::factory()->create([
+            'name' => 'Already imported',
+            'type_id' => 'thing',
+            'owner_id' => $this->user->id,
+            'updater_id' => $this->user->id,
+            'start_year' => 2023,
+            'start_month' => 1,
+            'start_day' => 15,
+            'end_year' => 2023,
+            'end_month' => 1,
+            'end_day' => 15,
+            'metadata' => [
+                'subtype' => 'photo',
+                'flickr_id' => '123456789',
+            ],
+        ]);
+
+        Http::fake([
+            'api.flickr.com/*' => Http::response([
+                'stat' => 'ok',
+                'photos' => [
+                    'page' => 1,
+                    'pages' => 1,
+                    'perpage' => 48,
+                    'total' => 2,
+                    'photo' => [
+                        [
+                            'id' => '123456789',
+                            'title' => 'Imported Flickr Photo',
+                            'datetaken' => '2023-01-15 12:00:00',
+                            'ispublic' => 1,
+                            'owner' => 'test_user_id',
+                            'url_q' => 'https://example.com/imported-q.jpg',
+                            'url_m' => 'https://example.com/imported-m.jpg',
+                        ],
+                        [
+                            'id' => '987654321',
+                            'title' => 'New Flickr Photo',
+                            'datetaken' => '2023-02-01 09:00:00',
+                            'ispublic' => 1,
+                            'owner' => 'test_user_id',
+                            'url_q' => 'https://example.com/new-q.jpg',
+                            'url_m' => 'https://example.com/new-m.jpg',
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $response = $this->actingAs($this->user)
+            ->getJson('/settings/import/flickr/preview-photos');
+
+        $response->assertOk()
+            ->assertJson([
+                'success' => true,
+                'total' => 1,
+                'hidden_imported_count' => 1,
+            ]);
+
+        $photos = collect($response->json('photos'))->keyBy('id');
+
+        $this->assertFalse($photos->has('123456789'));
+        $this->assertTrue($photos->has('987654321'));
+        $this->assertSame('https://example.com/new-q.jpg', $photos['987654321']['thumbnail_url']);
+        $this->assertFalse($photos['987654321']['imported']);
+        $this->assertNull($photos['987654321']['span_id']);
+        $this->assertNotNull($importedPhoto->id);
+    }
+
+    public function test_photosets_include_album_cover_urls()
+    {
+        Http::fake([
+            'api.flickr.com/*' => Http::response([
+                'stat' => 'ok',
+                'photosets' => [
+                    'photoset' => [
+                        [
+                            'id' => 'album-1',
+                            'primary' => '555',
+                            'photos' => 12,
+                            'date_create' => '1642248000',
+                            'date_update' => '1642248000',
+                            'title' => ['_content' => 'Holiday'],
+                            'description' => ['_content' => 'Trip photos'],
+                            'primary_photo_extras' => [
+                                'url_q' => 'https://example.com/album-cover.jpg',
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $response = $this->actingAs($this->user)
+            ->getJson('/settings/import/flickr/photosets');
+
+        $response->assertOk()
+            ->assertJson([
+                'success' => true,
+                'photosets' => [
+                    [
+                        'id' => 'album-1',
+                        'title' => 'Holiday',
+                        'photo_count' => 12,
+                        'cover_url' => 'https://example.com/album-cover.jpg',
+                    ],
+                ],
+            ]);
+    }
+
+    public function test_preview_photoset_returns_album_photo_thumbnails()
+    {
+        Http::fake([
+            'api.flickr.com/*' => Http::response([
+                'stat' => 'ok',
+                'photoset' => [
+                    'id' => 'album-1',
+                    'title' => 'Holiday',
+                    'page' => 1,
+                    'pages' => 1,
+                    'perpage' => 100,
+                    'total' => 1,
+                    'photo' => [
+                        [
+                            'id' => '555',
+                            'title' => 'Album Photo',
+                            'datetaken' => '2022-08-10 18:00:00',
+                            'ispublic' => 1,
+                            'owner' => 'test_user_id',
+                            'url_q' => 'https://example.com/album-photo-q.jpg',
+                            'url_m' => 'https://example.com/album-photo-m.jpg',
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $response = $this->actingAs($this->user)
+            ->getJson('/settings/import/flickr/preview-photoset?photoset_id=album-1');
+
+        $response->assertOk()
+            ->assertJson([
+                'success' => true,
+                'photoset_id' => 'album-1',
+                'title' => 'Holiday',
+                'photos' => [
+                    [
+                        'id' => '555',
+                        'title' => 'Album Photo',
+                        'thumbnail_url' => 'https://example.com/album-photo-q.jpg',
+                        'imported' => false,
+                    ],
+                ],
+            ]);
+    }
+
+    public function test_import_photos_imports_only_selected_photo_ids()
+    {
+        Http::fake([
+            'api.flickr.com/*' => Http::response([
+                'stat' => 'ok',
+                'photos' => [
+                    'page' => 1,
+                    'pages' => 1,
+                    'photo' => [
+                        [
+                            'id' => '111',
+                            'title' => 'Skip Me',
+                            'datetaken' => '2023-01-15 12:00:00',
+                            'dateupload' => '1642248000',
+                            'description' => ['_content' => 'Not selected'],
+                            'tags' => '',
+                            'ispublic' => 1,
+                            'license' => 1,
+                            'owner' => 'test_user_id',
+                        ],
+                        [
+                            'id' => '222',
+                            'title' => 'Selected Photo',
+                            'datetaken' => '2023-02-01 09:00:00',
+                            'dateupload' => '1675242000',
+                            'description' => ['_content' => 'Selected'],
+                            'tags' => '',
+                            'ispublic' => 1,
+                            'license' => 1,
+                            'owner' => 'test_user_id',
+                            'url_s' => 'https://example.com/selected.jpg',
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $response = $this->actingAs($this->user)
+            ->postJson('/settings/import/flickr/import-photos', [
+                'photo_ids' => ['222'],
+                'import_private' => false,
+                'import_metadata' => true,
+                'update_existing' => false,
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'imported_count' => 1,
+                'updated_count' => 0,
+            ]);
+
+        $this->assertNotNull(
+            Span::where('owner_id', $this->user->id)
+                ->whereJsonContains('metadata->flickr_id', '222')
+                ->first()
+        );
+        $this->assertNull(
+            Span::where('owner_id', $this->user->id)
+                ->whereJsonContains('metadata->flickr_id', '111')
+                ->first()
+        );
+    }
+
+    public function test_import_photos_streams_progress_for_each_photo()
+    {
+        Http::fake([
+            'api.flickr.com/*' => Http::response([
+                'stat' => 'ok',
+                'photos' => [
+                    'page' => 1,
+                    'pages' => 1,
+                    'photo' => [
+                        [
+                            'id' => '111',
+                            'title' => 'First Photo',
+                            'datetaken' => '2023-01-15 12:00:00',
+                            'dateupload' => '1642248000',
+                            'description' => ['_content' => 'First'],
+                            'tags' => '',
+                            'ispublic' => 1,
+                            'license' => 1,
+                            'owner' => 'test_user_id',
+                            'url_s' => 'https://example.com/first.jpg',
+                        ],
+                        [
+                            'id' => '222',
+                            'title' => 'Second Photo',
+                            'datetaken' => '2023-02-01 09:00:00',
+                            'dateupload' => '1675242000',
+                            'description' => ['_content' => 'Second'],
+                            'tags' => '',
+                            'ispublic' => 1,
+                            'license' => 1,
+                            'owner' => 'test_user_id',
+                            'url_s' => 'https://example.com/second.jpg',
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $response = $this->actingAs($this->user)
+            ->post('/settings/import/flickr/import-photos', [
+                'photo_ids' => ['111', '222'],
+                'import_private' => false,
+                'import_metadata' => true,
+                'update_existing' => false,
+                'stream' => 1,
+            ]);
+
+        $response->assertOk();
+        $response->assertHeader('content-type', 'application/x-ndjson; charset=UTF-8');
+
+        $events = collect(preg_split('/\n/', trim($response->streamedContent())))
+            ->filter()
+            ->map(fn (string $line) => json_decode($line, true))
+            ->filter()
+            ->values();
+
+        $this->assertSame('start', $events->first()['event'] ?? null);
+        $this->assertSame('complete', $events->last()['event'] ?? null);
+        $this->assertSame(2, $events->last()['imported_count'] ?? null);
+
+        $photoEvents = $events->where('event', 'photo')->values();
+        $this->assertSame(['111', '111', '222', '222'], $photoEvents->pluck('flickr_id')->all());
+        $this->assertSame(['importing', 'imported', 'importing', 'imported'], $photoEvents->pluck('status')->all());
+        $this->assertNotEmpty($photoEvents[1]['span_id'] ?? null);
+        $this->assertNotEmpty($photoEvents[3]['span_id'] ?? null);
+
+        $this->assertNotNull(
+            Span::where('owner_id', $this->user->id)
+                ->whereJsonContains('metadata->flickr_id', '111')
+                ->first()
+        );
+        $this->assertNotNull(
+            Span::where('owner_id', $this->user->id)
+                ->whereJsonContains('metadata->flickr_id', '222')
+                ->first()
+        );
+    }
+
+    public function test_import_photoset_streams_progress_for_each_photo()
+    {
+        Http::fake([
+            'api.flickr.com/*' => Http::response([
+                'stat' => 'ok',
+                'photoset' => [
+                    'id' => 'album-1',
+                    'title' => 'Holiday',
+                    'page' => 1,
+                    'pages' => 1,
+                    'perpage' => 100,
+                    'total' => 1,
+                    'photo' => [
+                        [
+                            'id' => '555',
+                            'title' => 'Album Photo',
+                            'datetaken' => '2022-08-10 18:00:00',
+                            'dateupload' => '1660154400',
+                            'ispublic' => 1,
+                            'license' => 1,
+                            'owner' => 'test_user_id',
+                            'url_s' => 'https://example.com/album-photo.jpg',
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $response = $this->actingAs($this->user)
+            ->post('/settings/import/flickr/import-photoset', [
+                'photoset_id' => 'album-1',
+                'photo_ids' => ['555'],
+                'import_private' => false,
+                'import_metadata' => true,
+                'update_existing' => false,
+                'stream' => 1,
+            ]);
+
+        $response->assertOk();
+        $response->assertHeader('content-type', 'application/x-ndjson; charset=UTF-8');
+
+        $events = collect(preg_split('/\n/', trim($response->streamedContent())))
+            ->filter()
+            ->map(fn (string $line) => json_decode($line, true))
+            ->filter()
+            ->values();
+
+        $this->assertSame('start', $events->first()['event'] ?? null);
+        $this->assertSame('complete', $events->last()['event'] ?? null);
+        $this->assertSame(1, $events->last()['imported_count'] ?? null);
+        $this->assertSame(['importing', 'imported'], $events->where('event', 'photo')->pluck('status')->all());
+
+        $this->assertNotNull(
+            Span::where('owner_id', $this->user->id)
+                ->whereJsonContains('metadata->flickr_id', '555')
+                ->first()
+        );
+    }
 } 

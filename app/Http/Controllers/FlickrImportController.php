@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Http;
 use App\Models\Span;
@@ -11,6 +12,7 @@ use App\Models\Connection;
 use App\Models\ConnectionType;
 use Carbon\Carbon;
 use App\Services\OAuth\FlickrServer;
+use App\Support\StoredImageUrl;
 use League\OAuth1\Client\Credentials\ClientCredentials;
 use League\OAuth1\Client\Credentials\TokenCredentials;
 
@@ -30,8 +32,10 @@ class FlickrImportController extends Controller
         
         // Get Flickr user ID from user settings (API credentials are global)
         $flickrUserId = $user->getMeta('flickr.user_id');
-        
-        return view('settings.import.flickr.index', compact('flickrUserId'));
+        $hasOAuth = (bool) ($user->getMeta('flickr.oauth_token') && $user->getMeta('flickr.oauth_secret'));
+        $hasFlickrUserId = filled($flickrUserId);
+
+        return view('settings.import.flickr.index', compact('flickrUserId', 'hasOAuth', 'hasFlickrUserId'));
     }
 
     /**
@@ -156,9 +160,12 @@ class FlickrImportController extends Controller
     {
         $request->validate([
             'max_photos' => 'integer|min:1|max:100',
+            'photo_ids' => 'array|min:1|max:100',
+            'photo_ids.*' => 'string',
             'import_private' => 'boolean',
             'import_metadata' => 'boolean',
             'update_existing' => 'boolean',
+            'stream' => 'boolean',
         ]);
 
         $user = Auth::user();
@@ -173,186 +180,16 @@ class FlickrImportController extends Controller
             ], 400);
         }
 
-        $maxPhotos = $request->get('max_photos', 50);
-        $importPrivate = $request->get('import_private', false);
-        $importMetadata = $request->get('import_metadata', true);
-        $updateExisting = $request->get('update_existing', true);
+        $runImport = function (?callable $onProgress) use ($request, $user, $apiKey, $userId) {
+            return $this->runFlickrPhotostreamImport($request, $user, $apiKey, $userId, $onProgress);
+        };
+
+        if ($request->boolean('stream')) {
+            return $this->streamFlickrImport($runImport, $user, 'Flickr import failed');
+        }
 
         try {
-            // Check if user has OAuth access
-            $hasOAuth = $user->getMeta('flickr.oauth_token') && $user->getMeta('flickr.oauth_secret');
-            
-            Log::info('Flickr import starting', [
-                'user_id' => $user->id,
-                'flickr_user_id' => $userId,
-                'has_oauth' => $hasOAuth,
-                'max_photos' => $maxPhotos,
-                'import_private' => $importPrivate,
-                'import_metadata' => $importMetadata
-            ]);
-            
-            if ($hasOAuth) {
-                // Use OAuth for authenticated access
-                Log::info('Using OAuth for Flickr API request');
-                $data = $this->makeOAuthRequest('flickr.people.getPhotos', [
-                    'user_id' => $userId, // Use the stored user ID instead of 'me'
-                    'per_page' => $maxPhotos,
-                    'extras' => 'date_taken,date_upload,description,license,owner_name,tags,geo,url_s,url_m,url_l,url_o,latitude,longitude,accuracy,geo_is_family,geo_is_friend,geo_is_contact,geo_is_public'
-                ]);
-            } else {
-                // Fall back to API key method
-                Log::info('Using API key for Flickr API request');
-                $response = Http::get('https://api.flickr.com/services/rest/', [
-                    'method' => 'flickr.people.getPhotos',
-                    'api_key' => $apiKey,
-                    'user_id' => $userId,
-                    'per_page' => $maxPhotos,
-                    'format' => 'json',
-                    'nojsoncallback' => 1,
-                    'extras' => 'date_taken,date_upload,description,license,owner_name,tags,geo,url_s,url_m,url_l,url_o,latitude,longitude,accuracy,geo_is_family,geo_is_friend,geo_is_contact,geo_is_public'
-                ]);
-
-                if (!$response->successful()) {
-                    throw new \Exception('Failed to fetch photos from Flickr');
-                }
-
-                $data = $response->json();
-            }
-            
-            Log::info('Flickr API response received', [
-                'stat' => $data['stat'] ?? 'unknown',
-                'total_photos' => $data['photos']['total'] ?? 'unknown',
-                'photos_returned' => count($data['photos']['photo'] ?? [])
-            ]);
-            
-            // Dump the full API response for debugging
-            Log::info('Full Flickr API response', [
-                'response' => $data
-            ]);
-            
-            if ($data['stat'] !== 'ok') {
-                throw new \Exception('Flickr API error: ' . ($data['message'] ?? 'Unknown error'));
-            }
-
-            $photos = $data['photos']['photo'] ?? [];
-            $importedCount = 0;
-            $updatedCount = 0;
-            $errors = [];
-
-            foreach ($photos as $photo) {
-                try {
-                    // Log detailed information for each photo
-                    Log::info('Processing Flickr photo', [
-                        'photo_id' => $photo['id'],
-                        'title' => $photo['title'] ?? 'N/A',
-                        'available_fields' => array_keys($photo),
-                        'has_latitude' => isset($photo['latitude']),
-                        'has_longitude' => isset($photo['longitude']),
-                        'has_lat' => isset($photo['lat']),
-                        'has_lon' => isset($photo['lon']),
-                        'latitude' => $photo['latitude'] ?? 'N/A',
-                        'longitude' => $photo['longitude'] ?? 'N/A',
-                        'accuracy' => $photo['accuracy'] ?? 'N/A',
-                        'geo_is_public' => $photo['geo_is_public'] ?? 'N/A',
-                        'has_tags' => isset($photo['tags']),
-                        'tags' => $photo['tags'] ?? 'N/A',
-                        'has_description' => isset($photo['description']),
-                        'description_length' => isset($photo['description']['_content']) ? strlen($photo['description']['_content']) : 0,
-                        'is_public' => $photo['ispublic'] ?? 'unknown',
-                        'has_owner' => isset($photo['owner']),
-                        'owner' => $photo['owner'] ?? 'N/A',
-                        'flickr_user_id' => $user->getMeta('flickr.user_id')
-                    ]);
-                    
-                    // Dump the full photo data for debugging
-                    Log::info('Full photo data from Flickr API', [
-                        'photo_id' => $photo['id'],
-                        'full_photo_data' => $photo
-                    ]);
-                    
-                    // Skip private photos if not importing them
-                    if (!$importPrivate && $photo['ispublic'] == 0) {
-                        continue;
-                    }
-                    
-                    // Always try to get location data from Flickr's EXIF API first
-                    $exifLocation = $this->getLocationFromFlickrExif($photo);
-                    if ($exifLocation) {
-                        $photo['latitude'] = $exifLocation['latitude'];
-                        $photo['longitude'] = $exifLocation['longitude'];
-                        
-                        Log::info('Got location from Flickr EXIF API', [
-                            'photo_id' => $photo['id'],
-                            'latitude' => $photo['latitude'],
-                            'longitude' => $photo['longitude'],
-                            'source' => 'Flickr EXIF API'
-                        ]);
-                    } else {
-                        Log::info('No location data available from Flickr EXIF API', [
-                            'photo_id' => $photo['id']
-                        ]);
-                    }
-
-                    // Check if photo already exists
-                    $existingPhoto = Span::where('owner_id', $user->id)
-                        ->where('type_id', 'thing')
-                        ->whereJsonContains('metadata->subtype', 'photo')
-                        ->whereJsonContains('metadata->flickr_id', $photo['id'])
-                        ->first();
-
-                    if ($existingPhoto && $updateExisting) {
-                        // Update existing photo
-                        $photoSpan = $this->updatePhotoSpan($existingPhoto, $photo, $user, $importMetadata);
-                        $updatedCount++;
-                    } else {
-                        // Create new photo span
-                        $photoSpan = $this->createPhotoSpan($photo, $user, $importMetadata);
-                        $importedCount++;
-                    }
-                    
-                    // Create or update "created" connection between user and photo
-                    $this->createOrUpdateCreatedConnection($photoSpan, $user);
-                    
-                    // Create or update subject connections if tags are available
-                    if ($importMetadata && !empty($photo['tags'])) {
-                        $this->createOrUpdateSubjectConnections($photoSpan, $photo['tags']);
-                    }
-
-                } catch (\Exception $e) {
-                    $errors[] = "Failed to import photo {$photo['id']}: " . $e->getMessage();
-                    Log::error('Failed to import Flickr photo', [
-                        'photo_id' => $photo['id'],
-                        'error' => $e->getMessage()
-                    ]);
-                }
-            }
-
-            $message = "Successfully processed " . ($importedCount + $updatedCount) . " photos";
-            if ($importedCount > 0) {
-                $message .= " ({$importedCount} imported";
-            }
-            if ($updatedCount > 0) {
-                $message .= ($importedCount > 0 ? ", " : " (") . "{$updatedCount} updated";
-            }
-            $message .= ")";
-            
-            Log::info('Flickr import completed', [
-                'user_id' => $user->id,
-                'imported_count' => $importedCount,
-                'updated_count' => $updatedCount,
-                'total_processed' => $importedCount + $updatedCount,
-                'errors_count' => count($errors),
-                'has_oauth' => $hasOAuth
-            ]);
-
-            return response()->json([
-                'success' => true,
-                'message' => $message,
-                'imported_count' => $importedCount,
-                'updated_count' => $updatedCount,
-                'errors' => $errors
-            ]);
-
+            return response()->json($runImport(null));
         } catch (\Exception $e) {
             Log::error('Flickr import failed', [
                 'error' => $e->getMessage(),
@@ -969,18 +806,156 @@ class FlickrImportController extends Controller
     public function getImportedPhotos()
     {
         $user = Auth::user();
-        
+
         $photos = Span::where('owner_id', $user->id)
             ->where('type_id', 'thing')
             ->whereJsonContains('metadata->subtype', 'photo')
+            ->whereNotNull(DB::raw("metadata->>'flickr_id'"))
             ->orderBy('created_at', 'desc')
-            ->limit(20)
-            ->get();
+            ->limit(60)
+            ->get()
+            ->map(function (Span $photo) {
+                $metadata = $photo->metadata ?? [];
+
+                return [
+                    'id' => $photo->id,
+                    'name' => $photo->name,
+                    'state' => $photo->state,
+                    'start_year' => $photo->start_year,
+                    'start_month' => $photo->start_month,
+                    'thumbnail_url' => StoredImageUrl::forSpan($photo, 'thumbnail'),
+                    'medium_url' => StoredImageUrl::forSpan($photo, 'medium'),
+                    'flickr_id' => $metadata['flickr_id'] ?? null,
+                    'flickr_url' => $metadata['flickr_url'] ?? null,
+                ];
+            });
 
         return response()->json([
             'success' => true,
             'photos' => $photos
         ]);
+    }
+
+    /**
+     * Preview photos from the connected Flickr account without importing them.
+     */
+    public function previewPhotos(Request $request)
+    {
+        $request->validate([
+            'page' => 'integer|min:1',
+            'per_page' => 'integer|min:1|max:100',
+            'import_private' => 'boolean',
+        ]);
+
+        $user = Auth::user();
+        $credentialsError = $this->flickrCredentialsError($user);
+        if ($credentialsError) {
+            return $credentialsError;
+        }
+
+        $page = (int) $request->get('page', 1);
+        $perPage = (int) $request->get('per_page', 48);
+        $importPrivate = $request->boolean('import_private');
+
+        try {
+            $photos = $this->fetchFlickrPhotostreamPhotos($user, $importPrivate);
+            $formatted = $this->formatFlickrPreviewPhotos($photos, $user);
+            $unimported = array_values(array_filter($formatted, fn ($photo) => empty($photo['imported'])));
+            $total = count($unimported);
+            $pages = max(1, (int) ceil($total / $perPage));
+            $page = min(max($page, 1), $pages);
+            $slice = array_slice($unimported, ($page - 1) * $perPage, $perPage);
+
+            return response()->json([
+                'success' => true,
+                'page' => $page,
+                'pages' => $pages,
+                'per_page' => $perPage,
+                'total' => $total,
+                'hidden_imported_count' => count($formatted) - $total,
+                'photos' => $slice,
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Failed to preview Flickr photos', [
+                'error' => $e->getMessage(),
+                'user_id' => $user->id,
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to load Flickr photos: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Preview photos from a Flickr album without importing them.
+     */
+    public function previewPhotoset(Request $request)
+    {
+        $request->validate([
+            'photoset_id' => 'required|string',
+            'page' => 'integer|min:1',
+            'per_page' => 'integer|min:1|max:500',
+            'import_private' => 'boolean',
+        ]);
+
+        $user = Auth::user();
+        $credentialsError = $this->flickrCredentialsError($user);
+        if ($credentialsError) {
+            return $credentialsError;
+        }
+
+        $photosetId = $request->get('photoset_id');
+        $page = (int) $request->get('page', 1);
+        $perPage = (int) $request->get('per_page', 100);
+        $importPrivate = $request->boolean('import_private');
+
+        try {
+            $data = $this->requestFlickr('flickr.photosets.getPhotos', [
+                'photoset_id' => $photosetId,
+                'user_id' => $user->getMeta('flickr.user_id'),
+                'page' => $page,
+                'per_page' => $perPage,
+                'extras' => 'date_taken,date_upload,url_sq,url_t,url_s,url_q,url_m,url_l',
+            ]);
+
+            if (($data['stat'] ?? null) !== 'ok') {
+                throw new \Exception('Flickr API error: ' . ($data['message'] ?? 'Unknown error'));
+            }
+
+            $photos = $data['photoset']['photo'] ?? [];
+            if (!$importPrivate) {
+                $photos = array_values(array_filter($photos, fn ($photo) => ($photo['ispublic'] ?? 1) == 1));
+            }
+
+            $title = $data['photoset']['title'] ?? '';
+            if (is_array($title)) {
+                $title = $title['_content'] ?? '';
+            }
+
+            return response()->json([
+                'success' => true,
+                'photoset_id' => $photosetId,
+                'title' => $title,
+                'page' => (int) ($data['photoset']['page'] ?? $page),
+                'pages' => (int) ($data['photoset']['pages'] ?? 1),
+                'per_page' => (int) ($data['photoset']['perpage'] ?? $perPage),
+                'total' => (int) ($data['photoset']['total'] ?? count($photos)),
+                'photos' => $this->formatFlickrPreviewPhotos($photos, $user),
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Failed to preview Flickr album photos', [
+                'error' => $e->getMessage(),
+                'user_id' => $user->id,
+                'photoset_id' => $photosetId,
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to load album photos: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 
     /**
@@ -1078,6 +1053,218 @@ class FlickrImportController extends Controller
         
         return redirect()->route('settings.import.flickr.index')
             ->with('success', 'Flickr OAuth disconnected successfully!');
+    }
+
+    /**
+     * Return a JSON error response when Flickr credentials are missing.
+     */
+    private function flickrCredentialsError($user)
+    {
+        $apiKey = config('services.flickr.api_key');
+        $userId = $user->getMeta('flickr.user_id');
+
+        if (!$apiKey || !$userId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Flickr API key not configured or user ID not set'
+            ], 400);
+        }
+
+        return null;
+    }
+
+    private function flickrImportExtras(): string
+    {
+        return 'date_taken,date_upload,description,license,owner_name,tags,geo,url_s,url_m,url_l,url_o,latitude,longitude,accuracy,geo_is_family,geo_is_friend,geo_is_contact,geo_is_public';
+    }
+
+    /**
+     * Keep Flickr photos whose IDs were selected in the UI, in the selected order.
+     *
+     * @param  array<int, array<string, mixed>>  $photos
+     * @param  array<int, string>  $photoIds
+     * @return array<int, array<string, mixed>>
+     */
+    private function filterFlickrPhotosByIds(array $photos, array $photoIds): array
+    {
+        $byId = [];
+        foreach ($photos as $photo) {
+            if (!empty($photo['id'])) {
+                $byId[(string) $photo['id']] = $photo;
+            }
+        }
+
+        $selected = [];
+        foreach ($photoIds as $photoId) {
+            if (isset($byId[$photoId])) {
+                $selected[] = $byId[$photoId];
+            }
+        }
+
+        return $selected;
+    }
+
+    /**
+     * Fetch every photo in a Flickr album.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function fetchFlickrPhotosetPhotos($user, string $photosetId, bool $importPrivate, string $extras): array
+    {
+        $page = 1;
+        $pages = 1;
+        $photos = [];
+
+        do {
+            $data = $this->requestFlickr('flickr.photosets.getPhotos', [
+                'photoset_id' => $photosetId,
+                'user_id' => $user->getMeta('flickr.user_id'),
+                'page' => $page,
+                'per_page' => 500,
+                'extras' => $extras,
+            ]);
+
+            if (($data['stat'] ?? null) !== 'ok') {
+                throw new \Exception('Flickr API error: ' . ($data['message'] ?? 'Unknown error'));
+            }
+
+            $pagePhotos = $data['photoset']['photo'] ?? [];
+            if (!$importPrivate) {
+                $pagePhotos = array_values(array_filter($pagePhotos, fn ($photo) => ($photo['ispublic'] ?? 1) == 1));
+            }
+
+            $photos = array_merge($photos, $pagePhotos);
+            $pages = max(1, (int) ($data['photoset']['pages'] ?? 1));
+            $page++;
+        } while ($page <= $pages);
+
+        return $photos;
+    }
+
+    /**
+     * Fetch the Flickr photostream, optionally including private photos.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function fetchFlickrPhotostreamPhotos($user, bool $importPrivate, ?string $extras = null): array
+    {
+        $page = 1;
+        $pages = 1;
+        $photos = [];
+        $extras = $extras ?: 'date_taken,date_upload,url_sq,url_t,url_s,url_q,url_m,url_l';
+
+        do {
+            $data = $this->requestFlickr('flickr.people.getPhotos', [
+                'user_id' => $user->getMeta('flickr.user_id'),
+                'page' => $page,
+                'per_page' => 500,
+                'extras' => $extras,
+            ]);
+
+            if (($data['stat'] ?? null) !== 'ok') {
+                throw new \Exception('Flickr API error: ' . ($data['message'] ?? 'Unknown error'));
+            }
+
+            $pagePhotos = $data['photos']['photo'] ?? [];
+            if (!$importPrivate) {
+                $pagePhotos = array_values(array_filter($pagePhotos, fn ($photo) => ($photo['ispublic'] ?? 1) == 1));
+            }
+
+            $photos = array_merge($photos, $pagePhotos);
+            $pages = max(1, (int) ($data['photos']['pages'] ?? 1));
+            $page++;
+        } while ($page <= $pages);
+
+        return $photos;
+    }
+
+    /**
+     * Call the Flickr API with OAuth when available, otherwise the API key.
+     */
+    private function requestFlickr(string $method, array $params = []): array
+    {
+        $user = Auth::user();
+        $hasOAuth = $user->getMeta('flickr.oauth_token') && $user->getMeta('flickr.oauth_secret');
+
+        if ($hasOAuth) {
+            return $this->makeOAuthRequest($method, $params);
+        }
+
+        $response = Http::timeout(15)->get('https://api.flickr.com/services/rest/', array_merge([
+            'method' => $method,
+            'api_key' => config('services.flickr.api_key'),
+            'format' => 'json',
+            'nojsoncallback' => 1,
+        ], $params));
+
+        if (!$response->successful()) {
+            throw new \Exception('Failed to connect to Flickr API');
+        }
+
+        return $response->json() ?? [];
+    }
+
+    /**
+     * Format Flickr photos for the browse/preview UI.
+     *
+     * @param  array<int, array<string, mixed>>  $photos
+     * @return array<int, array<string, mixed>>
+     */
+    private function formatFlickrPreviewPhotos(array $photos, $user): array
+    {
+        $flickrIds = array_values(array_filter(array_map(
+            fn ($photo) => isset($photo['id']) ? (string) $photo['id'] : null,
+            $photos
+        )));
+        $importedMap = $this->importedFlickrSpansById($user, $flickrIds);
+
+        return array_map(function ($photo) use ($user, $importedMap) {
+            $flickrId = (string) ($photo['id'] ?? '');
+            $ownerId = $photo['owner'] ?? $user->getMeta('flickr.user_id');
+            $spanId = $importedMap[$flickrId] ?? null;
+
+            return [
+                'id' => $flickrId,
+                'title' => ($photo['title'] ?? '') !== '' ? $photo['title'] : 'Flickr Photo ' . $flickrId,
+                'thumbnail_url' => $photo['url_q'] ?? $photo['url_s'] ?? $photo['url_t'] ?? $photo['url_m'] ?? null,
+                'medium_url' => $photo['url_m'] ?? $photo['url_l'] ?? $photo['url_s'] ?? null,
+                'large_url' => $photo['url_l'] ?? $photo['url_m'] ?? null,
+                'date_taken' => $photo['datetaken'] ?? null,
+                'is_public' => ($photo['ispublic'] ?? 1) == 1,
+                'flickr_url' => "https://www.flickr.com/photos/{$ownerId}/{$flickrId}/",
+                'imported' => $spanId !== null,
+                'span_id' => $spanId,
+            ];
+        }, $photos);
+    }
+
+    /**
+     * Map Flickr photo IDs to already imported span IDs for this user.
+     *
+     * @param  array<int, string>  $flickrIds
+     * @return array<string, string>
+     */
+    private function importedFlickrSpansById($user, array $flickrIds): array
+    {
+        if ($flickrIds === []) {
+            return [];
+        }
+
+        $spans = Span::where('owner_id', $user->id)
+            ->where('type_id', 'thing')
+            ->whereJsonContains('metadata->subtype', 'photo')
+            ->whereIn(DB::raw("metadata->>'flickr_id'"), $flickrIds)
+            ->get(['id', 'metadata']);
+
+        $map = [];
+        foreach ($spans as $span) {
+            $flickrId = $span->metadata['flickr_id'] ?? null;
+            if ($flickrId) {
+                $map[(string) $flickrId] = $span->id;
+            }
+        }
+
+        return $map;
     }
 
     /**
@@ -1409,7 +1596,8 @@ class FlickrImportController extends Controller
             if ($hasOAuth) {
                 // Use OAuth for authenticated access
                 $data = $this->makeOAuthRequest('flickr.photosets.getList', [
-                    'user_id' => $userId
+                    'user_id' => $userId,
+                    'primary_photo_extras' => 'url_sq,url_t,url_s,url_q,url_m',
                 ]);
             } else {
                 // Fall back to API key method
@@ -1417,6 +1605,7 @@ class FlickrImportController extends Controller
                     'method' => 'flickr.photosets.getList',
                     'api_key' => $apiKey,
                     'user_id' => $userId,
+                    'primary_photo_extras' => 'url_sq,url_t,url_s,url_q,url_m',
                     'format' => 'json',
                     'nojsoncallback' => 1
                 ]);
@@ -1442,12 +1631,17 @@ class FlickrImportController extends Controller
             
             // Format the response
             $formattedPhotosets = array_map(function($photoset) {
+                $title = $photoset['title']['_content'] ?? $photoset['title'] ?? '';
+                $description = $photoset['description']['_content'] ?? $photoset['description'] ?? '';
+                $cover = $photoset['primary_photo_extras'] ?? [];
+
                 return [
                     'id' => $photoset['id'],
-                    'title' => $photoset['title']['_content'],
-                    'description' => $photoset['description']['_content'] ?? '',
-                    'photo_count' => $photoset['photos'],
+                    'title' => $title,
+                    'description' => is_string($description) ? $description : '',
+                    'photo_count' => $photoset['photos'] ?? $photoset['count_photos'] ?? 0,
                     'primary_photo_id' => $photoset['primary'],
+                    'cover_url' => $cover['url_q'] ?? $cover['url_s'] ?? $cover['url_m'] ?? $cover['url_t'] ?? $photoset['url_q'] ?? $photoset['url_s'] ?? $photoset['url_m'] ?? $photoset['url_t'] ?? null,
                     'created' => $photoset['date_create'],
                     'updated' => $photoset['date_update']
                 ];
@@ -1479,9 +1673,12 @@ class FlickrImportController extends Controller
         $request->validate([
             'photoset_id' => 'required|string',
             'max_photos' => 'integer|min:1|max:500',
+            'photo_ids' => 'array|min:1|max:500',
+            'photo_ids.*' => 'string',
             'import_private' => 'boolean',
             'import_metadata' => 'boolean',
             'update_existing' => 'boolean',
+            'stream' => 'boolean',
         ]);
 
         $user = Auth::user();
@@ -1497,146 +1694,18 @@ class FlickrImportController extends Controller
         }
 
         $photosetId = $request->get('photoset_id');
-        $maxPhotos = $request->get('max_photos', 100);
-        $importPrivate = $request->get('import_private', false);
-        $importMetadata = $request->get('import_metadata', true);
-        $updateExisting = $request->get('update_existing', true);
+        $runImport = function (?callable $onProgress) use ($request, $user, $apiKey, $userId) {
+            return $this->runFlickrPhotosetImport($request, $user, $apiKey, $userId, $onProgress);
+        };
+
+        if ($request->boolean('stream')) {
+            return $this->streamFlickrImport($runImport, $user, 'Flickr photoset import failed', [
+                'photoset_id' => $photosetId,
+            ]);
+        }
 
         try {
-            // Check if user has OAuth access
-            $hasOAuth = $user->getMeta('flickr.oauth_token') && $user->getMeta('flickr.oauth_secret');
-            
-            Log::info('Flickr photoset import starting', [
-                'user_id' => $user->id,
-                'flickr_user_id' => $userId,
-                'photoset_id' => $photosetId,
-                'has_oauth' => $hasOAuth,
-                'max_photos' => $maxPhotos,
-                'import_private' => $importPrivate,
-                'import_metadata' => $importMetadata
-            ]);
-            
-            if ($hasOAuth) {
-                // Use OAuth for authenticated access
-                Log::info('Using OAuth for Flickr photoset API request');
-                $data = $this->makeOAuthRequest('flickr.photosets.getPhotos', [
-                    'photoset_id' => $photosetId,
-                    'user_id' => $userId,
-                    'per_page' => $maxPhotos,
-                    'extras' => 'date_taken,date_upload,description,license,owner_name,tags,geo,url_s,url_m,url_l,url_o,latitude,longitude,accuracy,geo_is_family,geo_is_friend,geo_is_contact,geo_is_public'
-                ]);
-            } else {
-                // Fall back to API key method
-                Log::info('Using API key for Flickr photoset API request');
-                $response = Http::get('https://api.flickr.com/services/rest/', [
-                    'method' => 'flickr.photosets.getPhotos',
-                    'api_key' => $apiKey,
-                    'photoset_id' => $photosetId,
-                    'user_id' => $userId,
-                    'per_page' => $maxPhotos,
-                    'format' => 'json',
-                    'nojsoncallback' => 1,
-                    'extras' => 'date_taken,date_upload,description,license,owner_name,tags,geo,url_s,url_m,url_l,url_o,latitude,longitude,accuracy,geo_is_family,geo_is_friend,geo_is_contact,geo_is_public'
-                ]);
-
-                if (!$response->successful()) {
-                    throw new \Exception('Failed to fetch photos from Flickr photoset');
-                }
-
-                $data = $response->json();
-            }
-            
-            Log::info('Flickr photoset API response received', [
-                'stat' => $data['stat'] ?? 'unknown',
-                'total_photos' => $data['photoset']['total'] ?? 'unknown',
-                'photos_returned' => count($data['photoset']['photo'] ?? [])
-            ]);
-            
-            if ($data['stat'] !== 'ok') {
-                throw new \Exception('Flickr API error: ' . ($data['message'] ?? 'Unknown error'));
-            }
-
-            $photos = $data['photoset']['photo'] ?? [];
-            $importedCount = 0;
-            $updatedCount = 0;
-            $errors = [];
-
-            foreach ($photos as $photo) {
-                try {
-                    // Log photo details for debugging
-                    Log::info('Processing Flickr photo from photoset', [
-                        'photo_id' => $photo['id'],
-                        'title' => $photo['title'] ?? 'N/A',
-                        'available_fields' => array_keys($photo),
-                        'has_owner' => isset($photo['owner']),
-                        'owner' => $photo['owner'] ?? 'N/A',
-                        'flickr_user_id' => $user->getMeta('flickr.user_id'),
-                        'is_public' => $photo['ispublic'] ?? 'unknown'
-                    ]);
-                    
-                    // Skip private photos if not importing them
-                    if (!$importPrivate && $photo['ispublic'] == 0) {
-                        continue;
-                    }
-                    
-                    // Always try to get location data from Flickr's EXIF API first
-                    $exifLocation = $this->getLocationFromFlickrExif($photo);
-                    if ($exifLocation) {
-                        $photo['latitude'] = $exifLocation['latitude'];
-                        $photo['longitude'] = $exifLocation['longitude'];
-                        Log::info('Got location from Flickr EXIF API', [
-                            'photo_id' => $photo['id'],
-                            'latitude' => $photo['latitude'],
-                            'longitude' => $photo['longitude'],
-                            'source' => 'Flickr EXIF API'
-                        ]);
-                    } else {
-                        Log::info('No location data available from Flickr EXIF API', [
-                            'photo_id' => $photo['id']
-                        ]);
-                    }
-                    
-                    // Check if photo already exists
-                    $existingSpan = Span::where('type_id', 'thing')
-                        ->whereJsonContains('metadata->subtype', 'photo')
-                        ->whereJsonContains('metadata->flickr_id', $photo['id'])
-                        ->first();
-
-                    if ($existingSpan) {
-                        if ($updateExisting) {
-                            $this->updatePhotoSpan($existingSpan, $photo, $user, $importMetadata);
-                            $updatedCount++;
-                        }
-                    } else {
-                        $newSpan = $this->createPhotoSpan($photo, $user, $importMetadata);
-                        $importedCount++;
-                        
-                        // Create connection to user's personal span
-                        $this->createCreatedConnection($newSpan, $user);
-                    }
-                    
-                    // Create connection for existing spans
-                    if ($existingSpan && $updateExisting) {
-                        $this->createCreatedConnection($existingSpan, $user);
-                    }
-                    
-                } catch (\Exception $e) {
-                    Log::error('Failed to import photo from photoset', [
-                        'photo_id' => $photo['id'],
-                        'error' => $e->getMessage()
-                    ]);
-                    $errors[] = "Photo {$photo['id']}: " . $e->getMessage();
-                }
-            }
-
-            return response()->json([
-                'success' => true,
-                'message' => "Import completed successfully",
-                'imported_count' => $importedCount,
-                'updated_count' => $updatedCount,
-                'errors' => $errors
-            ]);
-            
+            return response()->json($runImport(null));
         } catch (\Exception $e) {
             Log::error('Flickr photoset import failed', [
                 'error' => $e->getMessage(),
@@ -1649,5 +1718,534 @@ class FlickrImportController extends Controller
                 'message' => 'Import failed: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * @param  callable(?callable): array  $runImport
+     */
+    private function streamFlickrImport(callable $runImport, $user, string $logMessage, array $logContext = [])
+    {
+        if (class_exists(\Barryvdh\Debugbar\Facades\Debugbar::class)) {
+            \Barryvdh\Debugbar\Facades\Debugbar::disable();
+        }
+
+        return response()->stream(function () use ($runImport, $user, $logMessage, $logContext) {
+            $send = function (array $payload): void {
+                echo json_encode($payload, JSON_UNESCAPED_UNICODE) . "\n";
+                if (!app()->runningUnitTests() && ob_get_level() > 0) {
+                    ob_flush();
+                }
+                flush();
+            };
+
+            $send(['event' => 'start']);
+
+            try {
+                $payload = $runImport($send);
+                $send(array_merge(['event' => 'complete'], $payload));
+            } catch (\Throwable $e) {
+                Log::error($logMessage, array_merge([
+                    'error' => $e->getMessage(),
+                    'user_id' => $user->id,
+                ], $logContext));
+                $send([
+                    'event' => 'error',
+                    'message' => 'Import failed: ' . $e->getMessage(),
+                ]);
+            }
+        }, 200, [
+            'Content-Type' => 'application/x-ndjson; charset=UTF-8',
+            'Cache-Control' => 'no-cache, no-store',
+            'X-Accel-Buffering' => 'no',
+        ]);
+    }
+
+    private function runFlickrPhotostreamImport(Request $request, $user, string $apiKey, string $userId, ?callable $onProgress): array
+    {
+        $maxPhotos = $request->get('max_photos', 50);
+        $importPrivate = $request->get('import_private', false);
+        $importMetadata = $request->get('import_metadata', true);
+        $updateExisting = $request->get('update_existing', true);
+        $hasOAuth = $user->getMeta('flickr.oauth_token') && $user->getMeta('flickr.oauth_secret');
+
+        Log::info('Flickr import starting', [
+            'user_id' => $user->id,
+            'flickr_user_id' => $userId,
+            'has_oauth' => $hasOAuth,
+            'max_photos' => $maxPhotos,
+            'import_private' => $importPrivate,
+            'import_metadata' => $importMetadata
+        ]);
+
+        if ($onProgress) {
+            $onProgress([
+                'event' => 'status',
+                'message' => 'Fetching photos from Flickr…',
+            ]);
+        }
+
+        $selectedPhotoIds = array_values(array_filter(array_map('strval', $request->get('photo_ids', []))));
+
+        if ($selectedPhotoIds !== []) {
+            $photos = $this->fetchFlickrPhotostreamPhotos($user, (bool) $importPrivate, $this->flickrImportExtras());
+            $photos = $this->filterFlickrPhotosByIds($photos, $selectedPhotoIds);
+        } else {
+            if ($hasOAuth) {
+                Log::info('Using OAuth for Flickr API request');
+                $data = $this->makeOAuthRequest('flickr.people.getPhotos', [
+                    'user_id' => $userId,
+                    'per_page' => $maxPhotos,
+                    'extras' => $this->flickrImportExtras()
+                ]);
+            } else {
+                Log::info('Using API key for Flickr API request');
+                $response = Http::get('https://api.flickr.com/services/rest/', [
+                    'method' => 'flickr.people.getPhotos',
+                    'api_key' => $apiKey,
+                    'user_id' => $userId,
+                    'per_page' => $maxPhotos,
+                    'format' => 'json',
+                    'nojsoncallback' => 1,
+                    'extras' => $this->flickrImportExtras()
+                ]);
+
+                if (!$response->successful()) {
+                    throw new \Exception('Failed to fetch photos from Flickr');
+                }
+
+                $data = $response->json();
+            }
+
+            Log::info('Flickr API response received', [
+                'stat' => $data['stat'] ?? 'unknown',
+                'total_photos' => $data['photos']['total'] ?? 'unknown',
+                'photos_returned' => count($data['photos']['photo'] ?? [])
+            ]);
+
+            Log::info('Full Flickr API response', [
+                'response' => $data
+            ]);
+
+            if ($data['stat'] !== 'ok') {
+                throw new \Exception('Flickr API error: ' . ($data['message'] ?? 'Unknown error'));
+            }
+
+            $photos = $data['photos']['photo'] ?? [];
+        }
+
+        return $this->processFlickrPhotostreamImport(
+            $photos,
+            $user,
+            $importPrivate,
+            $importMetadata,
+            $updateExisting,
+            (bool) $hasOAuth,
+            $onProgress
+        );
+    }
+
+    private function processFlickrPhotostreamImport(
+        array $photos,
+        $user,
+        $importPrivate,
+        $importMetadata,
+        $updateExisting,
+        bool $hasOAuth,
+        ?callable $onProgress
+    ): array {
+        $importedCount = 0;
+        $updatedCount = 0;
+        $errors = [];
+        $total = count($photos);
+        $processed = 0;
+
+        if ($onProgress) {
+            $onProgress([
+                'event' => 'status',
+                'message' => $total === 1 ? 'Importing 1 photo…' : 'Importing ' . $total . ' photos…',
+                'total' => $total,
+            ]);
+        }
+
+        foreach ($photos as $photo) {
+            $processed++;
+            $photoId = (string) ($photo['id'] ?? '');
+            $title = (string) ($photo['title'] ?? 'Untitled photo');
+
+            if ($onProgress) {
+                $onProgress([
+                    'event' => 'photo',
+                    'flickr_id' => $photoId,
+                    'title' => $title,
+                    'status' => 'importing',
+                    'processed' => $processed - 1,
+                    'total' => $total,
+                ]);
+            }
+
+            try {
+                Log::info('Processing Flickr photo', [
+                    'photo_id' => $photo['id'],
+                    'title' => $photo['title'] ?? 'N/A',
+                    'available_fields' => array_keys($photo),
+                    'has_latitude' => isset($photo['latitude']),
+                    'has_longitude' => isset($photo['longitude']),
+                    'has_lat' => isset($photo['lat']),
+                    'has_lon' => isset($photo['lon']),
+                    'latitude' => $photo['latitude'] ?? 'N/A',
+                    'longitude' => $photo['longitude'] ?? 'N/A',
+                    'accuracy' => $photo['accuracy'] ?? 'N/A',
+                    'geo_is_public' => $photo['geo_is_public'] ?? 'N/A',
+                    'has_tags' => isset($photo['tags']),
+                    'tags' => $photo['tags'] ?? 'N/A',
+                    'has_description' => isset($photo['description']),
+                    'description_length' => isset($photo['description']['_content']) ? strlen($photo['description']['_content']) : 0,
+                    'is_public' => $photo['ispublic'] ?? 'unknown',
+                    'has_owner' => isset($photo['owner']),
+                    'owner' => $photo['owner'] ?? 'N/A',
+                    'flickr_user_id' => $user->getMeta('flickr.user_id')
+                ]);
+
+                Log::info('Full photo data from Flickr API', [
+                    'photo_id' => $photo['id'],
+                    'full_photo_data' => $photo
+                ]);
+
+                if (!$importPrivate && $photo['ispublic'] == 0) {
+                    if ($onProgress) {
+                        $onProgress([
+                            'event' => 'photo',
+                            'flickr_id' => $photoId,
+                            'title' => $title,
+                            'status' => 'skipped',
+                            'processed' => $processed,
+                            'total' => $total,
+                        ]);
+                    }
+                    continue;
+                }
+
+                $exifLocation = $this->getLocationFromFlickrExif($photo);
+                if ($exifLocation) {
+                    $photo['latitude'] = $exifLocation['latitude'];
+                    $photo['longitude'] = $exifLocation['longitude'];
+
+                    Log::info('Got location from Flickr EXIF API', [
+                        'photo_id' => $photo['id'],
+                        'latitude' => $photo['latitude'],
+                        'longitude' => $photo['longitude'],
+                        'source' => 'Flickr EXIF API'
+                    ]);
+                } else {
+                    Log::info('No location data available from Flickr EXIF API', [
+                        'photo_id' => $photo['id']
+                    ]);
+                }
+
+                $existingPhoto = Span::where('owner_id', $user->id)
+                    ->where('type_id', 'thing')
+                    ->whereJsonContains('metadata->subtype', 'photo')
+                    ->whereJsonContains('metadata->flickr_id', $photo['id'])
+                    ->first();
+
+                if ($existingPhoto && $updateExisting) {
+                    $photoSpan = $this->updatePhotoSpan($existingPhoto, $photo, $user, $importMetadata);
+                    $updatedCount++;
+                    $status = 'updated';
+                } else {
+                    $photoSpan = $this->createPhotoSpan($photo, $user, $importMetadata);
+                    $importedCount++;
+                    $status = 'imported';
+                }
+
+                $this->createOrUpdateCreatedConnection($photoSpan, $user);
+
+                if ($importMetadata && !empty($photo['tags'])) {
+                    $this->createOrUpdateSubjectConnections($photoSpan, $photo['tags']);
+                }
+
+                if ($onProgress) {
+                    $onProgress([
+                        'event' => 'photo',
+                        'flickr_id' => $photoId,
+                        'title' => $title,
+                        'status' => $status,
+                        'span_id' => $photoSpan->id,
+                        'processed' => $processed,
+                        'total' => $total,
+                    ]);
+                }
+            } catch (\Exception $e) {
+                $errors[] = "Failed to import photo {$photo['id']}: " . $e->getMessage();
+                Log::error('Failed to import Flickr photo', [
+                    'photo_id' => $photo['id'],
+                    'error' => $e->getMessage()
+                ]);
+                if ($onProgress) {
+                    $onProgress([
+                        'event' => 'photo',
+                        'flickr_id' => $photoId,
+                        'title' => $title,
+                        'status' => 'failed',
+                        'error' => $e->getMessage(),
+                        'processed' => $processed,
+                        'total' => $total,
+                    ]);
+                }
+            }
+        }
+
+        $message = "Successfully processed " . ($importedCount + $updatedCount) . " photos";
+        if ($importedCount > 0) {
+            $message .= " ({$importedCount} imported";
+        }
+        if ($updatedCount > 0) {
+            $message .= ($importedCount > 0 ? ", " : " (") . "{$updatedCount} updated";
+        }
+        $message .= ")";
+
+        Log::info('Flickr import completed', [
+            'user_id' => $user->id,
+            'imported_count' => $importedCount,
+            'updated_count' => $updatedCount,
+            'total_processed' => $importedCount + $updatedCount,
+            'errors_count' => count($errors),
+            'has_oauth' => $hasOAuth
+        ]);
+
+        return [
+            'success' => true,
+            'message' => $message,
+            'imported_count' => $importedCount,
+            'updated_count' => $updatedCount,
+            'errors' => $errors,
+            'total' => $total,
+        ];
+    }
+
+    private function runFlickrPhotosetImport(Request $request, $user, string $apiKey, string $userId, ?callable $onProgress): array
+    {
+        $photosetId = $request->get('photoset_id');
+        $maxPhotos = $request->get('max_photos', 100);
+        $importPrivate = $request->get('import_private', false);
+        $importMetadata = $request->get('import_metadata', true);
+        $updateExisting = $request->get('update_existing', true);
+        $hasOAuth = $user->getMeta('flickr.oauth_token') && $user->getMeta('flickr.oauth_secret');
+
+        Log::info('Flickr photoset import starting', [
+            'user_id' => $user->id,
+            'flickr_user_id' => $userId,
+            'photoset_id' => $photosetId,
+            'has_oauth' => $hasOAuth,
+            'max_photos' => $maxPhotos,
+            'import_private' => $importPrivate,
+            'import_metadata' => $importMetadata
+        ]);
+
+        if ($onProgress) {
+            $onProgress([
+                'event' => 'status',
+                'message' => 'Fetching album photos from Flickr…',
+            ]);
+        }
+
+        $selectedPhotoIds = array_values(array_filter(array_map('strval', $request->get('photo_ids', []))));
+
+        if ($selectedPhotoIds !== []) {
+            $photos = $this->fetchFlickrPhotosetPhotos($user, $photosetId, (bool) $importPrivate, $this->flickrImportExtras());
+            $photos = $this->filterFlickrPhotosByIds($photos, $selectedPhotoIds);
+        } else {
+            if ($hasOAuth) {
+                Log::info('Using OAuth for Flickr photoset API request');
+                $data = $this->makeOAuthRequest('flickr.photosets.getPhotos', [
+                    'photoset_id' => $photosetId,
+                    'user_id' => $userId,
+                    'per_page' => $maxPhotos,
+                    'extras' => $this->flickrImportExtras()
+                ]);
+            } else {
+                Log::info('Using API key for Flickr photoset API request');
+                $response = Http::get('https://api.flickr.com/services/rest/', [
+                    'method' => 'flickr.photosets.getPhotos',
+                    'api_key' => $apiKey,
+                    'photoset_id' => $photosetId,
+                    'user_id' => $userId,
+                    'per_page' => $maxPhotos,
+                    'format' => 'json',
+                    'nojsoncallback' => 1,
+                    'extras' => $this->flickrImportExtras()
+                ]);
+
+                if (!$response->successful()) {
+                    throw new \Exception('Failed to fetch photos from Flickr photoset');
+                }
+
+                $data = $response->json();
+            }
+
+            Log::info('Flickr photoset API response received', [
+                'stat' => $data['stat'] ?? 'unknown',
+                'total_photos' => $data['photoset']['total'] ?? 'unknown',
+                'photos_returned' => count($data['photoset']['photo'] ?? [])
+            ]);
+
+            if ($data['stat'] !== 'ok') {
+                throw new \Exception('Flickr API error: ' . ($data['message'] ?? 'Unknown error'));
+            }
+
+            $photos = $data['photoset']['photo'] ?? [];
+        }
+
+        return $this->processFlickrPhotosetImport(
+            $photos,
+            $user,
+            $importPrivate,
+            $importMetadata,
+            $updateExisting,
+            $onProgress
+        );
+    }
+
+    private function processFlickrPhotosetImport(
+        array $photos,
+        $user,
+        $importPrivate,
+        $importMetadata,
+        $updateExisting,
+        ?callable $onProgress
+    ): array {
+        $importedCount = 0;
+        $updatedCount = 0;
+        $errors = [];
+        $total = count($photos);
+        $processed = 0;
+
+        if ($onProgress) {
+            $onProgress([
+                'event' => 'status',
+                'message' => $total === 1 ? 'Importing 1 photo…' : 'Importing ' . $total . ' photos…',
+                'total' => $total,
+            ]);
+        }
+
+        foreach ($photos as $photo) {
+            $processed++;
+            $photoId = (string) ($photo['id'] ?? '');
+            $title = (string) ($photo['title'] ?? 'Untitled photo');
+            $spanId = null;
+            $status = 'skipped';
+
+            if ($onProgress) {
+                $onProgress([
+                    'event' => 'photo',
+                    'flickr_id' => $photoId,
+                    'title' => $title,
+                    'status' => 'importing',
+                    'processed' => $processed - 1,
+                    'total' => $total,
+                ]);
+            }
+
+            try {
+                Log::info('Processing Flickr photo from photoset', [
+                    'photo_id' => $photo['id'],
+                    'title' => $photo['title'] ?? 'N/A',
+                    'available_fields' => array_keys($photo),
+                    'has_owner' => isset($photo['owner']),
+                    'owner' => $photo['owner'] ?? 'N/A',
+                    'flickr_user_id' => $user->getMeta('flickr.user_id'),
+                    'is_public' => $photo['ispublic'] ?? 'unknown'
+                ]);
+
+                if (!$importPrivate && $photo['ispublic'] == 0) {
+                    if ($onProgress) {
+                        $onProgress([
+                            'event' => 'photo',
+                            'flickr_id' => $photoId,
+                            'title' => $title,
+                            'status' => 'skipped',
+                            'processed' => $processed,
+                            'total' => $total,
+                        ]);
+                    }
+                    continue;
+                }
+
+                $exifLocation = $this->getLocationFromFlickrExif($photo);
+                if ($exifLocation) {
+                    $photo['latitude'] = $exifLocation['latitude'];
+                    $photo['longitude'] = $exifLocation['longitude'];
+                    Log::info('Got location from Flickr EXIF API', [
+                        'photo_id' => $photo['id'],
+                        'latitude' => $photo['latitude'],
+                        'longitude' => $photo['longitude'],
+                        'source' => 'Flickr EXIF API'
+                    ]);
+                } else {
+                    Log::info('No location data available from Flickr EXIF API', [
+                        'photo_id' => $photo['id']
+                    ]);
+                }
+
+                $existingSpan = Span::where('type_id', 'thing')
+                    ->whereJsonContains('metadata->subtype', 'photo')
+                    ->whereJsonContains('metadata->flickr_id', $photo['id'])
+                    ->first();
+
+                if ($existingSpan) {
+                    $spanId = $existingSpan->id;
+                    if ($updateExisting) {
+                        $this->updatePhotoSpan($existingSpan, $photo, $user, $importMetadata);
+                        $updatedCount++;
+                        $this->createCreatedConnection($existingSpan, $user);
+                        $status = 'updated';
+                    }
+                } else {
+                    $newSpan = $this->createPhotoSpan($photo, $user, $importMetadata);
+                    $importedCount++;
+                    $this->createCreatedConnection($newSpan, $user);
+                    $spanId = $newSpan->id;
+                    $status = 'imported';
+                }
+
+                if ($onProgress) {
+                    $onProgress([
+                        'event' => 'photo',
+                        'flickr_id' => $photoId,
+                        'title' => $title,
+                        'status' => $status,
+                        'span_id' => $spanId,
+                        'processed' => $processed,
+                        'total' => $total,
+                    ]);
+                }
+            } catch (\Exception $e) {
+                Log::error('Failed to import photo from photoset', [
+                    'photo_id' => $photo['id'],
+                    'error' => $e->getMessage()
+                ]);
+                $errors[] = "Photo {$photo['id']}: " . $e->getMessage();
+                if ($onProgress) {
+                    $onProgress([
+                        'event' => 'photo',
+                        'flickr_id' => $photoId,
+                        'title' => $title,
+                        'status' => 'failed',
+                        'error' => $e->getMessage(),
+                        'processed' => $processed,
+                        'total' => $total,
+                    ]);
+                }
+            }
+        }
+
+        return [
+            'success' => true,
+            'message' => 'Import completed successfully',
+            'imported_count' => $importedCount,
+            'updated_count' => $updatedCount,
+            'errors' => $errors,
+            'total' => $total,
+        ];
     }
 }

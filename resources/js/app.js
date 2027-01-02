@@ -121,6 +121,7 @@ import './types-explorer-json-highlight';
 import './types-explorer-connections';
 import './layouts/user-dropdown';
 import './settings/privacy';
+import './settings/flickr-import';
 import './tours/tour-runner';
 
 // Import component enhancements

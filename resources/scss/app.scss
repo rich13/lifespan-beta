@@ -3690,3 +3690,150 @@ body.has-span-status-bar .photo-edit-preview-card {
   overflow: auto;
   margin-top: 0.35rem;
 }
+
+.flickr-import-user-id {
+  max-width: 14rem;
+}
+
+.flickr-import-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.75rem;
+}
+
+.flickr-import-photo-card,
+.flickr-import-album-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+  background: var(--bs-body-bg);
+  text-align: left;
+  overflow: hidden;
+}
+
+.flickr-import-photo-card:hover,
+.flickr-import-album-card:hover {
+  border-color: var(--bs-primary);
+  box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.08);
+}
+
+.flickr-import-photo-card-selectable {
+  cursor: pointer;
+}
+
+.flickr-import-photo-card-selected {
+  border-color: var(--bs-primary);
+  box-shadow: 0 0 0 0.15rem rgba(13, 110, 253, 0.25);
+}
+
+.flickr-import-photo-card-imported {
+  cursor: default;
+}
+
+.flickr-import-photo-card-importing {
+  border-color: var(--bs-primary);
+  box-shadow: 0 0 0 0.15rem rgba(13, 110, 253, 0.25);
+}
+
+.flickr-import-photo-card-failed {
+  border-color: var(--bs-danger);
+}
+
+.flickr-import-progress-track {
+  height: 0.5rem;
+}
+
+.flickr-import-photo-select-mark,
+.flickr-import-photo-preview-btn {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--bs-body-color);
+}
+
+.flickr-import-photo-select-mark {
+  top: 0.4rem;
+  left: 0.4rem;
+}
+
+.flickr-import-photo-card-selected .flickr-import-photo-select-mark {
+  background: var(--bs-primary);
+  color: #fff;
+}
+
+.flickr-import-photo-preview-btn {
+  right: 0.4rem;
+  bottom: 0.4rem;
+}
+
+.flickr-import-photo-thumb-wrap,
+.flickr-import-album-cover-wrap {
+  position: relative;
+  display: block;
+  background: var(--bs-secondary-bg);
+}
+
+.flickr-import-photo-thumb,
+.flickr-import-album-cover,
+.flickr-import-photo-missing {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.flickr-import-photo-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--bs-secondary-color);
+  font-size: 1.5rem;
+}
+
+.flickr-import-photo-badge {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+}
+
+.flickr-import-photo-caption,
+.flickr-import-album-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.45rem 0.55rem 0.55rem;
+}
+
+.flickr-import-photo-title,
+.flickr-import-album-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flickr-import-photo-date,
+.flickr-import-album-meta {
+  font-size: 0.75rem;
+  color: var(--bs-secondary-color);
+}
+
+.flickr-import-album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.85rem;
+}
+
+.flickr-import-preview-image {
+  max-height: 70vh;
+}
