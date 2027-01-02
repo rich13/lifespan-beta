@@ -110,6 +110,13 @@
                                         @endif
                                         @if(!empty($spanSubtypes))
                                             <div class="privacy-subtype-filters d-flex flex-wrap gap-1 mb-3 {{ $showSubtypeFilters ? '' : 'd-none' }}" role="group" aria-label="Subtypes">
+                                                <span>
+                                                    <input type="radio" class="btn-check privacy-subtype-toggle" name="privacy-subtype" id="privacy-subtype-all" value="all" autocomplete="off">
+                                                    <label class="btn btn-sm btn-outline-secondary" for="privacy-subtype-all">
+                                                        All
+                                                        <span class="badge bg-secondary ms-1 privacy-subtype-all-count">{{ $initialSubtypeCounts->sum() }}</span>
+                                                    </label>
+                                                </span>
                                                 @foreach($spanSubtypes as $spanSubtype)
                                                     @php
                                                         $subtypeCount = (int) ($initialSubtypeCounts[$spanSubtype['id']] ?? 0);
@@ -128,6 +135,13 @@
                                         @endif
                                         @if(!empty($connectionTypes))
                                             <div class="d-flex flex-wrap gap-1" role="group" aria-label="Connection types">
+                                                <span>
+                                                    <input type="radio" class="btn-check privacy-connection-type-toggle" name="privacy-connection-type" id="privacy-connection-type-all" value="all" autocomplete="off">
+                                                    <label class="btn btn-sm btn-outline-secondary" for="privacy-connection-type-all">
+                                                        All
+                                                        <span class="badge bg-secondary ms-1 privacy-connection-type-all-count">{{ $initialConnectionTypeCounts->sum() }}</span>
+                                                    </label>
+                                                </span>
                                                 @foreach($connectionTypes as $connectionType)
                                                     @php
                                                         $connectionTypeCount = (int) ($initialConnectionTypeCounts[$connectionType['id']] ?? 0);

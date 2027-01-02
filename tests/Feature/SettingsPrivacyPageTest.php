@@ -189,6 +189,8 @@ class SettingsPrivacyPageTest extends TestCase
         $response->assertSee('privacy-subtype-thing-film', false);
         $response->assertSee('privacy-subtype-thing-photo', false);
         $response->assertSee('name="privacy-subtype"', false);
+        $response->assertSee('id="privacy-subtype-all"', false);
+        $response->assertSee('id="privacy-connection-type-all"', false);
         $response->assertSee('Film');
         $response->assertSee('Photo');
         $response->assertSee('data-subtype="photo"', false);

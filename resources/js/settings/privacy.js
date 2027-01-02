@@ -4,6 +4,7 @@ $(function () {
         return;
     }
 
+    const ALL = 'all';
     let audience = 'you';
     let overviewFilter = null;
     let groupId = $page.find('input[name="privacy-group"]:checked').val() || null;
@@ -231,7 +232,7 @@ $(function () {
             const spanType = selectedSpanType();
             const $subtype = $page.find('.privacy-subtype-filter').filter(function () {
                 return String($(this).attr('data-span-type') || '') === spanType;
-            }).find('.privacy-subtype-toggle').filter(function () {
+            }).find('.privacy-subtype-toggle').add('#privacy-subtype-all').filter(function () {
                 return String($(this).val()) === requestedSubtype;
             });
             if ($subtype.length) {
@@ -304,6 +305,7 @@ $(function () {
         let firstAvailable = '';
         let namedCount = 0;
         let visibleCount = 0;
+        let totalCount = 0;
 
         $page.find('.privacy-connection').each(function () {
             const $row = $(this);
@@ -312,7 +314,9 @@ $(function () {
             }
             const subtype = rowSubtype($row);
             counts[subtype] = (counts[subtype] || 0) + 1;
+            totalCount += 1;
         });
+        $page.find('.privacy-subtype-all-count').text(totalCount);
 
         $page.find('.privacy-subtype-filter').each(function () {
             const $filter = $(this);
@@ -335,6 +339,9 @@ $(function () {
 
         const showSubtypeFilters = namedCount > 0 && visibleCount > 0;
         $page.find('.privacy-subtype-filters').toggleClass('d-none', !showSubtypeFilters);
+        if (currentSubtype === ALL) {
+            return;
+        }
         if (!showSubtypeFilters) {
             $page.find('.privacy-subtype-toggle').prop('checked', false);
             return;
@@ -358,18 +365,21 @@ $(function () {
         const counts = {};
         const currentType = selectedConnectionType();
         let firstAvailable = '';
+        let totalCount = 0;
 
         $page.find('.privacy-connection').each(function () {
             const $row = $(this);
             if (!rowMatchesOverview($row) || (spanType && String($row.attr('data-span-type') || '') !== spanType)) {
                 return;
             }
-            if (subtype && rowSubtype($row) !== subtype) {
+            if (subtype && subtype !== ALL && rowSubtype($row) !== subtype) {
                 return;
             }
             const connectionType = String($row.attr('data-connection-type') || '');
             counts[connectionType] = (counts[connectionType] || 0) + 1;
+            totalCount += 1;
         });
+        $page.find('.privacy-connection-type-all-count').text(totalCount);
 
         $page.find('.privacy-connection-type-filter').each(function () {
             const $filter = $(this);
@@ -382,6 +392,10 @@ $(function () {
                 firstAvailable = connectionType;
             }
         });
+
+        if (currentType === ALL) {
+            return;
+        }
 
         const keepCurrent = currentType && (counts[currentType] || 0) > 0;
         const nextType = keepCurrent ? currentType : firstAvailable;
@@ -412,8 +426,8 @@ $(function () {
             const connectionType = String($row.attr('data-connection-type') || '');
             const matchesQuery = !query || search.indexOf(query) !== -1;
             const matchesSpanType = !hasSpanTypeToggles || rowSpanType === spanType;
-            const matchesSubtype = !subtype || rowSubtype($row) === subtype;
-            const matchesConnectionType = !hasConnectionTypeToggles || connectionType === connectionTypeSelected;
+            const matchesSubtype = !subtype || subtype === ALL || rowSubtype($row) === subtype;
+            const matchesConnectionType = !hasConnectionTypeToggles || connectionTypeSelected === ALL || connectionType === connectionTypeSelected;
             const matchesTypes = matchesSpanType && matchesSubtype && matchesConnectionType;
 
             $row.attr('title', rowLabel(labels));
@@ -487,7 +501,7 @@ $(function () {
     });
 
     $page.on('change', '.privacy-span-type-toggle', function () {
-        $page.find('.privacy-subtype-toggle').prop('checked', false);
+        $page.find('.privacy-subtype-toggle').not('#privacy-subtype-all').prop('checked', false);
         syncSubtypeToggles();
         syncConnectionTypeToggles();
         apply();
