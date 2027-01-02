@@ -103,6 +103,7 @@ import './admin-info-ontology';
 import './admin-span-configuration';
 import './admin-create-user-from-span';
 import './spans/show';
+import './spans/create-link-import';
 import './stories/show';
 import './photos/show';
 import './places/celestial';

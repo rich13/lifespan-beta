@@ -141,8 +141,10 @@
             $showOriginalTimeline = false;
             $showCombinedTimeline = true;
             $showGroupTimeline = false;
+            $isVideoSpan = $span->type_id === 'thing' && ($span->metadata['subtype'] ?? null) === 'video';
         @endphp
-        
+
+        @unless($isVideoSpan)
         @if($showOriginalTimeline)
         <div class="row mb-4">
             <div class="col-12">
@@ -166,7 +168,52 @@
             </div>
         </div>
         @endif
+        @endunless
 
+        @if($isVideoSpan)
+        <div class="row">
+            <div class="col-lg-8">
+                <x-spans.display.video-embed :span="$span" />
+
+                <x-spans.partials.connections :span="$span" :parentConnections="$parentConnections ?? null" :childConnections="$childConnections ?? null" :connectionForSpan="$connectionForSpan ?? null" />
+            </div>
+            <div class="col-lg-4">
+                <x-spans.partials.story :span="$span" :story="$story ?? null" />
+
+                <x-spans.display.video-card :span="$span" />
+
+                <x-spans.cards.description-card :span="$span" :connectionForSpan="$connectionForSpan ?? null" />
+
+                <x-spans.cards.note-spans-card :span="$span" :annotatingNotes="$annotatingNotes ?? null" />
+
+                <x-spans.cards.collections-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+
+                @auth
+                    <x-spans.display.marker-reflection-card :span="$span" />
+                @endauth
+
+                <x-spans.cards.echo-card :span="$span" />
+
+                <x-spans.cards.echo-questions-card :span="$span" />
+
+                <x-spans.cards.user-connection-card :span="$span" />
+
+                <x-spans.cards.unified-location-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+
+                <x-spans.partials.image-gallery :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+
+                <x-spans.cards.part-of-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+
+                <x-spans.cards.aka-card :span="$span" :precomputedConnections="$precomputedConnections ?? null" />
+
+                <x-spans.cards.disambiguation-card :span="$span" />
+
+                <x-spans.cards.blue-plaque-card :span="$span" :bluePlaqueCardData="$bluePlaqueCardData ?? null" />
+
+                <x-spans.partials.sources :span="$span" :connectionForSpan="$connectionForSpan ?? null" />
+            </div>
+        </div>
+        @else
         <div class="row">
             <div class="col-md-4">
                 <!-- Story Card -->
@@ -413,5 +460,6 @@
 
             </div>
         </div>
+        @endif
     </div>
 @endsection

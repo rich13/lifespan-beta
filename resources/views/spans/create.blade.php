@@ -130,6 +130,8 @@
      data-preview-url="{{ route('spans.create.preview') }}"
      data-existing-url="{{ route('spans.create.existing') }}"
      data-musicbrainz-url="{{ route('spans.create.musicbrainz') }}"
+     data-youtube-lookup-url="{{ route('spans.create.youtube') }}"
+     data-youtube-store-url="{{ route('spans.create.youtube.store') }}"
      data-store-url="{{ route('spans.store') }}"
      data-wikipedia-url="{{ route('wikipedia.search') }}"
      data-subtype-options-url="{{ route('spans.types.subtype-options', ['type' => '__TYPE__']) }}"
@@ -171,6 +173,58 @@
                             <button type="button" class="btn btn-outline-secondary" id="prompt-manual-btn">
                                 <i class="bi bi-pencil me-1"></i>Create manually
                             </button>
+                            <button type="button" class="btn btn-outline-secondary" id="prompt-link-btn">
+                                <i class="bi bi-link-45deg me-1"></i>Import from a link
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="create-stage" id="stage-link" data-stage="link">
+                        <h2 class="h6 text-muted mb-3">Import from a link</h2>
+                        <p class="text-muted small">Paste a YouTube video link. Other sources can be added later. Nothing is saved until you choose Create.</p>
+                        <div class="mb-3">
+                            <label for="create-link-url" class="form-label fw-medium">Link <span class="text-danger">*</span></label>
+                            <input type="url" class="form-control" id="create-link-url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off">
+                        </div>
+                        <div id="create-link-error" class="alert alert-danger d-none"></div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-secondary" id="create-link-back-btn">Back</button>
+                            <button type="button" class="btn btn-primary" id="create-link-lookup-btn">
+                                <i class="bi bi-search me-1"></i>Look up
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="create-stage" id="stage-link-preview" data-stage="link-preview">
+                        <h2 class="h6 text-muted mb-1">Review this video</h2>
+                        <p class="text-muted small mb-3">The name comes from YouTube and can be edited. The date is a guess at when the video was recorded, from a recording date or from the title or description. The YouTube upload date is kept separately.</p>
+                        <div id="create-link-existing" class="alert alert-warning d-none" role="status"></div>
+                        <div id="create-link-thumb-wrap" class="text-center mb-3 d-none">
+                            <img src="" alt="" id="create-link-thumb" class="img-fluid rounded create-link-preview-thumb">
+                        </div>
+                        <div class="mb-3">
+                            <label for="create-link-name" class="form-label fw-medium">Name</label>
+                            <input type="text" class="form-control" id="create-link-name" maxlength="255">
+                        </div>
+                        <dl class="row mb-3">
+                            <dt class="col-sm-3">Type</dt>
+                            <dd class="col-sm-9">Thing / video</dd>
+                            <dt class="col-sm-3">Channel</dt>
+                            <dd class="col-sm-9" id="create-link-channel"></dd>
+                            <dt class="col-sm-3">YouTube ID</dt>
+                            <dd class="col-sm-9" id="create-link-id"></dd>
+                            <dt class="col-sm-3">Guessed date</dt>
+                            <dd class="col-sm-9" id="create-link-date"></dd>
+                            <dt class="col-sm-3">Uploaded</dt>
+                            <dd class="col-sm-9" id="create-link-uploaded"></dd>
+                        </dl>
+                        <div id="create-link-preview-error" class="alert alert-danger d-none"></div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-secondary" id="create-link-preview-back-btn">Back</button>
+                            <button type="button" class="btn btn-success" id="create-link-store-btn">
+                                <i class="bi bi-check-circle me-1"></i>Create span
+                            </button>
+                            <a href="#" class="btn btn-primary d-none" id="create-link-existing-btn">View existing span</a>
                         </div>
                     </div>
 

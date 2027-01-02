@@ -3834,3 +3834,21 @@ body.has-span-status-bar .photo-edit-preview-card {
 .flickr-import-preview-image {
   max-height: 70vh;
 }
+
+.video-card-thumb,
+.create-link-preview-thumb {
+  max-height: 300px;
+  width: auto;
+}
+
+.video-show-embed iframe {
+  border: 0;
+}
+
+.video-show-missing-embed {
+  font-size: 3rem;
+}
+
+.video-card-external-icon {
+  font-size: 0.75rem;
+}

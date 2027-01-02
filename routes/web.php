@@ -401,6 +401,8 @@ Route::middleware('web')->group(function () {
             Route::post('/create/preview', [SpanController::class, 'previewCreation'])->name('spans.create.preview')->middleware('timeout.prevention');
             Route::post('/create/existing', [SpanController::class, 'existingForCreation'])->name('spans.create.existing');
             Route::post('/create/musicbrainz', [SpanController::class, 'musicbrainzForCreation'])->name('spans.create.musicbrainz');
+            Route::post('/create/youtube', [SpanController::class, 'youtubeForCreation'])->name('spans.create.youtube');
+            Route::post('/create/youtube/store', [SpanController::class, 'storeYoutube'])->name('spans.create.youtube.store');
             Route::post('/', [SpanController::class, 'store'])->name('spans.store');
             Route::get('/{span}/edit', [SpanController::class, 'edit'])->name('spans.edit');
             Route::post('/{span}/connection/swap-family-ends', [SpanController::class, 'swapFamilyConnectionEnds'])

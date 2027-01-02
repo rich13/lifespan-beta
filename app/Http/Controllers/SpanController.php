@@ -26,6 +26,7 @@ use App\Services\YamlSpanService;
 use App\Services\Ai\SchemaGuidedImproveBrief;
 use App\Services\AiYamlCreatorService;
 use App\Services\MusicBrainzImportService;
+use App\Services\YoutubeVideoImportService;
 use App\Services\ConfigurableStoryGeneratorService;
 use App\Services\RouteReservationService;
 use App\Services\YamlValidationService;
@@ -534,6 +535,64 @@ class SpanController extends Controller
                 'name' => $artist['name'] ?? $validated['name'],
                 'disambiguation' => $artist['disambiguation'] ?? null,
             ],
+        ]);
+    }
+
+    /**
+     * Look up a YouTube link while creating a span. Nothing is saved.
+     */
+    public function youtubeForCreation(Request $request, YoutubeVideoImportService $youtubeVideoImportService)
+    {
+        $this->authorize('create', Span::class);
+
+        $validated = $request->validate([
+            'url' => 'required|string|max:2048',
+        ]);
+
+        try {
+            $preview = $youtubeVideoImportService->preview($validated['url'], $request->user());
+        } catch (InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            ...$preview,
+        ]);
+    }
+
+    /**
+     * Create a video span from a YouTube link.
+     */
+    public function storeYoutube(Request $request, YoutubeVideoImportService $youtubeVideoImportService)
+    {
+        $this->authorize('create', Span::class);
+
+        $validated = $request->validate([
+            'url' => 'required|string|max:2048',
+            'name' => 'nullable|string|max:255',
+        ]);
+
+        try {
+            $span = $youtubeVideoImportService->import(
+                $validated['url'],
+                $request->user(),
+                $validated['name'] ?? null
+            );
+        } catch (InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'span_id' => $span->id,
+            'span_url' => route('spans.show', $span),
         ]);
     }
 
