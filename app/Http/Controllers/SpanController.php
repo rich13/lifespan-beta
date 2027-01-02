@@ -2302,7 +2302,7 @@ class SpanController extends Controller
     }
 
     /**
-     * Show a span at a specific date (time travel mode)
+     * Show a span zoomed in on a specific date, still from outside time.
      */
     public function showAtDate(Request $request, Span $span, string $date): \Illuminate\Http\Response|\Illuminate\Http\RedirectResponse
     {
@@ -2366,35 +2366,25 @@ class SpanController extends Controller
             // Calculate the span's age at this date
             $ageInfo = $this->calculateSpanAgeAtDate($span, $year, $month, $day);
 
-            // Generate story for this span at this date
-            $story = null;
-            try {
-                $storyGenerator = app(\App\Services\ConfigurableStoryGeneratorService::class);
-                $story = $storyGenerator->generateStoryAtDate($span, $date);
-            } catch (\Throwable $e) {
-                Log::warning('Unable to generate deep-time story view', [
-                    'span_id' => $span->id,
-                    'date' => $date,
-                    'error' => $e->getMessage(),
-                ]);
-            }
-
-            // Get leadership roles at this date
-            $leadership = [];
-            try {
-                $leadershipService = app(\App\Services\LeadershipRoleService::class);
-                $leadership = $leadershipService->getLeadershipAtDate($year, $month, $day);
-            } catch (\Throwable $e) {
-                Log::warning('Unable to resolve leadership at deep-time date', [
-                    'date' => $date,
-                    'error' => $e->getMessage(),
-                ]);
-            }
+            $isoDate = $parsedDate['iso'] ?? sprintf('%04d-%02d-%02d', $year, $month, $day);
+            $moments = app(\App\Services\SpanAtDateMomentService::class)
+                ->page($span, $isoDate, Auth::user());
+            $seeds = app(SpanTimelineSeedService::class)
+                ->seedsForSpanAndViewer($span, Auth::user()?->personalSpan);
 
             // Don't set global time travel cookie - only set it when explicitly using the time travel modal
             // This allows viewing a span at a specific date without affecting the rest of the site
 
-            return response()->view('spans.at-date', compact('span', 'date', 'displayDate', 'ongoingConnections', 'ageInfo', 'story', 'leadership'));
+            return response()->view('spans.at-date', [
+                'span' => $span,
+                'date' => $isoDate,
+                'displayDate' => $displayDate,
+                'ongoingConnections' => $ongoingConnections,
+                'ageInfo' => $ageInfo,
+                'moments' => $moments,
+                'timelineSeed' => $seeds['timelineSeed'],
+                'personalTimelineSeed' => $seeds['personalTimelineSeed'],
+            ]);
         } catch (AuthorizationException $e) {
             return $this->errorPage(403);
         } catch (HttpException $e) {

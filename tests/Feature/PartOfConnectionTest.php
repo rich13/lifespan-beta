@@ -69,11 +69,18 @@ class PartOfConnectionTest extends TestCase
             ->assertSee('London Underground Limited')
             ->assertSee('was part of');
 
-        $this->get(route('spans.at-date', ['span' => $underground, 'date' => '1990-01-01']))
-            ->assertOk()
+        $datedPage = $this->get(route('spans.at-date', ['span' => $underground, 'date' => '1990-01-01']));
+        $datedPage->assertOk()
             ->assertSee('was part of')
-            ->assertSee('London Regional Transport')
-            ->assertDontSee('Transport for London');
+            ->assertSee('London Regional Transport');
+        $this->assertStringContainsString(
+            'London Regional Transport',
+            $this->connectionsAtDateHtml($datedPage->getContent())
+        );
+        $this->assertStringNotContainsString(
+            'Transport for London',
+            $this->connectionsAtDateHtml($datedPage->getContent())
+        );
 
         $this->get(route('spans.at-date', ['span' => $transport, 'date' => '2010-01-01']))
             ->assertOk()
@@ -556,6 +563,17 @@ class PartOfConnectionTest extends TestCase
 
         $response = $this->postJson('/api/connections/create', $payload);
         $response->assertOk();
+    }
+
+    private function connectionsAtDateHtml(string $html): string
+    {
+        $start = strpos($html, 'data-connections-at-date-card');
+        $end = strpos($html, 'data-nearby-moments-card');
+        if ($start === false || $end === false || $end <= $start) {
+            $this->fail('The dated span page did not render the connections card.');
+        }
+
+        return substr($html, $start, $end - $start);
     }
 
     private function connectionBetween(Span $part, Span $whole): Connection
