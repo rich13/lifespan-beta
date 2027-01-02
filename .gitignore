@@ -26,6 +26,7 @@ yarn-error.log
 /.vscode
 
 # Development specific
+/.config/
 /.cursor
 QUESTIONS.md
 /ray.php
