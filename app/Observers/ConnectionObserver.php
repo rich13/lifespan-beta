@@ -24,6 +24,9 @@ class ConnectionObserver
     /** @var list<string> */
     private array $momentPeopleAfterDelete = [];
 
+    /** @var list<string> */
+    private array $momentGroupsAfterDelete = [];
+
     /**
      * Handle the Connection "creating" event.
      */
@@ -115,6 +118,10 @@ class ConnectionObserver
             ->pluck('id')
             ->values()
             ->all();
+        $this->momentGroupsAfterDelete = $this->moments->groupsAffectedByConnection($connection)
+            ->pluck('id')
+            ->values()
+            ->all();
     }
 
     public function deleted(Connection $connection): void
@@ -125,7 +132,14 @@ class ConnectionObserver
                 $this->moments->rebuildPerson($person);
             }
         }
+        foreach ($this->momentGroupsAfterDelete as $groupId) {
+            $group = Span::query()->find($groupId);
+            if ($group) {
+                $this->moments->rebuildGroup($group);
+            }
+        }
         $this->momentPeopleAfterDelete = [];
+        $this->momentGroupsAfterDelete = [];
     }
 
     /**

@@ -11,7 +11,7 @@ class RebuildMoments extends Command
 {
     protected $signature = 'moments:rebuild {--person= : Rebuild one person by id or slug}';
 
-    protected $description = 'Rebuild stored Echo moments for one person or for everyone';
+    protected $description = 'Rebuild stored Echo moments for one person, or for every person and group';
 
     public function handle(MomentRebuildService $moments): int
     {
@@ -35,7 +35,7 @@ class RebuildMoments extends Command
         }
 
         $count = $moments->rebuildAll();
-        $this->info('Rebuilt moments for '.$count.' people');
+        $this->info('Rebuilt moments for '.$count.' subjects');
 
         return 0;
     }

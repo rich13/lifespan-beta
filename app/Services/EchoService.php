@@ -64,7 +64,7 @@ class EchoService
         'membership',
     ];
 
-    private const WORK_SUBTYPES = [
+    public const WORK_SUBTYPES = [
         'album',
         'book',
         'film',
@@ -1873,7 +1873,7 @@ class EchoService
                     continue;
                 }
                 $events->push($this->connectionEvent($connection, $connection->parent_id, 'start'));
-                if ($connection->type_id === 'membership' && $connection->child?->type_id === 'band') {
+                if ($connection->type_id === 'membership' && in_array($connection->child?->type_id, ['band', 'organisation'], true)) {
                     $memberships->push($connection);
                 }
                 continue;
@@ -1942,6 +1942,21 @@ class EchoService
         $events = $events->merge($this->siblingBirthEvents($people));
 
         foreach ($people as $person) {
+            if ($person->start_min && $person->start_max) {
+                $events->push([
+                    'person_id' => $person->id,
+                    'relation' => 'birth',
+                    'edge' => 'start',
+                    'event_span' => $person,
+                    'other_span' => $person,
+                    'phrase_span' => $person,
+                    'connection_id' => null,
+                    'connection_span' => null,
+                    'd_min' => $person->start_min,
+                    'd_max' => $person->start_max,
+                ]);
+            }
+
             if (! $person->end_year) {
                 continue;
             }
@@ -2975,6 +2990,7 @@ class EchoService
             'employment', 'education' => [$they, $this->textPart(' started at '), $named],
             'membership' => [$they, $this->textPart(' joined '), $named],
             'family' => [$named, $this->textPart(' was born')],
+            'birth' => [$they, $this->textPart(' were born')],
             'created' => [$named, $this->textPart(' came out')],
             'band_created' => $this->bandCreatedPhraseParts($event, $named),
             'features' => [$they, $this->textPart(' appeared in '), $named],

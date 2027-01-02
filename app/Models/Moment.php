@@ -63,4 +63,29 @@ class Moment extends Model
     {
         return $this->belongsTo(Span::class, 'subject_id');
     }
+
+    public function eventSpan(): BelongsTo
+    {
+        return $this->belongsTo(Span::class, 'event_span_id');
+    }
+
+    public function otherSpan(): BelongsTo
+    {
+        return $this->belongsTo(Span::class, 'other_span_id');
+    }
+
+    public function phraseSpan(): BelongsTo
+    {
+        return $this->belongsTo(Span::class, 'phrase_span_id');
+    }
+
+    public function viaSpan(): BelongsTo
+    {
+        return $this->belongsTo(Span::class, 'via_span_id');
+    }
+
+    public function connectionSpan(): BelongsTo
+    {
+        return $this->belongsTo(Span::class, 'connection_span_id');
+    }
 }

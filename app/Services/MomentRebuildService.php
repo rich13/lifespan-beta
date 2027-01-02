@@ -17,7 +17,12 @@ class MomentRebuildService
     public static bool $rebuilding = false;
 
     /**
-     * Rebuild moments for every person who has a start date.
+     * Bump when stored moments gain a new kind of event, so deploy rebuilds stale rows.
+     */
+    public const VERSION = 2;
+
+    /**
+     * Rebuild moments for every person who has a start date, and for groups that created works.
      */
     public function rebuildAll(): int
     {
@@ -34,11 +39,17 @@ class MomentRebuildService
                 }
             });
 
+        $this->groupsToRebuild()
+            ->each(function (Span $group) use (&$count) {
+                $this->rebuildGroup($group);
+                $count++;
+            });
+
         return $count;
     }
 
     /**
-     * Rebuild people who have a start date and no stored rebuild yet.
+     * Rebuild subjects whose stored moments are missing or from an older version.
      */
     public function rebuildMissing(): int
     {
@@ -47,17 +58,31 @@ class MomentRebuildService
         }
 
         $count = 0;
+        $staleIds = $this->staleRebuildIds();
 
         Span::query()
             ->where('type_id', 'person')
             ->whereNotNull('start_min')
-            ->whereNotIn('id', MomentRebuild::query()->select('subject_id'))
+            ->where(function ($query) use ($staleIds) {
+                $query->whereNotIn('id', MomentRebuild::query()->select('subject_id'))
+                    ->orWhereIn('id', $staleIds);
+            })
             ->orderBy('id')
             ->chunkById(100, function (Collection $people) use (&$count) {
                 foreach ($people as $person) {
                     $this->rebuildPerson($person);
                     $count++;
                 }
+            });
+
+        $this->groupsToRebuild()
+            ->filter(function (Span $group) use ($staleIds) {
+                return $staleIds->contains($group->id)
+                    || ! MomentRebuild::query()->where('subject_id', $group->id)->exists();
+            })
+            ->each(function (Span $group) use (&$count) {
+                $this->rebuildGroup($group);
+                $count++;
             });
 
         return $count;
@@ -95,6 +120,38 @@ class MomentRebuildService
             ->each(fn (Span $person) => $this->rebuildPerson($person));
     }
 
+    /**
+     * Rebuild one person whose moments are missing or from an older version.
+     *
+     * ensurePeople only fills gaps, because Echo pages pass it many people at
+     * once and refreshing them all would be too slow for a page request.
+     */
+    public function ensurePerson(Span $person): void
+    {
+        if ($person->type_id !== 'person' || $this->isCurrent($person)) {
+            return;
+        }
+
+        $this->rebuildPerson($person);
+    }
+
+    public function ensureGroup(Span $group): void
+    {
+        if (! in_array($group->type_id, ['band', 'organisation'], true) || $this->isCurrent($group)) {
+            return;
+        }
+
+        $this->rebuildGroup($group);
+    }
+
+    private function isCurrent(Span $subject): bool
+    {
+        return MomentRebuild::query()
+            ->where('subject_id', $subject->id)
+            ->where('version', '>=', self::VERSION)
+            ->exists();
+    }
+
     public function rebuildPerson(Span $person): void
     {
         if ($person->type_id !== 'person' || ! Schema::hasTable('moments')) {
@@ -116,16 +173,25 @@ class MomentRebuildService
             $events = app(EchoService::class)->liveEventsFor(collect([$person->id => $person]));
             $rows = $this->rowsFor($person, $events);
 
-            DB::transaction(function () use ($person, $rows) {
-                Moment::query()->where('subject_id', $person->id)->delete();
-                foreach (array_chunk($rows, 100) as $chunk) {
-                    Moment::query()->insert($chunk);
-                }
-                MomentRebuild::query()->updateOrInsert(
-                    ['subject_id' => $person->id],
-                    ['rebuilt_at' => now()]
-                );
-            });
+            $this->storeRows($person, $rows);
+        } finally {
+            self::$rebuilding = $wasRebuilding;
+        }
+    }
+
+    public function rebuildGroup(Span $group): void
+    {
+        if (! in_array($group->type_id, ['band', 'organisation'], true) || ! Schema::hasTable('moments')) {
+            return;
+        }
+
+        $group = $group->fresh() ?? $group;
+        $wasRebuilding = self::$rebuilding;
+        self::$rebuilding = true;
+
+        try {
+            $rows = $this->rowsFor($group, $this->groupCreatedEvents($group));
+            $this->storeRows($group, $rows);
         } finally {
             self::$rebuilding = $wasRebuilding;
         }
@@ -139,6 +205,9 @@ class MomentRebuildService
 
         $this->peopleAffectedBySpan($span)
             ->each(fn (Span $person) => $this->rebuildPerson($person));
+
+        $this->groupsAffectedBySpan($span)
+            ->each(fn (Span $group) => $this->rebuildGroup($group));
     }
 
     public function rebuildAffectedByConnection(Connection $connection): void
@@ -149,6 +218,9 @@ class MomentRebuildService
 
         $this->peopleAffectedByConnection($connection)
             ->each(fn (Span $person) => $this->rebuildPerson($person));
+
+        $this->groupsAffectedByConnection($connection)
+            ->each(fn (Span $group) => $this->rebuildGroup($group));
     }
 
     /**
@@ -211,6 +283,170 @@ class MomentRebuildService
         return $people
             ->filter(fn ($person) => $person instanceof Span && $person->type_id === 'person')
             ->unique('id')
+            ->values();
+    }
+
+    /**
+     * @return Collection<int, Span>
+     */
+    public function groupsAffectedBySpan(Span $span): Collection
+    {
+        $groups = collect();
+
+        if (in_array($span->type_id, ['band', 'organisation'], true)) {
+            $groups->push($span);
+        }
+
+        if ($span->type_id === 'thing') {
+            $groups = $groups->merge($this->creatorGroupsOf($span));
+        }
+
+        if ($span->type_id === 'connection') {
+            $connection = Connection::query()->where('connection_span_id', $span->id)->first();
+            if ($connection) {
+                $groups = $groups->merge($this->groupsAffectedByConnection($connection));
+            }
+        }
+
+        return $groups
+            ->filter(fn ($group) => $group instanceof Span && in_array($group->type_id, ['band', 'organisation'], true))
+            ->unique('id')
+            ->values();
+    }
+
+    /**
+     * @return Collection<int, Span>
+     */
+    public function groupsAffectedByConnection(Connection $connection): Collection
+    {
+        $connection->loadMissing(['parent', 'child']);
+        $groups = collect();
+
+        foreach ([$connection->parent, $connection->child] as $related) {
+            if ($related instanceof Span && in_array($related->type_id, ['band', 'organisation'], true)) {
+                $groups->push($related);
+            }
+        }
+
+        if ($connection->type_id === 'created' && $connection->child) {
+            $groups = $groups->merge($this->creatorGroupsOf($connection->child));
+        }
+
+        return $groups
+            ->filter(fn ($group) => $group instanceof Span && in_array($group->type_id, ['band', 'organisation'], true))
+            ->unique('id')
+            ->values();
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function storeRows(Span $subject, array $rows): void
+    {
+        DB::transaction(function () use ($subject, $rows) {
+            Moment::query()->where('subject_id', $subject->id)->delete();
+            foreach (array_chunk($rows, 100) as $chunk) {
+                Moment::query()->insert($chunk);
+            }
+            MomentRebuild::query()->updateOrInsert(
+                ['subject_id' => $subject->id],
+                ['rebuilt_at' => now(), 'version' => self::VERSION]
+            );
+        });
+    }
+
+    /**
+     * @return Collection<int, string>
+     */
+    private function staleRebuildIds(): Collection
+    {
+        if (! Schema::hasColumn('moment_rebuilds', 'version')) {
+            return MomentRebuild::query()->pluck('subject_id');
+        }
+
+        return MomentRebuild::query()
+            ->where('version', '<', self::VERSION)
+            ->pluck('subject_id');
+    }
+
+    /**
+     * @return Collection<int, Span>
+     */
+    private function groupsToRebuild(): Collection
+    {
+        $creatorIds = Connection::query()
+            ->where('type_id', 'created')
+            ->whereHas('parent', function ($query) {
+                $query->whereIn('type_id', ['band', 'organisation']);
+            })
+            ->pluck('parent_id');
+
+        $rebuiltGroupIds = MomentRebuild::query()
+            ->whereIn('subject_id', Span::query()->whereIn('type_id', ['band', 'organisation'])->select('id'))
+            ->pluck('subject_id');
+
+        $ids = $creatorIds->merge($rebuiltGroupIds)->unique()->values();
+        if ($ids->isEmpty()) {
+            return collect();
+        }
+
+        return Span::query()
+            ->whereIn('id', $ids)
+            ->whereIn('type_id', ['band', 'organisation'])
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function groupCreatedEvents(Span $group): Collection
+    {
+        return Connection::query()
+            ->where('parent_id', $group->id)
+            ->where('type_id', 'created')
+            ->with(['child', 'connectionSpan'])
+            ->get()
+            ->map(function (Connection $connection) use ($group) {
+                $work = $connection->child;
+                $subtype = $work?->metadata['subtype'] ?? null;
+                if (! $work || $work->type_id !== 'thing' || ! in_array($subtype, EchoService::WORK_SUBTYPES, true)) {
+                    return null;
+                }
+                if (! $work->start_min || ! $work->start_max) {
+                    return null;
+                }
+
+                return [
+                    'person_id' => $group->id,
+                    'relation' => 'band_created',
+                    'edge' => 'start',
+                    'event_span' => $work,
+                    'other_span' => $group,
+                    'phrase_span' => $work,
+                    'via_span' => $group,
+                    'connection_id' => $connection->id,
+                    'connection_span' => $connection->connectionSpan,
+                    'd_min' => $work->start_min,
+                    'd_max' => $work->start_max,
+                ];
+            })
+            ->filter()
+            ->values();
+    }
+
+    /**
+     * @return Collection<int, Span>
+     */
+    private function creatorGroupsOf(Span $work): Collection
+    {
+        return Connection::query()
+            ->where('type_id', 'created')
+            ->where('child_id', $work->id)
+            ->with('parent')
+            ->get()
+            ->pluck('parent')
+            ->filter(fn ($parent) => $parent instanceof Span && in_array($parent->type_id, ['band', 'organisation'], true))
             ->values();
     }
 

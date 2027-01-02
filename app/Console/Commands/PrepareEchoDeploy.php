@@ -11,7 +11,7 @@ class PrepareEchoDeploy extends Command
 {
     protected $signature = 'echoes:prepare-deploy';
 
-    protected $description = 'Create empty Echo collections and store moments for anyone not rebuilt yet';
+    protected $description = 'Create empty Echo collections and store moments for anyone missing or out of date';
 
     public function handle(
         EchoCollectionService $echoes,
@@ -26,7 +26,7 @@ class PrepareEchoDeploy extends Command
 
         $rebuilt = $moments->rebuildMissing();
         $this->info($rebuilt > 0
-            ? 'Stored moments for '.$rebuilt.' people.'
+            ? 'Stored moments for '.$rebuilt.' subjects.'
             : 'Moments already stored, so nothing was rebuilt.');
 
         return 0;

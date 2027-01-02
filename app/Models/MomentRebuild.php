@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * @property string $subject_id
  * @property \Illuminate\Support\Carbon $rebuilt_at
+ * @property int $version
  */
 class MomentRebuild extends Model
 {
@@ -24,10 +25,12 @@ class MomentRebuild extends Model
     protected $fillable = [
         'subject_id',
         'rebuilt_at',
+        'version',
     ];
 
     protected $casts = [
         'rebuilt_at' => 'datetime',
+        'version' => 'integer',
     ];
 
     public function subject(): BelongsTo
