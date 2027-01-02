@@ -71,7 +71,7 @@ class GroupController extends Controller
      */
     public function show(Group $group): View
     {
-        $group->load(['owner', 'users', 'spanPermissions.span']);
+        $group->load(['owner', 'users', 'spanPermissions']);
         $allUsers = User::with('personalSpan')->get()->sortBy('name');
         
         return view('admin.groups.show', compact('group', 'allUsers'));

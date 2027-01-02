@@ -93,136 +93,44 @@
                 <div class="col-md-6">
                     <div class="card">
                         <div class="card-header">
-                            <h5 class="card-title mb-0">In this Group</h5>
+                            <h5 class="card-title mb-0">Members</h5>
                         </div>
                         <div class="card-body">
-                            @if($group->users->count() > 0 || $group->spanPermissions->count() > 0)
+                            @if($group->users->count() > 0)
                                 <div class="table-responsive">
                                     <table class="table table-sm">
                                         <thead>
                                             <tr>
-                                                <th>Name/Span</th>
+                                                <th>Name</th>
                                                 <th>Actions</th>
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            @php
-                                                // Create a unified list of all items in the group
-                                                $groupItems = [];
-                                                $processedUserIds = [];
-                                                $memberIds = $group->users->pluck('id')->toArray();
-                                                
-                                                // Process all spans first
-                                                foreach($group->spanPermissions as $permission) {
-                                                    // Check if this span belongs to a group member (using owner_id)
-                                                    $spanOwnerId = $permission->span->owner_id;
-                                                    $isGroupMember = in_array($spanOwnerId, $memberIds);
-                                                    
-                                                    if ($isGroupMember) {
-                                                        // This is a member's span - add to unified member entry
-                                                        if (!in_array($permission->span->owner_id, $processedUserIds)) {
-                                                            $processedUserIds[] = $permission->span->owner_id;
-                                                            $user = $group->users->where('id', $permission->span->owner_id)->first();
-                                                            
-                                                            $groupItems[] = [
-                                                                'type' => 'member',
-                                                                'user' => $user,
-                                                                'spans' => [$permission]
-                                                            ];
-                                                        } else {
-                                                            // Add additional span to existing member entry
-                                                            foreach($groupItems as &$item) {
-                                                                if ($item['type'] === 'member' && $item['user']->id === $permission->span->owner_id) {
-                                                                    $item['spans'][] = $permission;
-                                                                    break;
-                                                                }
-                                                            }
-                                                        }
-                                                    } else {
-                                                        // This is a standalone span (not owned by a group member)
-                                                        $groupItems[] = [
-                                                            'type' => 'span',
-                                                            'permission' => $permission,
-                                                            'user' => $permission->span->owner
-                                                        ];
-                                                    }
-                                                }
-                                                
-                                                // Add any members who don't have spans in the group
-                                                foreach($group->users as $user) {
-                                                    if (!in_array($user->id, $processedUserIds)) {
-                                                        $groupItems[] = [
-                                                            'type' => 'member',
-                                                            'user' => $user,
-                                                            'spans' => []
-                                                        ];
-                                                    }
-                                                }
-                                            @endphp
-                                            
-                                            @foreach($groupItems as $item)
+                                            @foreach($group->users as $member)
                                                 <tr>
                                                     <td>
                                                         <div class="d-flex align-items-center">
-                                                            @if($item['type'] === 'member')
-                                                                <i class="bi bi-person me-2 text-primary"></i>
-                                                                <div>
-                                                                    <div>{{ $item['user']->name }}</div>
-                                                                    <small class="text-muted">{{ $item['user']->email }}</small>
-                                                                </div>
-                                                                <div class="ms-2">
-                                                                    <span class="badge bg-primary">Member</span>
-                                                                    @foreach($item['spans'] as $permission)
-                                                                        <span class="badge bg-secondary ms-1">{{ $permission->span->type->name }}</span>
-                                                                    @endforeach
-                                                                </div>
-                                                            @else
-                                                                <i class="bi bi-diagram-3 me-2 text-warning"></i>
-                                                                <div>
-                                                                    <div>
-                                                                        <x-span-link :span="$item['permission']->span" class="text-decoration-none" />
-                                                                    </div>
-                                                                    <small class="text-muted">
-                                                                        {{ ucfirst($item['permission']->permission_type) }} permission
-                                                                    </small>
-                                                                </div>
-                                                                <span class="badge bg-secondary ms-2">{{ $item['permission']->span->type->name }}</span>
-                                                            @endif
+                                                            <i class="bi bi-person me-2 text-primary"></i>
+                                                            <div>
+                                                                <div>{{ $member->name }}</div>
+                                                                <small class="text-muted">{{ $member->email }}</small>
+                                                            </div>
                                                         </div>
                                                     </td>
                                                     <td>
-                                                        @if($item['type'] === 'member')
-                                                            @if($item['user']->id !== $group->owner_id)
-                                                                <form action="{{ route('admin.groups.remove-member', [$group, $item['user']]) }}" 
-                                                                      method="POST" 
-                                                                      class="d-inline"
-                                                                      onsubmit="return confirm('Are you sure you want to remove {{ $item['user']->name }} from this group?')">
-                                                                    @csrf
-                                                                    @method('DELETE')
-                                                                    <button type="submit" class="btn btn-sm btn-outline-danger">
-                                                                        <i class="bi bi-person-x"></i> Remove
-                                                                    </button>
-                                                                </form>
-                                                            @else
-                                                                <span class="badge bg-success">Owner</span>
-                                                            @endif
+                                                        @if($member->id !== $group->owner_id)
+                                                            <form action="{{ route('admin.groups.remove-member', [$group, $member]) }}"
+                                                                  method="POST"
+                                                                  class="d-inline"
+                                                                  onsubmit="return confirm('Are you sure you want to remove {{ $member->name }} from this group?')">
+                                                                @csrf
+                                                                @method('DELETE')
+                                                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                                    <i class="bi bi-person-x"></i> Remove
+                                                                </button>
+                                                            </form>
                                                         @else
-                                                            <div class="btn-group btn-group-sm" role="group">
-                                                                <a href="{{ route('spans.show', $item['permission']->span) }}" 
-                                                                   class="btn btn-outline-primary">
-                                                                    <i class="bi bi-eye"></i> View
-                                                                </a>
-                                                                <form action="{{ route('admin.spans.permissions.revoke-group', [$item['permission']->span, $group, $item['permission']->permission_type]) }}" 
-                                                                      method="POST" 
-                                                                      class="d-inline"
-                                                                      onsubmit="return confirm('Are you sure you want to remove this span from the group?')">
-                                                                    @csrf
-                                                                    @method('DELETE')
-                                                                    <button type="submit" class="btn btn-outline-danger">
-                                                                        <i class="bi bi-x"></i> Remove
-                                                                    </button>
-                                                                </form>
-                                                            </div>
+                                                            <span class="badge bg-success">Owner</span>
                                                         @endif
                                                     </td>
                                                 </tr>
@@ -231,7 +139,7 @@
                                     </table>
                                 </div>
                             @else
-                                <p class="text-muted">No members or spans in this group.</p>
+                                <p class="text-muted">No members in this group.</p>
                             @endif
                         </div>
                     </div>

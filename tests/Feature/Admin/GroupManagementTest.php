@@ -90,6 +90,32 @@ class GroupManagementTest extends TestCase
     }
 
     /** @test */
+    public function group_page_lists_each_member_once_and_no_shared_spans()
+    {
+        $group = Group::factory()->create(['owner_id' => $this->user1->id]);
+        $group->users()->attach([$this->user1->id, $this->user2->id]);
+
+        // The later member shares several spans, and a non-member's span is shared too
+        foreach ([$this->user3, $this->user1, $this->user2, $this->user2] as $i => $owner) {
+            $span = Span::factory()->create(['owner_id' => $owner->id, 'name' => "Shared Span {$i}"]);
+            $group->grantPermission($span, 'view');
+        }
+
+        $response = $this->actingAs($this->admin)
+            ->get(route('admin.groups.show', $group));
+
+        $response->assertStatus(200);
+        foreach ([$this->user1, $this->user2] as $member) {
+            $this->assertSame(1, substr_count(
+                $response->getContent(),
+                '<small class="text-muted">' . $member->email . '</small>'
+            ));
+        }
+        $response->assertDontSee('Shared Span');
+        $response->assertDontSee('/permissions/group/');
+    }
+
+    /** @test */
     public function admin_can_add_member_to_group()
     {
         $group = Group::factory()->create([
