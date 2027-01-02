@@ -25,7 +25,6 @@ final class SpanLink
         'placeholder' => 'span-link--placeholder',
         'draft' => 'span-link--draft',
         'complete' => 'span-link--complete',
-        'published' => 'span-link--complete',
     ];
 
     /** Colour classes that would fight the shared state rule. */

@@ -655,6 +655,10 @@ class YamlSpanService
                 }
             }
         }
+
+        if (isset($data['state']) && !in_array($data['state'], ['placeholder', 'draft', 'complete'], true)) {
+            $errors[] = "Field 'state' must be placeholder, draft, or complete";
+        }
         
         // Validate metadata structure if present
         if (isset($data['metadata']) && is_array($data['metadata'])) {
@@ -5144,6 +5148,9 @@ class YamlSpanService
                     }
                     if ($field === 'type_id' && (empty($normalizedValue) || !is_string($normalizedValue))) {
                         throw new \InvalidArgumentException("Field 'type_id' must be a non-empty string, got: " . gettype($normalizedValue));
+                    }
+                    if ($field === 'state' && !in_array($normalizedValue, ['placeholder', 'draft', 'complete'], true)) {
+                        throw new \InvalidArgumentException("Field 'state' must be placeholder, draft, or complete");
                     }
                     
                     $updateData[$field] = $normalizedValue;

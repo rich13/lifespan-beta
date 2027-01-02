@@ -19,7 +19,6 @@ $(function () {
         placeholder: '#94a3b8',
         draft: '#d97706',
         complete: '#059669',
-        published: '#2563eb',
     };
 
     Chart.defaults.font.family = 'system-ui, sans-serif';

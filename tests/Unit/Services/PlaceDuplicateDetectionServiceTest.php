@@ -121,7 +121,7 @@ class PlaceDuplicateDetectionServiceTest extends TestCase
     public function test_it_suggests_keeping_the_span_with_more_connections(): void
     {
         $osmId = $this->uniqueOsmId();
-        $quiet = $this->makePlace('Quiet Hackney', 'osm-quiet-' . $osmId, 'relation', $osmId, 'Hackney', state: 'published');
+        $quiet = $this->makePlace('Quiet Hackney', 'osm-quiet-' . $osmId, 'relation', $osmId, 'Hackney', state: 'complete');
         $busy = $this->makePlace('Busy Hackney', 'osm-busy-' . $osmId, 'relation', $osmId, 'Hackney', state: 'draft');
 
         $person = Span::factory()->create(['type_id' => 'person', 'name' => 'Someone']);
@@ -139,16 +139,16 @@ class PlaceDuplicateDetectionServiceTest extends TestCase
         $this->assertSame($quiet->id, $group['suggested_source_span_id']);
     }
 
-    public function test_when_connections_tie_it_prefers_published_then_boundary_then_oldest(): void
+    public function test_when_connections_tie_it_prefers_complete_then_boundary_then_oldest(): void
     {
         $osmId = $this->uniqueOsmId();
-        $olderPublished = $this->makePlace(
-            'Older published',
+        $olderComplete = $this->makePlace(
+            'Older complete',
             'osm-older-' . $osmId,
             'relation',
             $osmId,
             'Tied',
-            state: 'published',
+            state: 'complete',
             createdAt: now()->subDay()
         );
         $newerDraft = $this->makePlace(
@@ -164,7 +164,7 @@ class PlaceDuplicateDetectionServiceTest extends TestCase
         $groups = $this->service->getSameOsmIdentityGroups();
         $group = $groups->first(fn (array $g) => $g['osm_id'] === $osmId);
 
-        $this->assertSame($olderPublished->id, $group['suggested_target_span_id']);
+        $this->assertSame($olderComplete->id, $group['suggested_target_span_id']);
         $this->assertSame($newerDraft->id, $group['suggested_source_span_id']);
     }
 

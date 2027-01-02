@@ -587,7 +587,7 @@ function initializeSpreadsheets() {
                     isValid = false;
                     errorMessage = 'Required field is empty';
                 } else if (fieldName === 'state' && fieldValue) {
-                    const validStates = ['placeholder', 'draft', 'complete', 'published'];
+                    const validStates = ['placeholder', 'draft', 'complete'];
                     if (!validStates.includes(fieldValue)) {
                         isValid = false;
                         errorMessage = 'Invalid state. Must be: ' + validStates.join(', ');
@@ -754,7 +754,7 @@ function initializeSpreadsheets() {
                 const fieldName = coreSpreadsheet.getDataAtRowProp(row, 0);
                 if (fieldName === 'state') {
                     coreSpreadsheet.setCellMeta(row, col, 'type', 'dropdown');
-                    coreSpreadsheet.setCellMeta(row, col, 'source', ['placeholder', 'draft', 'complete', 'published']);
+                    coreSpreadsheet.setCellMeta(row, col, 'source', ['placeholder', 'draft', 'complete']);
                 } else if (fieldName === 'access_level') {
                     coreSpreadsheet.setCellMeta(row, col, 'type', 'dropdown');
                     coreSpreadsheet.setCellMeta(row, col, 'source', ['public', 'private', 'shared']);
@@ -827,7 +827,7 @@ function loadSpreadsheetData() {
         const fieldName = row[0];
         if (fieldName === 'state') {
             coreSpreadsheet.setCellMeta(index, 1, 'type', 'dropdown');
-            coreSpreadsheet.setCellMeta(index, 1, 'source', ['placeholder', 'draft', 'complete', 'published']);
+            coreSpreadsheet.setCellMeta(index, 1, 'source', ['placeholder', 'draft', 'complete']);
         } else if (fieldName === 'access_level') {
             coreSpreadsheet.setCellMeta(index, 1, 'type', 'dropdown');
             coreSpreadsheet.setCellMeta(index, 1, 'source', ['public', 'private', 'shared']);

@@ -52,7 +52,7 @@ class GeneratePhotoSpans extends Command
                 'start_precision' => 'day',
                 'end_precision' => 'day',
                 'access_level' => 'public',
-                'state' => 'published',
+                'state' => 'complete',
                 'description' => "A photo taken on {$photo['month']}/{$photo['day']}/{$photo['year']}",
                 'metadata' => [
                     'subtype' => 'photo',

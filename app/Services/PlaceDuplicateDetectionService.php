@@ -158,7 +158,7 @@ class PlaceDuplicateDetectionService
     }
 
     /**
-     * Keep: most connections, then published over draft, then has a boundary, then oldest.
+     * Keep: most connections, then complete over draft, then has a boundary, then oldest.
      *
      * @return callable(Span, Span): int
      */
@@ -192,7 +192,6 @@ class PlaceDuplicateDetectionService
     private function stateRank(Span $span): int
     {
         return match ($span->state) {
-            'published' => 3,
             'complete' => 2,
             'draft' => 1,
             default => 0,

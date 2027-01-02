@@ -175,9 +175,9 @@
                                     <label for="state" class="form-label">Filter by state:</label>
                                     <select class="form-select" id="state" name="state">
                                         <option value="">All states</option>
+                                        <option value="placeholder" {{ request('state') == 'placeholder' ? 'selected' : '' }}>Placeholder</option>
                                         <option value="draft" {{ request('state') == 'draft' ? 'selected' : '' }}>Draft</option>
-                                        <option value="published" {{ request('state') == 'published' ? 'selected' : '' }}>Published</option>
-                                        <option value="archived" {{ request('state') == 'archived' ? 'selected' : '' }}>Archived</option>
+                                        <option value="complete" {{ request('state') == 'complete' ? 'selected' : '' }}>Complete</option>
                                     </select>
                                 </div>
                             </div>

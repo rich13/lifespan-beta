@@ -45,7 +45,7 @@ use Illuminate\Database\Eloquent\Builder;
  * @property string $name Human-readable name
  * @property string $short_id Unique 8-char base62 id (for URLs / sharing)
  * @property string $type_id Foreign key to span_types table
- * @property string $state Current state (draft, published, etc)
+ * @property string $state Current state (placeholder, draft, or complete)
  * @property string|null $description Optional long-form description
  * @property bool $description_from_wikipedia Whether the current description text is a Wikipedia extract
  * @property string|null $notes Internal notes about the span

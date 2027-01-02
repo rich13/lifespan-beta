@@ -315,7 +315,7 @@ class SystemStatistics
      */
     private function stateOrder(array $statesByType): array
     {
-        $preferred = ['placeholder', 'draft', 'complete', 'published'];
+        $preferred = ['placeholder', 'draft', 'complete'];
         $present = [];
         foreach ($statesByType as $states) {
             foreach (array_keys($states) as $state) {
@@ -670,7 +670,6 @@ class SystemStatistics
             'placeholder' => '#94a3b8',
             'draft' => '#d97706',
             'complete' => '#059669',
-            'published' => '#2563eb',
         ];
         $labels = [];
         $values = [];

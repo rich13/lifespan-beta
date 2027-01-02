@@ -699,7 +699,7 @@ class ScienceMuseumGroupImportController extends Controller
             'owner_id' => $user->id,
             'updater_id' => $user->id,
             'access_level' => 'public',
-            'state' => 'published'
+            'state' => 'complete'
         ]);
 
         return $span;
@@ -809,7 +809,7 @@ class ScienceMuseumGroupImportController extends Controller
             'owner_id' => $user->id,
             'updater_id' => $user->id,
             'access_level' => 'public',
-            'state' => 'published'
+            'state' => 'complete'
         ]);
 
         return $span;
@@ -856,7 +856,7 @@ class ScienceMuseumGroupImportController extends Controller
         
         // Determine if we have proper dates or need to create a placeholder
         $hasProperDates = $startYear !== null;
-        $state = $hasProperDates ? 'published' : 'placeholder';
+        $state = $hasProperDates ? 'complete' : 'placeholder';
         
         Log::info('Creating organisation span with dates', [
             'name' => $extractedOrg['name'],
@@ -955,7 +955,7 @@ class ScienceMuseumGroupImportController extends Controller
             'owner_id' => $user->id,
             'updater_id' => $user->id,
             'access_level' => 'public',
-            'state' => 'published'
+            'state' => 'complete'
         ]);
 
         return $span;
