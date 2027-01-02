@@ -3281,6 +3281,8 @@ body.has-span-status-bar .photo-edit-preview-card {
 .privacy-span-card {
   display: flex;
   flex-direction: column;
+  font-size: 0.8125rem;
+  line-height: 1.25;
 }
 
 .privacy-span-card .card-body {
@@ -3288,6 +3290,7 @@ body.has-span-status-bar .photo-edit-preview-card {
   flex-direction: column;
   justify-content: center;
   flex: 1 1 auto;
+  padding: 0.25rem 0.5rem;
 }
 
 .privacy-span-card-title {
@@ -3303,17 +3306,18 @@ body.has-span-status-bar .photo-edit-preview-card {
 }
 
 .privacy-span-card-thumb {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 1.5rem;
+  height: 1.5rem;
   object-fit: cover;
   border-radius: 0.25rem;
   flex-shrink: 0;
 }
 
 .privacy-icon-button {
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 1.5rem;
+  height: 1.5rem;
   padding: 0;
+  font-size: 0.75rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3321,8 +3325,8 @@ body.has-span-status-bar .photo-edit-preview-card {
 }
 
 .privacy-visibility-info {
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 1.5rem;
+  height: 1.5rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3337,6 +3341,21 @@ body.has-span-status-bar .photo-edit-preview-card {
 
 #settings-privacy {
   position: relative;
+
+  .privacy-connection > .card-body {
+    padding: 0.25rem;
+  }
+
+  // The app layout widens every row's gutters, so set them here for these compact cards.
+  .privacy-connection .row {
+    margin: 0 -0.125rem;
+    row-gap: 0.25rem;
+
+    > * {
+      margin-top: 0;
+      padding: 0 0.125rem;
+    }
+  }
 }
 
 #privacy-connections {
@@ -3535,7 +3554,7 @@ body.has-span-status-bar .photo-edit-preview-card {
 .privacy-group-connections {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.25rem;
 }
 
 .privacy-group-rows-shared .privacy-group-connections {
