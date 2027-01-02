@@ -437,8 +437,7 @@
         var contextOverlayBarColour = '#4f86c6';
         var hiddenSwimlanes = {}; // Track hidden swimlanes by id
         var lanePreferences = readLanePreferences();
-        var nowScrubValue = null;
-        var nowScrubMode = null;
+        var nowScrubAbsolute = null;
         var nowScrubberBandHeight = 56;
         function isWorkMilestone(milestone) {
             return milestone && (milestone.kind === 'created' || milestone.kind === 'appeared');
@@ -689,6 +688,25 @@
             return fractionalYear(serverToday.year, serverToday.month, serverToday.day);
         }
 
+        function spanStartAbsolute(span) {
+            if (!span || !span.start_year) return null;
+            return fractionalYear(span.start_year, span.start_month, span.start_day);
+        }
+
+        function absoluteToTimelineValue(absolute, mode, span) {
+            if (mode !== 'relative') return absolute;
+            var start = spanStartAbsolute(span);
+            if (start == null || absolute == null || !isFinite(absolute)) return absolute;
+            return absolute - start;
+        }
+
+        function timelineValueToAbsolute(value, mode, span) {
+            if (mode !== 'relative') return value;
+            var start = spanStartAbsolute(span);
+            if (start == null || value == null || !isFinite(value)) return value;
+            return value + start;
+        }
+
         var createdMilestoneExcludedTypes = { set: true, note: true };
         var createdMilestoneExcludedSubtypes = { photo: true, set: true, tweet: true };
         var createdMilestoneLeadRank = { album: 0, book: 0, film: 0, novel: 0 };
@@ -834,51 +852,25 @@
         }
 
         function calculateRelativeTimeRange(timelineData, currentSpan) {
-            var currentYear = new Date().getFullYear();
-            var allAges = [];
-            timelineData.forEach(function(timeline) {
-                if (timeline.roleOccupancies && timeline.roleOccupancies.length > 0) {
-                    var occupancies = timeline.roleOccupancies.filter(function(c) { return c.start_year; });
-                    if (occupancies.length > 0) {
-                        var earliestYear = Math.min.apply(null, occupancies.map(function(o) { return o.start_year; }));
-                        occupancies.forEach(function(c) {
-                            if (c.start_year) {
-                                allAges.push(c.start_year - earliestYear);
-                                if (c.end_year) allAges.push(c.end_year - earliestYear);
-                                else allAges.push(currentYear - earliestYear);
-                            }
-                        });
-                    }
-                }
-                if (timeline.timeline && timeline.timeline.span) {
-                    var ts = timeline.timeline.span;
-                    if (ts.start_year) {
-                        var lifeEndAge = ts.end_year ? ts.end_year - ts.start_year : currentYear - ts.start_year;
-                        allAges.push(0, lifeEndAge);
-                        if (timeline.timeline.connections) {
-                            timeline.timeline.connections.forEach(function(c) {
-                                if (c.start_year) {
-                                    allAges.push(c.start_year - ts.start_year);
-                                    if (c.end_year) allAges.push(c.end_year - ts.start_year);
-                                }
-                            });
-                        }
-                        if (timeline.duringConnections) {
-                            timeline.duringConnections.forEach(function(c) {
-                                if (c.start_year) {
-                                    allAges.push(c.start_year - ts.start_year);
-                                    if (c.end_year) allAges.push(c.end_year - ts.start_year);
-                                }
-                            });
-                        }
-                    }
-                }
-            });
-            if (allAges.length === 0) return { start: 0, end: 100 };
-            var minAge = Math.min.apply(null, allAges);
-            var maxAge = Math.max.apply(null, allAges);
-            var padding = Math.max(2, Math.floor((maxAge - minAge) * 0.1));
-            return { start: Math.max(0, minAge - padding), end: maxAge + padding };
+            var start = spanStartAbsolute(currentSpan);
+            if (start == null) return { start: 0, end: 100 };
+
+            var absoluteRange = calculateCombinedTimeRange(timelineData, currentSpan);
+            var relativeStart = absoluteRange.start - start;
+            var relativeEnd = absoluteRange.end - start;
+            var viewedAbsolute = nowScrubAbsolute != null && isFinite(nowScrubAbsolute)
+                ? nowScrubAbsolute
+                : calendarTodayValue();
+            var viewedRelative = viewedAbsolute - start;
+            if (isFinite(viewedRelative)) {
+                if (viewedRelative < relativeStart) relativeStart = viewedRelative;
+                if (viewedRelative > relativeEnd) relativeEnd = viewedRelative;
+            }
+
+            return {
+                start: Math.max(0, relativeStart),
+                end: Math.max(relativeEnd, Math.max(0, relativeStart) + 1)
+            };
         }
 
         // Unpadded content range from the non-leader swimlanes.
@@ -2915,21 +2907,8 @@
                 strokeWidth: 1
             }));
 
-            if (nowScrubMode !== mode) {
-                nowScrubValue = null;
-                nowScrubMode = mode;
-            }
-
             function naturalNowValue() {
-                if (mode === 'absolute') {
-                    return calendarTodayValue();
-                }
-                if (!currentUserSpanId) return null;
-                var userTimeline = timelineData.find(function(t) { return t.id === currentUserSpanId; });
-                if (userTimeline && userTimeline.timeline && userTimeline.timeline.span && userTimeline.timeline.span.start_year) {
-                    return new Date().getFullYear() - userTimeline.timeline.span.start_year;
-                }
-                return null;
+                return absoluteToTimelineValue(calendarTodayValue(), mode, spanData);
             }
 
             function clampScrubValue(value) {
@@ -3023,12 +3002,13 @@
             var bandRectY = scrubberBandTop + bandInset;
             var bandRectHeight = nowScrubberBandHeight - (bandInset * 2);
             var trackY = bandRectY + (bandRectHeight / 2);
-            var initialValue = nowScrubValue != null && isFinite(nowScrubValue)
-                ? clampScrubValue(nowScrubValue)
-                : (function() {
-                    var natural = naturalNowValue();
-                    return natural != null && isFinite(natural) ? clampScrubValue(natural) : timeRange.end;
-                })();
+            var initialAbsolute = nowScrubAbsolute != null && isFinite(nowScrubAbsolute)
+                ? nowScrubAbsolute
+                : calendarTodayValue();
+            var initialModeValue = absoluteToTimelineValue(initialAbsolute, mode, spanData);
+            var initialValue = initialModeValue != null && isFinite(initialModeValue)
+                ? clampScrubValue(initialModeValue)
+                : timeRange.end;
             var nowX = clampScrubX(xForValue(initialValue));
 
             var trackHit = new Konva.Rect({
@@ -3494,7 +3474,7 @@
             }
 
             function placeScrubberAt(value, releaseToNatural) {
-                nowScrubValue = releaseToNatural ? null : value;
+                nowScrubAbsolute = releaseToNatural ? null : timelineValueToAbsolute(value, mode, spanData);
                 nowGroup.x(xForValue(value));
                 updateScrubLabels(value);
                 refreshSkipArrows();
@@ -3519,7 +3499,7 @@
                     easing: Konva.Easings.EaseInOut,
                     onUpdate: function() {
                         var current = clampScrubValue(valueForX(nowGroup.x()));
-                        nowScrubValue = current;
+                        nowScrubAbsolute = timelineValueToAbsolute(current, mode, spanData);
                         updateScrubLabels(current);
                         refreshSkipArrows();
                     },
@@ -3608,13 +3588,13 @@
             });
             nowGroup.on('dragmove', function() {
                 var value = clampScrubValue(valueForX(nowGroup.x()));
-                nowScrubValue = value;
+                nowScrubAbsolute = timelineValueToAbsolute(value, mode, spanData);
                 updateScrubLabels(value);
                 refreshSkipArrows();
             });
             nowGroup.on('dragend', function() {
                 var value = clampScrubValue(valueForX(nowGroup.x()));
-                nowScrubValue = value;
+                nowScrubAbsolute = timelineValueToAbsolute(value, mode, spanData);
                 nowGroup.x(xForValue(value));
                 updateScrubLabels(value);
                 setScrubCursor('grab');
